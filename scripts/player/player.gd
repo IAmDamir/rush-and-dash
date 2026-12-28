@@ -123,7 +123,7 @@ var _burn_timer: float = 0.0
 var _boost_hits: Dictionary = {}
 var _boost_cutting: bool = false
 var _resolving_side: bool = false
-var _dash_killed: bool = false
+var _dash_slows: bool = false   ## this dash landed a perfect hit on something bigger than a drone
 var _dash_path: Array[Vector3] = []
 var _arsenal: Arsenal
 var _adrenaline: int = 0
@@ -131,6 +131,7 @@ var _adrenaline_left: float = 0.0
 var _barrier_wait: float = 0.0       ## seconds until the Barrier is up again
 var _last_stand_used: bool = false
 var _near_miss_wait: float = 0.0
+var _bullet_time_wait: float = 0.0
 var _tether_source: Node3D = null
 var _tether_left: float = 0.0
 var _boost_dir: Vector3 = Vector3.BACK
@@ -248,8 +249,8 @@ func pace() -> float:
 
 
 ## Starts slow motion from a Reflex upgrade.
-func _focus(duration: float) -> void:
-	Game.focus(duration * (1.4 if mastered(Upgrades.Type.REFLEX) else 1.0))
+func _focus(duration: float, time_scale: float = Game.FOCUS_SCALE) -> void:
+	Game.focus(duration * (1.4 if mastered(Upgrades.Type.REFLEX) else 1.0), time_scale)
 	Fx.ring(self, global_position, Color(0.8, 0.6, 1.0), 6.0, 0.25)
 
 
@@ -350,6 +351,22 @@ func _update_aim() -> void:
 		_aim_point = hit
 
 
+## True for a ship in the lane the next dash would take. Automatic weapons leave those to
+## the player, so they never steal a kill that was being lined up. Bosses don't count.
+func is_lining_up(enemy: Enemy) -> bool:
+	if not enemy.can_fall():
+		return false
+	var dir := _dash_dir if is_dashing else (_aim_point - global_position)
+	dir.y = 0.0
+	dir = dir.normalized()
+	var to := enemy.global_position - global_position
+	to.y = 0.0
+	var along := to.dot(dir)
+	if along < 0.0 or along > dash_speed * dash_duration + 4.0:
+		return false
+	return (to - dir * along).length() < enemy.hit_radius() + 1.8
+
+
 func get_forward() -> Vector3:
 	return -global_basis.z
 
@@ -412,7 +429,7 @@ func _start_dash() -> void:
 	is_dashing = true
 	Game.end_focus()   # a dash snaps time back to full speed
 	_check_near_miss()
-	_dash_killed = false
+	_dash_slows = false
 	_dash_path.clear()
 	_dash_time_left = dash_duration
 	_dash_dir = get_forward()
@@ -499,8 +516,10 @@ func _end_dash() -> void:
 		echo.path = _dash_path.duplicate()
 		echo.damage = _dash_damage(1.0, 1.0) * Upgrades.ECHO_SHARE
 		get_tree().current_scene.add_child(echo)
-	if _dash_killed and has_upgrade(&"bullet_time") > 0:
-		_focus(0.5 + 0.4 * has_upgrade(&"bullet_time"))
+	if _dash_slows and has_upgrade(&"bullet_time") > 0 and _bullet_time_wait <= 0.0:
+		_bullet_time_wait = Upgrades.BULLET_TIME_WAIT
+		_focus(Upgrades.bullet_time_length(has_upgrade(&"bullet_time")), Upgrades.BULLET_TIME_SCALE)
+		stats["bullet_times"] = int(stats.get("bullet_times", 0)) + 1
 	velocity = _dash_dir * dash_exit_speed
 	collision_layer = _normal_layer
 	collision_mask = _normal_mask
@@ -648,6 +667,7 @@ func _dash_weak_points(boss: Enemy) -> void:
 		var broke := boss.hit_point(i, damage)
 		_dash_hit_feedback(pos, damage, strength >= 0.99, bonus, broke)
 		if strength >= 0.99:
+			_dash_slows = true
 			_launch_seekers(boss)
 
 
@@ -691,7 +711,6 @@ func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var thrown := enemy.ricochet(ricochet_crashes())
 	if killed:
 		stats.dash_kills += 1
-		_dash_killed = true
 		if has_upgrade(&"chain_reaction") > 0:
 			if thrown:
 				_arm_blast(enemy)   # the wreck goes off where it crashes
@@ -701,9 +720,8 @@ func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 			GravityWell.open(self, enemy.global_position)
 	_dash_hit_feedback(contact, shown, full, bonus, killed)
 	if full:
+		_dash_slows = _dash_slows or not enemy is Drone
 		_launch_seekers(enemy)
-		if has_combo(&"thunder_ram"):
-			_arsenal.strike(enemy)
 
 
 ## Chain Reaction on a ship destroyed by a crash, or about to crash as a wreck.
@@ -885,6 +903,8 @@ func _update_cooldowns(delta: float) -> void:
 	_slip_left = maxf(_slip_left - delta, 0.0)
 	if dash_energy < float(max_dash_charges):
 		var rate := pace()
+		if Game.is_focused():
+			rate /= Game.FOCUS_HASTE   # slow motion makes the ship faster, not its refill
 		if has_drive(Upgrades.Type.ARSENAL):
 			rate *= 1.4
 		if has_drive(Upgrades.Type.HULL):
@@ -893,6 +913,7 @@ func _update_cooldowns(delta: float) -> void:
 			rate *= 2.0
 		_add_energy(delta * rate / dash_recharge_time)
 	_near_miss_wait = maxf(_near_miss_wait - delta, 0.0)
+	_bullet_time_wait = maxf(_bullet_time_wait - delta, 0.0)
 	_barrier_wait = maxf(_barrier_wait - delta, 0.0)
 	if _adrenaline > 0:
 		_adrenaline_left -= delta

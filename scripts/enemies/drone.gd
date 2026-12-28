@@ -96,7 +96,10 @@ func _ai(delta: float) -> void:
 
 ## A Heavy Cruiser's order: stop circling and dive after `wait` seconds.
 func rally(wait: float) -> void:
+	if _state == State.RECOVER:
+		_enter(State.ORBIT)
 	if _state == State.ORBIT:
+		_note_team("drone_called")
 		_state_time = minf(_state_time, wait)
 
 

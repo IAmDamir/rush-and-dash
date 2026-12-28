@@ -5,6 +5,7 @@ extends Area3D
 var velocity: Vector3 = Vector3.ZERO
 var damage: float = 10.0
 var lifetime: float = 3.5
+var mine: Mine = null   ## a gunboat aimed this shot at a mine: it sets it off
 
 static var _mesh: SphereMesh = null
 static var _material: StandardMaterial3D = null
@@ -35,6 +36,10 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	global_position += velocity * delta
 	lifetime -= delta
+	if is_instance_valid(mine) and not mine.exploded and global_position.distance_to(mine.global_position) < 0.9:
+		mine.chain_trigger(0.15)
+		queue_free()
+		return
 	var flat := Vector3(global_position.x, 0.0, global_position.z)
 	if lifetime <= 0.0 or flat.length() > Game.ARENA_RADIUS + 6.0:
 		queue_free()

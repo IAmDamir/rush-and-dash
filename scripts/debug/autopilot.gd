@@ -39,7 +39,9 @@ var _want_mirror: bool = "--mirror" in OS.get_cmdline_user_args()
 ## --pick=SHOP,ARMOR: take these kinds of stops whenever they are offered.
 var _pick_kinds: PackedStringArray = []
 var _boss_time: float = 0.0
-var _watching_boss: bool = false
+var _one_sector: bool = "--one-sector" in OS.get_cmdline_user_args()
+var _start_sector: int = -1
+var _watched: Boss
 
 # Smoothness: frame-to-frame change in the ship's on-screen motion (pixels).
 # Even motion gives ~0; uneven steps between physics ticks show up as large values.
@@ -152,9 +154,16 @@ func _physics_process(delta: float) -> void:
 		_screenshot("t%02d" % int(_t))
 
 	var run_over := Game.run != null and Game.run.won and _screen_open()
+	# --one-sector: stop once the boss of the starting sector is down (balance tests).
+	if _one_sector and Game.run != null:
+		if _start_sector < 0:
+			_start_sector = Encounters.sector_of(Game.run.stop + 1)
+		run_over = run_over or Game.run.stops_cleared >= (_start_sector + 1) * Encounters.STOPS
 	if _t >= duration or player.is_dead or run_over:
 		_finish()
 		return
+	if "--show-build" in OS.get_cmdline_user_args() and _t > 2.0 and not Input.is_physical_key_pressed(KEY_TAB):
+		_press(KEY_TAB, true)
 	if get_tree().paused:
 		# A between-fight screen is open: choose like a player would, after a beat.
 		for a: String in ["move_up", "move_down", "move_left", "move_right", "boost", "dash"]:
@@ -163,8 +172,11 @@ func _physics_process(delta: float) -> void:
 		if shots_dir != "" and not _screen_shot_taken and _screen_wait > 0.3:
 			_screen_shot_taken = true
 			_screenshot("screen_%02d" % _screens_used)
+			_press.call_deferred(KEY_RIGHT)   # point at a card, so its details show
 		if _screen_wait > (0.8 if shots_dir != "" else 0.35):
-			_screen_wait = 0.0
+			_screen_wait = 0.0   # before the await, or the next frame picks a second time
+			if shots_dir != "":
+				await _screenshot("screen_%02d_details" % _screens_used)
 			_screen_shot_taken = false
 			for s in get_tree().get_nodes_in_group("run_screens"):
 				if (s as RunScreens).is_open:
@@ -199,6 +211,9 @@ func _drive() -> void:
 			target = n as Enemy   # drones only when they are close
 	if target is Mirror:
 		_drive_mirror(target as Mirror)
+		return
+	if target is Weaver:
+		_drive_weaver(target as Weaver)
 		return
 	if target is Dreadnought:
 		_drive_boss(target as Dreadnought)
@@ -341,8 +356,8 @@ func _drive_boss(boss: Dreadnought) -> void:
 
 ## The Mirror: stay near its reach, step out of its lane, strike when it is winded.
 func _drive_mirror(m: Mirror) -> void:
-	if not _watching_boss:
-		_watching_boss = true
+	if _watched != m:
+		_watched = m
 		watch_boss(m)
 	var length := player.predicted_dash_length()
 	var tip := player.hull_length * 0.5
@@ -381,6 +396,59 @@ func _drive_mirror(m: Mirror) -> void:
 		_press_move(move.normalized())
 
 
+## The Weaver: cut the nearest link, then fly to the end of the row and dash along it.
+func _drive_weaver(w: Weaver) -> void:
+	if _watched != w:
+		_watched = w
+		watch_boss(w)
+	var length := player.predicted_dash_length()
+	var at := player.global_position
+	var can_dash := player.dash_energy >= 1.0 and not player.is_dashing
+	var move := Vector3.ZERO
+	if w.state == Weaver.State.ROW:
+		var side := 1.0 if (at - w.row_center).dot(w.row_axis) > 0.0 else -1.0
+		var run_up := player.hull_length * 0.5 + length * (player.dash_ramp_end + player.dash_fade_start) * 0.5
+		var spot := w.row_center + w.row_axis * side * run_up
+		var rel := at - w.row_center
+		rel.y = 0.0
+		var off := (rel - w.row_axis * rel.dot(w.row_axis)).length()
+		var to_spot := spot - at
+		to_spot.y = 0.0
+		if to_spot.length() > 0.5:
+			move = to_spot.normalized()
+		player.aim_override = w.row_center
+		if can_dash and off < 0.9 and to_spot.length() < 1.6 and player.get_forward().dot(-w.row_axis * side) > 0.985:
+			Input.action_press("dash")
+			_dash_held = true
+	else:
+		var best := Vector3.INF
+		for i in w.links.size():
+			if w.links[i].mode != EnergyBeam.Mode.ON:
+				continue
+			var mid := w.links[i].closest(at)
+			if best == Vector3.INF or mid.distance_to(at) < best.distance_to(at):
+				best = mid
+		if best != Vector3.INF and player.dash_energy >= 0.7:
+			var to := best - at
+			to.y = 0.0
+			player.aim_override = best
+			move = to.normalized() if to.length() > 5.0 else Vector3.ZERO
+			if can_dash and to.length() < 7.0 and player.get_forward().dot(to.normalized()) > 0.95:
+				Input.action_press("dash")
+				_dash_held = true
+		else:
+			player.aim_override = w.global_position
+			var away := at - w.global_position
+			away.y = 0.0
+			move = away.normalized() if away.length() < 8.0 else Vector3(-away.z, 0.0, away.x).normalized() * _strafe_sign
+	move += _hazard_avoidance() * 1.5
+	var flat := Vector3(at.x, 0.0, at.z)
+	if flat.length() > Game.ARENA_RADIUS - 4.0:
+		move -= flat.normalized()
+	if move.length() > 0.1:
+		_press_move(move.normalized())
+
+
 func _hazard_avoidance() -> Vector3:
 	var push := Vector3.ZERO
 	for n in get_tree().get_nodes_in_group("mines"):
@@ -392,6 +460,13 @@ func _hazard_avoidance() -> Vector3:
 	for n in get_tree().get_nodes_in_group("storms"):
 		for p: Vector3 in (n as StormCell).pending_strikes:
 			push += _repel(p, 3.5) * 2.0
+	for n in get_tree().get_nodes_in_group("vents"):
+		if (n as FireVent).is_dangerous():
+			push += _repel((n as FireVent).global_position, FireVent.RADIUS + 2.2) * 2.0
+	for n in get_tree().get_nodes_in_group("energy_beams"):
+		var beam := n as EnergyBeam
+		if beam.mode != EnergyBeam.Mode.OFF:
+			push += _repel(beam.closest(player.global_position), 3.4) * 2.0
 	return push
 
 
@@ -455,6 +530,16 @@ func _record_dash() -> void:
 		_dash_frames[key] = get_viewport().get_texture().get_image()
 
 
+func _press(key: Key, hold: bool = false) -> void:
+	await RenderingServer.frame_post_draw
+	for down: bool in ([true] if hold else [true, false]):
+		var e := InputEventKey.new()
+		e.keycode = key
+		e.physical_keycode = key
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
 func _screenshot(shot_name: String) -> void:
 	if shots_dir == "":
 		return
@@ -465,6 +550,7 @@ func _screenshot(shot_name: String) -> void:
 
 func _finish() -> void:
 	_done = true
+	await get_tree().create_timer(0.4, true, false, true).timeout
 	await _screenshot("end")
 	for key: String in _dash_frames:
 		(_dash_frames[key] as Image).save_png(shots_dir.path_join(key + ".png"))
@@ -492,7 +578,7 @@ func _finish() -> void:
 		"boss_s": snappedf(_boss_time, 0.1),
 	}
 	if Game.run != null:
-		summary["run"] = {"won": Game.run.won, "stops_cleared": Game.run.stops_cleared, "stops": Game.run.history.map(func(h: Dictionary) -> String: return ("*" if h.elite else "") + str(Encounters.INFO[h.kind].name)),
+		summary["run"] = {"won": Game.run.won, "stops_cleared": Game.run.stops_cleared, "sector": Game.run.sector() + 1, "stops": Game.run.history.map(func(h: Dictionary) -> String: return ("*" if h.elite else "") + str(Encounters.INFO[h.kind].name)),
 			"scrap": Game.run.scrap, "scrap_earned": Game.run.scrap_earned, "time": Game.run.elapsed_text()}
 	print("AUTOPILOT_RESULT ", JSON.stringify(summary))
 	get_tree().quit()

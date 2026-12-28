@@ -2,7 +2,8 @@ class_name HeavyCruiser
 extends Enemy
 ## Slow, heavily armored ship that barely moves when rammed. Fires a telegraphed
 ## ring of bullets. Its rear engines take bonus ram damage, and it works as a wall:
-## ships knocked into it take heavy collision damage. It also calls drones to dive with each volley.
+## ships knocked into it take heavy collision damage. It also calls drones to dive and
+## gunboats to fire with each volley.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
 
@@ -91,14 +92,17 @@ func _ai(delta: float) -> void:
 ## The cruiser commands the drones: when it winds up a volley, every drone in reach dives
 ## with it, so the ring of shots and the swarm arrive together.
 func _rally() -> void:
-	var i := 0
-	for n in get_tree().get_nodes_in_group("drones"):
-		var d := n as Drone
-		if d == null or d.is_dead or d.global_position.distance_to(global_position) > rally_range:
+	_call_drones(global_position, rally_range, 99, 0.25, 0.06, Color(1.0, 0.4, 0.2))
+	if not teamwork():
+		return
+	var guns := 0
+	for n in get_tree().get_nodes_in_group("gunboats"):
+		var g := n as Gunboat
+		if g == null or g.is_dead or guns >= 3 or g.global_position.distance_to(global_position) > rally_range:
 			continue
-		d.rally(0.25 + 0.06 * i)
-		Fx.beam(self, global_position, d.global_position, Color(1.0, 0.4, 0.2), 0.3)
-		i += 1
+		g.rally(telegraph_time + 0.1 * guns)
+		Fx.beam(self, global_position, g.global_position, Color(1.0, 0.4, 0.2), 0.3)
+		guns += 1
 
 
 func _fire_volley() -> void:

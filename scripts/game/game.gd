@@ -29,9 +29,13 @@ var threat_rate: float = 1.0
 var _hitstop_until_ms: int = 0
 var _slowmo_until_ms: int = 0
 var _focus_until_ms: int = 0
+var _focus_scale: float = FOCUS_SCALE
+## Current threat level, 0-based (see Encounters.THREAT).
+var threat: int = 0
 
 ## Player speed-up during focus, so they stay fast while the world crawls.
 const FOCUS_HASTE := 2.0
+const FOCUS_SCALE := 0.35
 
 ## Overall game speed. Only changed by automated playtests (--speed=N) to run faster.
 var base_time_scale: float = 1.0
@@ -50,14 +54,17 @@ func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _hitstop_until_ms:
 		Engine.time_scale = 0.05 * base_time_scale
-	elif now < _slowmo_until_ms or now < _focus_until_ms:
+	elif now < _slowmo_until_ms:
 		Engine.time_scale = 0.35 * base_time_scale
+	elif now < _focus_until_ms:
+		Engine.time_scale = _focus_scale * base_time_scale
 	else:
 		Engine.time_scale = base_time_scale
 
 
 ## `level` is 0-based.
 func set_threat(level: int) -> void:
+	threat = level
 	var t: Dictionary = Encounters.THREAT[clampi(level, 0, Encounters.THREAT.size() - 1)]
 	threat_hull = t.hull
 	threat_damage = t.damage
@@ -76,7 +83,8 @@ func slowmo(duration: float) -> void:
 
 ## Slow motion the player can use (Reflex upgrades): the world crawls, the player keeps
 ## most of their speed. Starting a dash ends it.
-func focus(duration: float) -> void:
+func focus(duration: float, time_scale: float = FOCUS_SCALE) -> void:
+	_focus_scale = minf(_focus_scale, time_scale) if is_focused() else time_scale
 	_focus_until_ms = maxi(_focus_until_ms, Time.get_ticks_msec() + int(duration * 1000.0 / base_time_scale))
 
 

@@ -5,34 +5,39 @@ extends RefCounted
 ## will win). This file holds the kinds, the rules for what is offered, and the wave
 ## recipes of each kind.
 
-enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, EVENT, BOSS, MIRROR }
+enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, EVENT, BOSS, MIRROR, WEAVER }
 
 const FIGHTS := [Kind.SWARM, Kind.ROCKS, Kind.MINES, Kind.HUNTERS, Kind.ARMOR, Kind.STORM]
-const STOPS := 8   ## stops in a sector; the last one is the boss
+const STOPS := 6     ## stops in a sector; the last one is the boss
+const SECTORS := 3
+const TOTAL := STOPS * SECTORS   ## stops are counted 0..TOTAL-1 through the whole run
+const JET_FROM := 2   ## the first fights of a run have no sector hazard
 
 const INFO := {
 	Kind.SWARM: {"name": "SWARM", "color": Color(1.0, 0.55, 0.4), "min_stop": 0,
-		"desc": "Lots of small ships at once. Great for long kill chains.", "combo": "Shield frigates may cover the swarm: half damage near them", "combo_from": 3},
+		"desc": "Many small ships. Great for kill chains."},
 	Kind.ROCKS: {"name": "ROCK FIELD", "color": Color(0.8, 0.74, 0.7), "min_stop": 0,
-		"desc": "Drifting rocks everywhere. They stop your dash, and smash ships you fling into them.", "combo": "Cruisers may lead the drones: they dive with every volley", "combo_from": 3},
+		"desc": "Rocks stop your dash. Fling ships into them."},
 	Kind.MINES: {"name": "MINEFIELD", "color": Color(1.0, 0.4, 0.3), "min_stop": 0,
-		"desc": "Mine layers fill the arena. Knock ships into the mines.", "combo": "Tether ships may drag you over the mines", "combo_from": 3},
+		"desc": "Knock ships into the mines."},
 	Kind.HUNTERS: {"name": "HUNTERS", "color": Color(0.6, 1.0, 0.45), "min_stop": 1,
-		"desc": "Tether ships harpoon you and drag you down while the rest close in.", "combo": "While you are hooked, every ship attacks 60% faster"},
+		"desc": "Harpoons drag you in. Kill the tether ships first."},
 	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.6, 0.78, 1.0), "min_stop": 1,
-		"desc": "Few but tough ships. Flank the shields and strike the engines.", "combo": "Frigates halve damage to ships near them. Cruisers send drones in with every volley."},
+		"desc": "Few but tough. Hit them from behind."},
 	Kind.STORM: {"name": "STORM", "color": Color(0.72, 0.68, 1.0), "min_stop": 1,
-		"desc": "Wind and lightning across the arena. Lightning hurts everyone.", "combo": "Tether ships may hold you under the lightning", "combo_from": 3},
+		"desc": "Lightning strikes everyone."},
 	Kind.SHOP: {"name": "SALVAGE TRADER", "color": Color(1.0, 0.85, 0.35), "min_stop": 1,
-		"desc": "Spend scrap on upgrades, one of each type. No fight."},
+		"desc": "Spend scrap on upgrades. No fight."},
 	Kind.REPAIR: {"name": "REPAIR DOCK", "color": Color(0.5, 1.0, 0.6), "min_stop": 1,
-		"desc": "Repair 30% of your hull, or refit for more max hull. No fight."},
+		"desc": "Repair 30% or add max hull. No fight."},
 	Kind.EVENT: {"name": "UNKNOWN SIGNAL", "color": Color(0.8, 0.6, 1.0), "min_stop": 1,
-		"desc": "Something is out there. Could be a deal, could be trouble."},
+		"desc": "A deal, or trouble."},
 	Kind.BOSS: {"name": "DREADNOUGHT", "color": Color(1.0, 0.3, 0.25), "min_stop": 7,
-		"desc": "Dash through its hull to cut its guns and engines. Then bait its charge into the arena edge and strike the open core."},
+		"desc": "Cut its guns and engines, then bait its charge into the edge."},
 	Kind.MIRROR: {"name": "THE MIRROR", "color": Color(1.0, 0.4, 0.8), "min_stop": 7,
-		"desc": "Your own ship, turned against you. It dashes by your rules: bait out its charges, then strike while it is winded. It copies your best upgrades."},
+		"desc": "Your own ship. Bait out its dashes, then strike."},
+	Kind.WEAVER: {"name": "THE WEAVER", "color": Color(1.0, 0.36, 0.5), "min_stop": 7,
+		"desc": "Cut its three beams, then hit all three ships in one dash."},
 }
 
 const SC := SpawnGroup.Formation.SCATTERED
@@ -52,9 +57,16 @@ const REAR_WEAK := ["frigate", "cruiser"]   ## double damage from behind
 const THREAT := [
 	{"name": "I", "hull": 1.0, "damage": 0.65, "rate": 0.85},
 	{"name": "II", "hull": 1.15, "damage": 0.8, "rate": 1.0},
-	{"name": "III", "hull": 1.3, "damage": 1.0, "rate": 1.15},
+	{"name": "III", "hull": 1.25, "damage": 0.88, "rate": 1.05},
+	{"name": "IV", "hull": 1.35, "damage": 0.92, "rate": 1.1},
+	{"name": "V", "hull": 1.45, "damage": 1.0, "rate": 1.15},
 ]
-const THREAT_BY_STOP := [0, 0, 0, 1, 1, 2, 2, 1]   ## the boss stop: its own numbers, drones at II
+const THREAT_BY_STOP := [
+	0, 0, 0, 1, 1, 1,
+	1, 2, 2, 2, 2, 2,
+	3, 3, 3, 4, 4, 3,
+]
+const BOSS_HULL := [0.85, 1.25, 1.0]   ## by sector: the same boss is tougher when met later
 ## From this stop on (0-based), the next wave arrives while the last ships still fly.
 const OVERLAP_FROM := 4
 const OVERLAP_SHIPS := 2
@@ -65,52 +77,113 @@ const HEAVY := ["mines", "tether", "frigate", "cruiser"]
 const RECIPES := {
 	Kind.SWARM: [
 		["First wing", 0, 3, [["drone", 6, CL, 0.0], ["gunboat", 2, SC, 1.5]], 0, 0],
-		["Pincer", 0, 9, [["drone", 4, CL, 0.0], ["drone", 4, CL, 0.6], ["gunboat", 2, ED, 3.0]], 0, 0],
-		["Gun line", 0, 9, [["gunboat", 4, ED, 0.0], ["drone", 4, CL, 3.0]], 0, 0],
-		["Flood", 2, 9, [["drone", 7, CL, 0.0], ["drone", 6, CL, 3.0], ["gunboat", 2, SC, 5.0]], 0, 0],
-		["Hive", 3, 9, [["drone", 6, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 3, ED, 4.0]], 0, 0],
-		["Covered swarm", 3, 9, [["frigate", 1, SC, 0.0], ["drone", 7, CL, 0.5], ["gunboat", 2, SC, 2.0]], 0, 0],
-		["Queen ship", 4, 9, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 0.5], ["drone", 5, ED, 5.0]], 0, 0],
+		["Pincer", 0, 11, [["drone", 4, CL, 0.0], ["drone", 4, CL, 0.6], ["gunboat", 2, ED, 3.0]], 0, 0],
+		["Gun line", 0, 11, [["gunboat", 4, ED, 0.0], ["drone", 4, CL, 3.0]], 0, 0],
+		["Flood", 2, 99, [["drone", 7, CL, 0.0], ["drone", 6, CL, 3.0], ["gunboat", 2, SC, 5.0]], 0, 0],
+		["Hive", 3, 99, [["drone", 6, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 3, ED, 4.0]], 0, 0],
+		["Reel and rush", 4, 99, [["tether", 1, ED, 0.0], ["drone", 6, CL, 0.5], ["gunboat", 2, SC, 2.5]], 0, 0],
+		["Covered swarm", 3, 99, [["frigate", 1, SC, 0.0], ["drone", 7, CL, 0.5], ["gunboat", 2, SC, 2.0]], 0, 0],
+		["Queen ship", 4, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 0.5], ["drone", 5, ED, 5.0]], 0, 0],
+		["Royal guard", 11, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 0.5], ["drone", 8, CL, 1.5]], 0, 0],
 	],
 	Kind.ROCKS: [
 		["Debris field", 0, 3, [["gunboat", 4, SC, 0.0]], 5, 0],
-		["Hide and seek", 0, 9, [["gunboat", 3, SC, 0.0], ["drone", 5, CL, 2.5]], 7, 0],
-		["Pinball", 0, 9, [["drone", 6, CL, 0.0], ["gunboat", 3, ED, 2.0]], 8, 0],
-		["Quarry", 2, 9, [["gunboat", 4, ED, 0.0], ["frigate", 1, SC, 2.0]], 6, 0],
-		["Grinder", 4, 9, [["cruiser", 1, SC, 0.0], ["drone", 7, CL, 2.0]], 7, 0],
+		["Hide and seek", 0, 11, [["gunboat", 3, SC, 0.0], ["drone", 5, CL, 2.5]], 7, 0],
+		["Pinball", 0, 11, [["drone", 6, CL, 0.0], ["gunboat", 3, ED, 2.0]], 8, 0],
+		["Quarry", 2, 99, [["gunboat", 4, ED, 0.0], ["frigate", 1, SC, 2.0]], 6, 0],
+		["Grinder", 4, 99, [["cruiser", 1, SC, 0.0], ["drone", 7, CL, 2.0]], 7, 0],
+		["Tow line", 6, 99, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0], ["drone", 5, CL, 4.0]], 7, 0],
+		["Crusher", 11, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["gunboat", 3, ED, 3.0]], 7, 0],
 	],
 	Kind.MINES: [
 		["Seeding", 0, 3, [["mines", 1, ED, 0.0], ["gunboat", 3, SC, 2.0]], 0, 0],
-		["Trigger happy", 0, 9, [["mines", 1, ED, 0.0], ["drone", 6, CL, 3.0]], 2, 0],
-		["Crossfire", 0, 9, [["mines", 2, ED, 0.0], ["gunboat", 2, ED, 2.5]], 0, 0],
-		["Bowling alley", 2, 9, [["mines", 2, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 2, SC, 4.0]], 4, 0],
-		["Dragged in", 3, 9, [["mines", 2, ED, 0.0], ["tether", 2, ED, 2.5], ["gunboat", 1, SC, 3.0]], 0, 0],
-		["Dead zone", 4, 9, [["mines", 3, ED, 0.0], ["frigate", 1, SC, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
+		["Trigger happy", 0, 11, [["mines", 1, ED, 0.0], ["drone", 6, CL, 3.0]], 2, 0],
+		["Crossfire", 0, 11, [["mines", 2, ED, 0.0], ["gunboat", 2, ED, 2.5]], 0, 0],
+		["Bowling alley", 2, 99, [["mines", 2, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 2, SC, 4.0]], 4, 0],
+		["Shooting gallery", 3, 99, [["mines", 2, ED, 0.0], ["gunboat", 4, SC, 1.5]], 0, 0],
+		["Dragged in", 3, 99, [["mines", 2, ED, 0.0], ["tether", 2, ED, 2.5], ["gunboat", 1, SC, 3.0]], 0, 0],
+		["Dead zone", 4, 99, [["mines", 3, ED, 0.0], ["frigate", 1, SC, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
+		["Spider hole", 11, 99, [["mines", 2, ED, 0.0], ["tether", 2, ED, 1.5], ["frigate", 1, SC, 3.0]], 0, 0],
 	],
 	Kind.HUNTERS: [
-		["Hooked", 0, 9, [["tether", 1, ED, 0.0], ["gunboat", 2, SC, 1.0], ["drone", 4, CL, 3.0]], 0, 0],
-		["Hunting pack", 0, 9, [["tether", 2, ED, 0.0], ["drone", 5, CL, 2.5]], 0, 0],
-		["Rocks and hooks", 0, 9, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0]], 4, 0],
-		["Drag net", 3, 9, [["tether", 3, ED, 0.0], ["gunboat", 2, ED, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
-		["Firing squad", 3, 9, [["tether", 2, ED, 0.0], ["gunboat", 4, ED, 1.5]], 0, 0],
-		["Bodyguard", 4, 9, [["frigate", 1, SC, 0.0], ["tether", 2, CL, 0.8], ["gunboat", 2, SC, 2.0]], 0, 0],
-		["Anchor", 4, 9, [["tether", 2, ED, 0.0], ["cruiser", 1, SC, 1.0], ["drone", 4, CL, 4.0]], 0, 0],
+		["Hooked", 0, 11, [["tether", 1, ED, 0.0], ["gunboat", 2, SC, 1.0], ["drone", 4, CL, 3.0]], 0, 0],
+		["Hunting pack", 0, 11, [["tether", 2, ED, 0.0], ["drone", 5, CL, 2.5]], 0, 0],
+		["Rocks and hooks", 0, 11, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0]], 4, 0],
+		["Drag net", 3, 99, [["tether", 3, ED, 0.0], ["gunboat", 2, ED, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
+		["Firing squad", 3, 99, [["tether", 2, ED, 0.0], ["gunboat", 4, ED, 1.5]], 0, 0],
+		["Bodyguard", 4, 99, [["frigate", 1, SC, 0.0], ["tether", 2, CL, 0.8], ["gunboat", 2, SC, 2.0]], 0, 0],
+		["Anchor", 4, 99, [["tether", 2, ED, 0.0], ["cruiser", 1, SC, 1.0], ["drone", 4, CL, 4.0]], 0, 0],
+		["Kill team", 11, 99, [["tether", 2, ED, 0.0], ["frigate", 1, SC, 1.0], ["cruiser", 1, SC, 2.5]], 0, 0],
 	],
 	Kind.ARMOR: [
 		["Shields up", 0, 3, [["frigate", 1, SC, 0.0], ["gunboat", 2, SC, 0.5]], 0, 0],
-		["Escort", 0, 9, [["frigate", 1, SC, 0.0], ["drone", 6, CL, 1.0]], 0, 0],
-		["Shield wall", 1, 9, [["frigate", 2, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 0],
-		["Heavy metal", 2, 9, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 2.0]], 2, 0],
-		["Command group", 3, 9, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["drone", 7, CL, 2.0]], 0, 0],
-		["Battle line", 4, 9, [["cruiser", 1, SC, 0.0], ["frigate", 2, ED, 1.5], ["gunboat", 2, SC, 4.0]], 0, 0],
+		["Escort", 0, 11, [["frigate", 1, SC, 0.0], ["drone", 6, CL, 1.0]], 0, 0],
+		["Shield wall", 1, 99, [["frigate", 2, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 0],
+		["Hook escort", 3, 99, [["frigate", 1, SC, 0.0], ["tether", 1, SC, 0.5], ["drone", 5, CL, 2.0]], 0, 0],
+		["Heavy metal", 2, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 2.0]], 2, 0],
+		["Command group", 3, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["drone", 7, CL, 2.0]], 0, 0],
+		["Battle line", 4, 99, [["cruiser", 1, SC, 0.0], ["frigate", 2, ED, 1.5], ["gunboat", 2, SC, 4.0]], 0, 0],
+		["Fortress", 11, 99, [["cruiser", 2, ED, 0.0], ["frigate", 1, SC, 1.5], ["drone", 5, CL, 4.0]], 0, 0],
 	],
 	Kind.STORM: [
-		["Storm front", 0, 9, [["gunboat", 4, SC, 0.0], ["drone", 4, CL, 3.0]], 0, 1],
-		["Eye wall", 0, 9, [["drone", 7, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 1],
-		["Thunderhead", 2, 9, [["gunboat", 3, SC, 0.0], ["tether", 1, ED, 1.0], ["drone", 4, CL, 3.0]], 0, 2],
-		["Tempest", 3, 9, [["frigate", 1, SC, 0.0], ["mines", 1, ED, 1.0], ["drone", 6, CL, 3.0]], 0, 2],
+		["Storm front", 0, 11, [["gunboat", 4, SC, 0.0], ["drone", 4, CL, 3.0]], 0, 1],
+		["Eye wall", 0, 11, [["drone", 7, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 1],
+		["Thunderhead", 2, 99, [["gunboat", 3, SC, 0.0], ["tether", 1, ED, 1.0], ["drone", 4, CL, 3.0]], 0, 2],
+		["Tempest", 3, 99, [["frigate", 1, SC, 0.0], ["mines", 1, ED, 1.0], ["drone", 6, CL, 3.0]], 0, 2],
+		["Lightning rod", 9, 99, [["cruiser", 1, SC, 0.0], ["tether", 2, ED, 1.5], ["drone", 4, CL, 4.0]], 0, 2],
 	],
 }
+
+
+static func sector_of(stop: int) -> int:
+	return clampi(stop / STOPS, 0, SECTORS - 1)
+
+
+## Position inside its sector, 0-based.
+static func local_stop(stop: int) -> int:
+	return stop - sector_of(stop) * STOPS
+
+
+static func is_boss_stop(stop: int) -> bool:
+	return local_stop(stop) == STOPS - 1
+
+
+## How far the number of ships has grown. Steps back a little when a new sector starts.
+static func growth_step(stop: int) -> float:
+	return local_stop(stop) + 2.0 * sector_of(stop)
+
+
+static func has_sector_hazard(kind: int, stop: int) -> bool:
+	return is_fight(kind) and kind != Kind.STORM and stop >= JET_FROM
+
+
+## How ships in the same fight help each other, most dangerous first. The behavior lives in
+## the ships' own scripts and starts at threat II (Enemy.TEAMWORK_FROM).
+const TEAMWORK := [
+	["tether", "mines", "Tether ships pull you over the mines"],
+	["frigate", "tether", "Frigates guard the tether ships"],
+	["cruiser", "gunboat", "Gunboats and drones attack with the cruiser"],
+	["cruiser", "drone", "Drones dive with every cruiser volley"],
+	["mines", "gunboat", "Gunboats shoot the mines next to you"],
+	["tether", "drone", "Once you are hooked, the drones dive"],
+	["frigate", "drone", "Frigates halve damage to ships near them"],
+	["frigate", "gunboat", "Frigates halve damage to ships near them"],
+	["gunboat", "drone", "Drones dive with every gunboat shot"],
+]
+
+
+## The main way ships of this fight work together at a stop, or "".
+static func teamwork(kind: int, stop: int) -> String:
+	if threat_level(stop) < Enemy.TEAMWORK_FROM:
+		return ""
+	for t: Array in TEAMWORK:
+		for recipe: Array in RECIPES.get(kind, []):
+			if stop < int(recipe[1]) or stop > int(recipe[2]):
+				continue
+			var ships: Array = recipe[3].map(func(g: Array) -> String: return g[0])
+			if t[0] in ships and t[1] in ships:
+				return t[2]
+	return ""
 
 
 static func threat_level(stop: int) -> int:
@@ -147,7 +220,7 @@ static func is_fight(kind: int) -> bool:
 
 
 static func is_boss(kind: int) -> bool:
-	return kind in [Kind.BOSS, Kind.MIRROR]
+	return kind in [Kind.BOSS, Kind.MIRROR, Kind.WEAVER]
 
 
 static func is_service(kind: int) -> bool:
@@ -158,12 +231,15 @@ static func is_service(kind: int) -> bool:
 ## A choice is {kind, elite, reward}; reward is an Upgrades.Type or -1.
 static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	if stop >= STOPS - 1:
-		out.append({"kind": Kind.BOSS, "elite": false, "reward": -1})
-		out.append({"kind": Kind.MIRROR, "elite": false, "reward": -1})
+	if is_boss_stop(stop):
+		# The first sector lets the player choose; the second has the boss they left.
+		var bosses := [Kind.WEAVER] if sector_of(stop) == SECTORS - 1 else [Kind.BOSS, Kind.MIRROR]
+		for b: int in bosses:
+			if not history.any(func(h: Dictionary) -> bool: return h.kind == b):
+				out.append({"kind": b, "elite": false, "reward": -1})
 		return out
 	var last_kind: int = history[-1].kind if not history.is_empty() else -1
-	var last_stop := stop == STOPS - 2
+	var last_stop := is_boss_stop(stop + 1)
 	# Fights: different kinds, never the one just fought, each with a different upgrade type.
 	var kinds: Array = []
 	for k: int in FIGHTS:
@@ -217,8 +293,8 @@ static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: Rand
 		wave.title = r[0]
 		wave.rocks = r[4]
 		wave.storms = r[5]
-		var light := (1.0 + 0.07 * stop + 0.05 * i) * (1.3 if elite else 1.0)
-		var heavy := (1.0 + 0.05 * stop) * (1.4 if elite else 1.0)
+		var light := (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * (1.3 if elite else 1.0)
+		var heavy := (1.0 + 0.035 * growth_step(stop)) * (1.4 if elite else 1.0)
 		for g: Array in r[3]:
 			var group := SpawnGroup.new()
 			group.enemy = load(SHIPS[g[0]])

@@ -6,7 +6,7 @@ extends RefCounted
 const SAVE_PATH := "user://progress.cfg"
 
 var rng := RandomNumberGenerator.new()
-var stop: int = -1                       ## current stop, 0-based (-1 = not launched yet)
+var stop: int = -1                       ## current stop through all sectors, 0-based (-1 = not launched yet)
 var history: Array[Dictionary] = []      ## encounters picked so far, in order
 var scrap: int = 0
 var scrap_earned: int = 0
@@ -23,9 +23,25 @@ func _init(seed_value: int = 0) -> void:
 	start_msec = Time.get_ticks_msec()
 
 
+## The sector being played (or about to be, between a boss and the next sector's first stop).
+func sector() -> int:
+	return Encounters.sector_of(maxi(stop, 0))
+
+
+func is_last_sector() -> bool:
+	return sector() == Encounters.SECTORS - 1
+
+
 ## Encounters to choose from for the next stop.
 func next_offers() -> Array[Dictionary]:
-	return Encounters.offers(stop + 1, history, rng)
+	var out := Encounters.offers(stop + 1, history, rng)
+	# Test flag --force=MINES: every fight orb is of this kind.
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--force="):
+			for o: Dictionary in out:
+				if Encounters.is_fight(o.kind):
+					o.kind = Encounters.Kind.keys().find(arg.get_slice("=", 1))
+	return out
 
 
 func enter(encounter: Dictionary) -> void:
@@ -43,18 +59,21 @@ func elapsed_text() -> String:
 	return "%d:%02d" % [s / 60, s % 60]
 
 
+const SECTION := "three_sectors"   ## best results of the shorter one-sector runs stay under "best"
+
+
 ## Saves best results and returns {best_stops, best_kills, wins, runs}.
 func record_result(kills: int) -> Dictionary:
 	var cfg := ConfigFile.new()
 	cfg.load(SAVE_PATH)
-	var best_stops := maxi(int(cfg.get_value("best", "stops", 0)), stops_cleared)
-	var best_kills := maxi(int(cfg.get_value("best", "kills", 0)), kills)
-	var wins := int(cfg.get_value("best", "wins", 0)) + (1 if won else 0)
-	var runs := int(cfg.get_value("best", "runs", 0)) + 1
-	cfg.set_value("best", "stops", best_stops)
-	cfg.set_value("best", "kills", best_kills)
-	cfg.set_value("best", "wins", wins)
-	cfg.set_value("best", "runs", runs)
+	var best_stops := maxi(int(cfg.get_value(SECTION, "stops", 0)), stops_cleared)
+	var best_kills := maxi(int(cfg.get_value(SECTION, "kills", 0)), kills)
+	var wins := int(cfg.get_value(SECTION, "wins", 0)) + (1 if won else 0)
+	var runs := int(cfg.get_value(SECTION, "runs", 0)) + 1
+	cfg.set_value(SECTION, "stops", best_stops)
+	cfg.set_value(SECTION, "kills", best_kills)
+	cfg.set_value(SECTION, "wins", wins)
+	cfg.set_value(SECTION, "runs", runs)
 	if not "--autopilot" in OS.get_cmdline_user_args():   # bot runs must not count as the player's
 		cfg.save(SAVE_PATH)
 	return {"best_stops": best_stops, "best_kills": best_kills, "wins": wins, "runs": runs}

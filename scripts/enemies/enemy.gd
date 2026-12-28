@@ -197,6 +197,36 @@ func shown_damage(amount: float) -> float:
 	return amount * cover_factor()
 
 
+## Ships start working together in earnest from this threat level on (0-based).
+const TEAMWORK_FROM := 1
+
+
+static func teamwork() -> bool:
+	return Game.threat >= TEAMWORK_FROM
+
+
+## Counts how often ships help each other, for automated playtests.
+func _note_team(what: String) -> void:
+	var player := Game.player as Player
+	if is_instance_valid(player):
+		var team: Dictionary = player.stats.get_or_add("team", {})
+		team[what] = int(team.get(what, 0)) + 1
+
+
+## Orders up to `count` of the nearest drones around `at` to dive at the player.
+func _call_drones(at: Vector3, reach: float, count: int, wait: float, gap: float, color: Color) -> void:
+	var near: Array[Drone] = []
+	for n in get_tree().get_nodes_in_group("drones"):
+		var d := n as Drone
+		if d != null and not d.is_dead and d.global_position.distance_to(at) < reach:
+			near.append(d)
+	near.sort_custom(func(a: Drone, b: Drone) -> bool:
+		return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	for i in mini(count, near.size()):
+		near[i].rally(wait + gap * i)
+		Fx.beam(self, global_position, near[i].global_position, color, 0.3)
+
+
 ## Speed of attack timers: rises with the threat level, and while the player is harpooned.
 func attack_rate() -> float:
 	var player := Game.player as Player

@@ -137,6 +137,15 @@ func _build_model(color: Color) -> void:
 			_model.scale = Vector3.ONE * 0.13
 		Encounters.Kind.MIRROR:
 			ShipMeshes.build_player_ship(_model, 1.9, 1.2, 0.3, Color(0.42, 0.18, 0.4), Color(0.16, 0.08, 0.18), Mirror.TINT)
+		Encounters.Kind.WEAVER:
+			for i in 3:
+				var turn := TAU * float(i) / 3.0
+				var holder := Node3D.new()
+				holder.position = Vector3(sin(turn), 0.0, cos(turn)) * 0.72
+				holder.rotation.y = turn
+				_model.add_child(holder)
+				ShipMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
+				_bar(Vector3(1.24, 0.07, 0.07), Vector3(sin(turn + PI / 3.0), 0.0, cos(turn + PI / 3.0)) * 0.36, rad_to_deg(turn + PI / 3.0), color)
 		Encounters.Kind.STORM:
 			# A lightning bolt lying in the view plane.
 			_bar(Vector3(0.2, 0.2, 0.9), Vector3(0.1, 0, -0.38), -34.0, color)

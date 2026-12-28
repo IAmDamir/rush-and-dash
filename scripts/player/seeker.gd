@@ -33,12 +33,16 @@ func _ready() -> void:
 
 func _find(tree: SceneTree, at: Vector3, avoid: Enemy) -> Enemy:
 	var best: Enemy = null
-	var best_d := 20.0
+	var best_d := 40.0
 	for n in tree.get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e.is_dead or (e == avoid and not e.is_huge()):
 			continue
 		var d := e.global_position.distance_to(at)
+		if d >= 20.0:
+			continue
+		if is_instance_valid(player) and player.is_lining_up(e):
+			d += 20.0   # only if there is nothing else to hit
 		if d < best_d:
 			best_d = d
 			best = e

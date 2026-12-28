@@ -9,6 +9,8 @@ var _chain_label: Label
 var _banner: Label
 var _hint: Label
 var _ups: VBoxContainer
+var _badges: HBoxContainer
+var _badge: Dictionary = {}          ## Upgrades.Type -> TypeBadge
 var _scrap_label: Label
 var _upgrade_lines: Dictionary = {}   ## Upgrades.Type -> Label
 var _focus_tint: ColorRect
@@ -55,11 +57,22 @@ func _ready() -> void:
 	_scrap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_scrap_label)
 
-	# Bottom left: upgrades taken this run, one line per type.
+	# Bottom left: one badge per upgrade type. Holding Tab shows the names above it.
+	_badges = HBoxContainer.new()
+	_place(_badges, Control.PRESET_BOTTOM_LEFT, 24, -42, 500, -18)
+	_badges.add_theme_constant_override("separation", 22)
+	_badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_badges)
+	for t: int in Upgrades.TYPES:
+		var badge := TypeBadge.make(t, 0, true, 20.0)
+		badge.visible = false
+		_badges.add_child(badge)
+		_badge[t] = badge
 	var ups := VBoxContainer.new()
 	_ups = ups
 	_place(ups, Control.PRESET_BOTTOM_LEFT, 24, -170, 700, -56)
 	ups.alignment = BoxContainer.ALIGNMENT_END
+	ups.visible = false
 	ups.add_theme_constant_override("separation", 2)
 	ups.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(ups)
@@ -89,7 +102,7 @@ func _ready() -> void:
 	# Center: short messages (e.g. an upgrade installed by an event).
 	_message = _make_label("", 26, Color(1.0, 0.85, 0.5))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_message, Control.PRESET_CENTER, -500, 190, 500, 230)
+	_place(_message, Control.PRESET_CENTER, -500, 140, 500, 180)
 	_message.modulate.a = 0.0
 	root.add_child(_message)
 
@@ -108,7 +121,7 @@ func _ready() -> void:
 	root.add_child(_banner)
 
 	# Bottom: controls hint.
-	_hint = _make_label("WASD move  ·  Mouse aim  ·  Space / Click dash (strongest mid-dash)  ·  Shift thrusters (1/3 charge)  ·  Bright bar: one perfect dash  ·  Touch smoking ships", 15, Color(0.8, 0.85, 0.95, 0.7))
+	_hint = _make_label("WASD move   Mouse aim   Space dash   Shift thrusters   Tab upgrades", 15, Color(0.8, 0.85, 0.95, 0.7))
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_place(_hint, Control.PRESET_CENTER_BOTTOM, -600, -44, 600, -16)
 	root.add_child(_hint)
@@ -190,25 +203,41 @@ func _on_wave_started(wave: int) -> void:
 	_refresh_upgrades()
 
 
+func _stop_name(stop: int) -> String:
+	return "SECTOR %d  ·  STOP %d / %d" % [Encounters.sector_of(stop) + 1, Encounters.local_stop(stop) + 1, Encounters.STOPS]
+
+
+## Big title while flying to a new sector, then what is dangerous there.
+func show_sector(sector: int) -> void:
+	var inf := Sectors.info(sector)
+	_wave_label.text = "SECTOR %d / %d" % [sector + 1, Encounters.SECTORS]
+	_show_banner(inf.name, inf.color)
+	_message.offset_top = -92.0   # right under the banner
+	_message.offset_bottom = -52.0
+	show_message(inf.arrive)
+
+
 ## Route position and scrap for the current run.
 ## While the player picks an orb: which stop they are choosing.
 func show_next_stop(run: RunState) -> void:
 	set_run_info(run)
-	_wave_label.text = "NEXT: STOP %d / %d" % [run.stop + 2, Encounters.STOPS]
+	_wave_label.text = "NEXT: " + _stop_name(run.stop + 1)
 
 
 ## Off while the encounter info panel takes the bottom of the screen: the upgrade list
 ## moves up out of its way.
 func show_hint(on: bool) -> void:
-	_hint.visible = on
-	_ups.offset_bottom = -56.0 if on else -190.0
-	_message.offset_top = 190.0 if on else 120.0
+	_hint.visible = on and (Game.run == null or Game.run.stop < 2)   # by then the keys are known
+	_badges.offset_top = -42.0 if on else -190.0
+	_badges.offset_bottom = _badges.offset_top + 24.0
+	_ups.offset_bottom = -56.0 if on else -200.0
+	_message.offset_top = 140.0 if on else 120.0
 	_message.offset_bottom = _message.offset_top + 40.0
 	_ups.offset_top = _ups.offset_bottom - 114.0
 
 
 func set_run_info(run: RunState) -> void:
-	var stop := "STOP %d / %d" % [maxi(run.stop + 1, 1), Encounters.STOPS]
+	var stop := _stop_name(maxi(run.stop, 0))
 	if stop != _stop_text:
 		_stop_text = stop
 		_fight_text = ""
@@ -241,11 +270,12 @@ func bind_boss(boss: Boss) -> void:
 
 
 func _process(delta: float) -> void:
+	_ups.visible = Input.is_physical_key_pressed(KEY_TAB) and not get_tree().paused
 	var on := Game.is_focused() and not get_tree().paused
 	var held := is_instance_valid(_player) and _player.is_tethered()
 	if held and not _was_tethered and _hook_told != Game.wave:
 		_hook_told = Game.wave
-		show_message("HOOKED: every ship attacks faster until you break free")
+		show_message("HOOKED! Break free")
 	_was_tethered = held
 	_focus_tint.color.a = move_toward(_focus_tint.color.a, 0.16 if on else 0.0, delta / maxf(Engine.time_scale, 0.05) * 1.2)
 
@@ -267,6 +297,9 @@ func _refresh_upgrades() -> void:
 			if Upgrades.type_of(id) == t:
 				var n := int(_player.upgrades[id])
 				names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
+		var badge := _badge[t] as TypeBadge
+		badge.visible = not names.is_empty()
+		badge.set_count(Upgrades.count_of_type(_player.upgrades, t))
 		var l := _upgrade_lines[t] as Label
 		l.visible = not names.is_empty()
 		l.text = "%s%s   %s" % [Upgrades.TYPE_NAMES[t], " MASTERY" if _player.mastered(t) else "", ", ".join(names)]

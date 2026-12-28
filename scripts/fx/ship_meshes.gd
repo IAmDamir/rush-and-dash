@@ -562,6 +562,53 @@ static func build_dreadnought(parent: Node3D, length: float, width: float, heigh
 		"shell": shell, "points": points, "point_mats": point_mats}
 
 
+## The Weaver's ships: a long double-ended needle through a turning hoop, with a glowing eye.
+static func build_spindle(parent: Node3D, length: float, width: float, hull: Color, glow: Color) -> Dictionary:
+	var hull_mat := make_material(hull)
+	var dark := make_material(hull.darkened(0.62))
+	var core_mat := make_glow_material(glow, 1.7)
+	for end: float in [-1.0, 1.0]:
+		var needle := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.02
+		cone.bottom_radius = width * 0.3
+		cone.height = length * (0.58 if end < 0.0 else 0.42)
+		cone.radial_segments = 5
+		cone.rings = 1
+		needle.mesh = cone
+		needle.material_override = hull_mat
+		needle.rotation.x = PI * 0.5 * end
+		needle.position.z = cone.height * 0.5 * end
+		parent.add_child(needle)
+	# Swept fins at the thick middle.
+	for side: float in [-1.0, 1.0]:
+		var fin := _box(parent, Vector3(width * 0.62, 0.1, 0.42), Vector3(side * width * 0.42, 0.0, 0.32), dark)
+		fin.rotation.y = side * -0.5
+	var hoop := Node3D.new()
+	parent.add_child(hoop)
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = width * 0.46
+	torus.outer_radius = width * 0.58
+	torus.rings = 8
+	torus.ring_segments = 4
+	ring.mesh = torus
+	ring.rotation.x = PI * 0.5
+	ring.material_override = dark
+	hoop.add_child(ring)
+	var eye := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = width * 0.27
+	sphere.height = width * 0.54
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	eye.mesh = sphere
+	eye.position.y = width * 0.2
+	eye.material_override = core_mat
+	parent.add_child(eye)
+	return {"hull_mat": hull_mat, "core_mat": core_mat, "hoop": hoop}
+
+
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()

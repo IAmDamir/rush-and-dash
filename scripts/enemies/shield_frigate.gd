@@ -4,6 +4,7 @@ extends Enemy
 ## on you, so flank it (thrusters help), catch it while it braces to fire, or knock
 ## another ship into it: any solid hit takes the shield offline for a moment.
 ## Rams from behind deal bonus damage.
+## It flies in front of a tether ship to guard it.
 ## While the shield is up it also covers the ships around it: they take half damage.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
@@ -154,6 +155,13 @@ func _ai(delta: float) -> void:
 		desired = dir * move_speed
 	elif dist < preferred_range - 3.0:
 		desired = -dir * move_speed * 0.7
+	var ward := _find_ward()
+	if ward != null:
+		var guard := player.global_position - ward.global_position
+		guard.y = 0.0
+		var spot := ward.global_position + guard.normalized() * 4.0 - global_position
+		spot.y = 0.0
+		desired = spot.limit_length(1.0) * move_speed * 1.5   # tether ships are faster
 	var flat := Vector3(global_position.x, 0.0, global_position.z)
 	if flat.length() > Game.ARENA_RADIUS - 5.0:
 		desired += -flat.normalized() * move_speed
@@ -172,6 +180,23 @@ func _ai(delta: float) -> void:
 	if _fire_timer <= brace_time:
 		_bracing = true
 		_shield_mat.albedo_color = Color(1.0, 0.45, 0.8, 0.7)
+
+
+## The nearest tether ship, which this frigate shields from the player.
+func _find_ward() -> Enemy:
+	var best: Enemy = null
+	if not teamwork():
+		return best
+	var best_d := 22.0
+	for n in get_tree().get_nodes_in_group("tether_ships"):
+		var e := n as Enemy
+		if e == null or e.is_dead:
+			continue
+		var d := e.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	return best
 
 
 func _fire_burst() -> void:

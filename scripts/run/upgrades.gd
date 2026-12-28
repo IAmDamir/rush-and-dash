@@ -22,12 +22,15 @@ const DRIVE_REFUND := 0.25
 ## Damage of one hit of each damaging upgrade. The game code and the cards both read this,
 ## so the numbers shown are always the real ones. {d} in a description is this value.
 const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 30.0,
-	&"arc_coil": 14.0, &"drop_charges": 35.0, &"wingmen": 12.0, &"seekers": 20.0,
+	&"drop_charges": 35.0, &"wingmen": 12.0, &"seekers": 20.0,
 	&"thruster_blades": 24.0, &"momentum_plating": 12.0}
 const STACKING_DAMAGE := [&"shockwave", &"chain_reaction", &"nova", &"drop_charges"]   ## each stack adds the damage again
 const OVERCHARGE_BONUS := 0.2
 const ECHO_SHARE := 0.4
 const DASH_MASTERY := 1.15
+## Bullet Time: how slow, how long (real seconds per stack count) and how often.
+const BULLET_TIME_SCALE := 0.5
+const BULLET_TIME_WAIT := 4.0
 const ARSENAL_MASTERY := 1.3
 const DRIVE_DESC := {Type.DASH: "perfect hits refund 1/4 charge", Type.REFLEX: "every kill refunds 1/4 charge",
 	Type.ARSENAL: "charges refill 40% faster", Type.HULL: "+1 charge, refill 15% faster"}
@@ -37,63 +40,111 @@ const MASTERY_DESC := {Type.DASH: "+15% dash damage", Type.REFLEX: "+10% speed, 
 const CATALOGUE := {
 	# --- Dash
 	&"overcharge": {"name": "Overcharge", "type": Type.DASH, "rarity": "common", "max": 3,
+		"short": "Perfect dashes hit harder.", "stat": "+20% damage",
 		"desc": "Perfect dash hits deal +20% damage."},
 	&"afterburners": {"name": "Afterburners", "type": Type.DASH, "rarity": "common", "max": 2,
+		"short": "Dash further.", "stat": "+25% range",
 		"desc": "Dashes travel 25% further."},
 	&"fast_recharge": {"name": "Fast Recharge", "type": Type.DASH, "rarity": "common", "max": 2,
+		"short": "Dash charges refill faster.", "stat": "+25% refill",
 		"desc": "Dash charges refill 25% faster."},
 	&"heavy_prow": {"name": "Heavy Prow", "type": Type.DASH, "rarity": "common", "max": 2,
+		"short": "Launch ships harder.", "stat": "+30% force",
 		"desc": "+30% dash knockback. Ships you launch deal +30% crash damage."},
 	&"focus_lens": {"name": "Focus Lens", "type": Type.DASH, "rarity": "rare", "max": 2,
+		"short": "Perfect dashes are easier to land.", "stat": "Wider sweet spot",
 		"desc": "The dash's full-strength zone is longer and wider."},
 	&"capacitor": {"name": "Capacitor", "type": Type.DASH, "rarity": "rare", "max": 1,
+		"short": "Hold one more dash.", "stat": "+1 charge",
 		"desc": "+1 dash charge."},
 	&"ricochet": {"name": "Ricochet", "type": Type.DASH, "rarity": "rare", "max": 2,
+		"short": "Ships you dash crash into the next one.", "stat": "{d} damage each",
 		"desc": "A ship you dash crashes into the nearest ship within 12 m for at least {d} damage to both. That ship then hits one more. Each stack adds a crash."},
 	&"shockwave": {"name": "Shockwave", "type": Type.DASH, "rarity": "rare", "max": 2,
+		"short": "Each dash ends in a blast.", "stat": "{d} damage",
 		"desc": "When a dash ends, a blast hits nearby ships for {d} damage and throws them back."},
 	&"burn_trail": {"name": "Burning Wake", "type": Type.DASH, "rarity": "rare", "max": 1,
+		"short": "Dashes leave a trail of fire.", "stat": "{d} damage a second",
 		"desc": "Dashes leave a fire trail for 2 s that burns ships for {d} damage per second."},
 	&"echo": {"name": "Phase Echo", "type": Type.DASH, "rarity": "rare", "max": 1,
+		"short": "A ghost ship repeats your dash.", "stat": "40% damage",
 		"desc": "Half a second after a dash, a ghost of your ship repeats it for 40% damage."},
 	# --- Reflex
-	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "common", "max": 2,
-		"desc": "After a dash that kills, time slows while you keep your speed. Your next dash ends it."},
+	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 2, "after_boss": true,
+		"short": "Perfect hits on bigger ships slow time.", "stat": "{t} s, every 4 s",
+		"desc": "A perfect hit on anything bigger than a drone slows time for 0.6 s while you keep your speed, once every 4 s. Your next dash ends it. A second stack: 0.9 s."},
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2,
+		"short": "Kills speed you up.", "stat": "+5% each, up to 5",
 		"desc": "Each kill: +5% speed and dash recharge for 4 s, stacking 5 times."},
 	&"chain_reaction": {"name": "Chain Reaction", "type": Type.REFLEX, "rarity": "common", "max": 2,
+		"short": "Ships you destroy explode.", "stat": "{d} damage",
 		"desc": "Ships destroyed by your dash or by a crash explode for {d} damage around them."},
 	&"near_miss": {"name": "Near Miss", "type": Type.REFLEX, "rarity": "rare", "max": 1,
+		"short": "Dash past a shot to slow time.", "stat": "+1/3 charge",
 		"desc": "Dash or thrust past a shot at close range: time slows and you get 1/3 charge back."},
-	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "rare", "max": 1,
+	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "common", "max": 1,
+		"short": "Dash kills pull ships together.", "stat": "Gravity well",
 		"desc": "A dash kill leaves a gravity well that drags ships together, ready for your next dash."},
 	&"nova": {"name": "Chain Nova", "type": Type.REFLEX, "rarity": "rare", "max": 2,
+		"short": "Every 5th kill in a chain sets off a blast.", "stat": "{d} damage",
 		"desc": "Every 5th kill in a chain sets off a huge blast around you for {d} damage."},
 	# --- Arsenal
-	&"arc_coil": {"name": "Arc Coil", "type": Type.ARSENAL, "rarity": "common", "max": 3,
-		"desc": "Every 2 s, lightning zaps the nearest ship within 9 m for {d} damage. Each stack hits one more ship."},
 	&"drop_charges": {"name": "Drop Charges", "type": Type.ARSENAL, "rarity": "common", "max": 2,
+		"short": "Thrusters drop a mine.", "stat": "{d} damage",
 		"desc": "Thruster sidesteps drop a mine that only enemies set off, for up to {d} damage."},
 	&"point_defense": {"name": "Point Defense", "type": Type.ARSENAL, "rarity": "common", "max": 2,
+		"short": "Shoots down enemy shots.", "stat": "1 every 1.4 s",
 		"desc": "A small laser shoots down an enemy shot near you every 1.4 s."},
 	&"wingmen": {"name": "Wingmen", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
+		"short": "Two drones orbit you and ram ships.", "stat": "{d} damage",
 		"desc": "Two escort drones orbit you and ram ships they touch for {d} damage."},
 	&"seekers": {"name": "Seeker Missiles", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
+		"short": "Perfect dashes launch a missile.", "stat": "{d} damage",
 		"desc": "Every perfect dash hit launches a homing missile at another ship for {d} damage."},
-	&"thruster_blades": {"name": "Thruster Blades", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
+	&"thruster_blades": {"name": "Thruster Blades", "type": Type.ARSENAL, "rarity": "common", "max": 1,
+		"short": "Thrusters cut through ships.", "stat": "{d} damage",
 		"desc": "Thruster sidesteps pass through ships and cut them for {d} damage."},
 	# --- Hull
 	&"reinforced_hull": {"name": "Reinforced Hull", "type": Type.HULL, "rarity": "common", "max": 3,
+		"short": "A bigger hull, and repair 20.", "stat": "+20 hull",
 		"desc": "+20 max hull, and repair 20."},
 	&"momentum_plating": {"name": "Momentum Plating", "type": Type.HULL, "rarity": "common", "max": 1,
+		"short": "Side hits hurt half as much.", "stat": "-50% damage",
 		"desc": "Side contacts hurt you half as much. At speed they deal {d} damage to the enemy instead."},
 	&"salvager": {"name": "Salvager", "type": Type.HULL, "rarity": "common", "max": 1,
+		"short": "More scrap. Kills repair a little.", "stat": "+25% scrap",
 		"desc": "Every 5th kill repairs 1 hull. +25% scrap."},
 	&"barrier": {"name": "Barrier", "type": Type.HULL, "rarity": "rare", "max": 2,
+		"short": "Absorbs one hit, then recharges.", "stat": "Every 16 s",
 		"desc": "A shield absorbs one hit completely, then recharges in 16 s. A second stack: 11 s."},
 	&"last_stand": {"name": "Last Stand", "type": Type.HULL, "rarity": "rare", "max": 1,
+		"short": "Survive a fatal hit.", "stat": "Once per run",
 		"desc": "Once per run, a fatal hit leaves you at 25% hull with a huge blast and slowed time."},
 }
+
+
+static func bullet_time_length(stacks: int) -> float:
+	return 0.3 + 0.3 * stacks
+
+
+## The one number a card shows, for the stack the player would get.
+static func stat(id: StringName, owned: Dictionary) -> String:
+	var after := owned.duplicate()
+	after[id] = int(after.get(id, 0)) + 1
+	return str(CATALOGUE[id].stat).format({"d": roundi(hit_damage(id, after)),
+		"t": "%.1f" % bullet_time_length(int(after[id]))})
+
+
+## Damage of one hit of an upgrade, with stacks and Arsenal mastery.
+static func hit_damage(id: StringName, owned: Dictionary) -> float:
+	if id == &"echo":
+		return perfect_dash(owned) * ECHO_SHARE
+	var damage := float(DAMAGE.get(id, 0.0))
+	if id in STACKING_DAMAGE:
+		damage *= int(owned.get(id, 1))
+	if CATALOGUE[id].type == Type.ARSENAL and count_of_type(owned, Type.ARSENAL) >= MASTERY_AT:
+		damage *= ARSENAL_MASTERY
+	return damage
 
 
 ## Two upgrades that do something new together. {d} is the combo's own damage.
@@ -105,8 +156,6 @@ const COMBOS := {
 		"desc": "Ships the ghost hits ricochet too."},
 	&"double_boom": {"name": "Double Boom", "needs": [&"shockwave", &"afterburners"],
 		"desc": "The shockwave also goes off where the dash starts."},
-	&"thunder_ram": {"name": "Thunder Ram", "needs": [&"arc_coil", &"overcharge"],
-		"desc": "Perfect dash hits fire the Arc Coil at once."},
 	&"scorched_edge": {"name": "Scorched Edge", "needs": [&"burn_trail", &"thruster_blades"],
 		"desc": "Thrusters leave a fire trail too."},
 	&"wolf_pack": {"name": "Wolf Pack", "needs": [&"wingmen", &"seekers"],
@@ -165,10 +214,26 @@ static func completes(id: StringName, owned: Dictionary) -> Array[StringName]:
 static func combos_open_to(type: int, owned: Dictionary) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for id: StringName in CATALOGUE:
-		if CATALOGUE[id].type == type:
+		if CATALOGUE[id].type == type and is_unlocked(id):
 			for c in completes(id, owned):
 				if not out.has(c):
 					out.append(c)
+	return out
+
+
+## Upgrades marked after_boss can only be found once the run's first boss is down.
+static func is_unlocked(id: StringName) -> bool:
+	return not CATALOGUE[id].get("after_boss", false) or Game.run == null or Game.run.stops_cleared >= Encounters.STOPS
+
+
+## Three rare cards for beating a sector boss. One is always an after_boss upgrade,
+## until the player owns them.
+static func roll_boss_reward(owned: Dictionary, rng: RandomNumberGenerator) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id: StringName in CATALOGUE:
+		if CATALOGUE[id].get("after_boss", false) and is_unlocked(id) and int(owned.get(id, 0)) == 0:
+			out.append(id)
+	out.append_array(roll(3 - out.size(), owned, 1.0, rng, -1, out))
 	return out
 
 
@@ -197,7 +262,7 @@ static func roll(count: int, owned: Dictionary, rare_chance: float, rng: RandomN
 	var commons: Array[StringName] = []
 	var rares: Array[StringName] = []
 	for id: StringName in CATALOGUE:
-		if int(owned.get(id, 0)) >= int(CATALOGUE[id].max) or exclude.has(id):
+		if int(owned.get(id, 0)) >= int(CATALOGUE[id].max) or exclude.has(id) or not is_unlocked(id):
 			continue
 		if type >= 0 and CATALOGUE[id].type != type:
 			continue
@@ -252,9 +317,7 @@ static func numbers(id: StringName, owned: Dictionary, threat: int) -> Array[Str
 	var out: Array[String] = []
 	var dash_now := roundi(perfect_dash(owned))
 	var dash_after := roundi(perfect_dash(after))
-	var damage := float(DAMAGE.get(id, 0.0))
-	if id == &"echo":
-		damage = perfect_dash(after) * ECHO_SHARE
+	var damage := hit_damage(id, after)
 	if dash_after != dash_now and damage <= 0.0:
 		out.append("Perfect dash %d, now %d" % [dash_after, dash_now])
 		var hits: Array[String] = []
@@ -266,10 +329,6 @@ static func numbers(id: StringName, owned: Dictionary, threat: int) -> Array[Str
 		out.append("Dashes to kill: " + ", ".join(hits))
 	if damage <= 0.0:
 		return out
-	if id in STACKING_DAMAGE:
-		damage *= int(after[id])
-	if CATALOGUE[id].type == Type.ARSENAL and count_of_type(after, Type.ARSENAL) >= MASTERY_AT:
-		damage *= ARSENAL_MASTERY
 	var list: Array[String] = []
 	for ship: String in ["drone", "gunboat", "frigate"]:
 		list.append("%s %d" % [Encounters.ship_name(ship), ceili(Encounters.ship_hull(ship, threat) / damage)])

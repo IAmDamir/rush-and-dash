@@ -135,82 +135,103 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 	return b
 
 
-func _upgrade_card(id: StringName, player: Player, footer: String, on_press: Callable, enabled: bool = true) -> Button:
+## An upgrade at a glance: type icon, name, one short line, one number. Everything else
+## appears in the detail line under the cards when the player points at it.
+func _upgrade_card(id: StringName, player: Player, price: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
 	var owned := int(player.upgrades.get(id, 0))
-	var title: String = inf.name
-	if owned > 0:
-		title += "  x%d" % (owned + 1)
-	var foot := ("RARE" if inf.rarity == "rare" else "COMMON") + ("  ·  " + footer if footer != "" else "")
-	var b := _card(title, Upgrades.describe(id), foot, Upgrades.TYPE_COLORS[inf.type], Vector2(236, 372), on_press, enabled)
+	var color: Color = Upgrades.TYPE_COLORS[inf.type]
+	var b := _card("", "", "", color, Vector2(230, 236), on_press, enabled)
 	var v := b.get_child(0) as VBoxContainer
-	# What it means in hits, for the ships of the next stop.
-	var threat := Encounters.threat_level(Game.run.stop + 1) if Game.run != null else 0
-	for line in Upgrades.numbers(id, player.upgrades, threat):
-		var l := _label(line, 13, Color(1.0, 0.9, 0.65) if enabled else DIM)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
-		v.move_child(l, v.get_child_count() - 2)   # above the footer
-	_add_combo_line(v, id, player, enabled)
-	# Type line above the title, with progress toward that type's mastery bonus.
-	var have := Upgrades.count_of_type(player.upgrades, inf.type)
-	var tag := _label("%s  %s" % [Upgrades.TYPE_NAMES[inf.type], _progress(have)], 13, Upgrades.TYPE_COLORS[inf.type] * Color(1, 1, 1, 0.8))
-	v.add_child(tag)
-	v.move_child(tag, 0)
-	if inf.rarity == "rare":
-		(v.get_child(v.get_child_count() - 1) as Label).add_theme_color_override("font_color", RARE)
+	for c in v.get_children():
+		v.remove_child(c)
+		c.queue_free()
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(TypeBadge.make(inf.type, 1, false, 26.0))
+	var tag := _label("RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
+	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top.add_child(tag)
+	v.add_child(top)
+	var card_name := str(inf.name) + (" x%d" % (owned + 1) if owned > 0 else "")
+	v.add_child(_label(card_name, 23 if card_name.length() <= 15 else 19, Color.WHITE if enabled else DIM))
+	var line := _label(inf.short, 17, TEXT * Color(1, 1, 1, 0.85) if enabled else DIM)
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(line)
+	v.add_child(_label(Upgrades.stat(id, player.upgrades), 20, color if enabled else DIM))
+	var made := Upgrades.completes(id, player.upgrades)
+	if not made.is_empty():
+		v.add_child(_label("COMBO: " + str(Upgrades.COMBOS[made[0]].name), 16, COMBO if enabled else DIM))
+	if price != "":
+		v.add_child(_label(price, 16, RARE if enabled else DIM))
+	b.mouse_entered.connect(func() -> void:
+		b.grab_focus()
+		_show_details(id, player))
+	b.focus_entered.connect(func() -> void:
+		if _quiet_focus:
+			_quiet_focus = false   # the screen's own first focus: stay quiet until the player moves
+		else:
+			_show_details(id, player))
 	return b
 
 
 const COMBO := Color(1.0, 0.62, 0.85)
+var _details: VBoxContainer
+var _quiet_focus: bool = false
 
 
-## On an upgrade card: the combo it completes, or which upgrades it would combine with.
-func _add_combo_line(v: VBoxContainer, id: StringName, player: Player, enabled: bool) -> void:
+## The space under the cards for the details of the card being pointed at. Its size is
+## fixed, so nothing moves when the text changes.
+func _add_details(box: VBoxContainer) -> void:
+	_details = VBoxContainer.new()
+	_details.custom_minimum_size = Vector2(760, 92)
+	_details.add_theme_constant_override("separation", 3)
+	box.add_child(_details)
+	_details.add_child(_label("Point at a card for details", 15, DIM * Color(1, 1, 1, 0.7), true))
+
+
+func _show_details(id: StringName, player: Player) -> void:
+	if not is_instance_valid(_details):
+		return
+	for c in _details.get_children():
+		_details.remove_child(c)
+		c.queue_free()
+	var lines: Array = [[Upgrades.describe(id), TEXT]]
+	# In hits, for the ships of the next stop.
+	var threat := Encounters.threat_level(Game.run.stop + 1) if Game.run != null else 0
+	var numbers := Upgrades.numbers(id, player.upgrades, threat)
+	if not numbers.is_empty():
+		lines.append([numbers[-1] if numbers.size() < 3 else numbers[1], Color(1.0, 0.9, 0.65)])
 	var made := Upgrades.completes(id, player.upgrades)
-	var lines: Array[String] = []
-	for c in made:
-		lines.append("COMBO with %s: %s" % [Upgrades.info(Upgrades.partner(c, id)).name, Upgrades.describe_combo(c)])
-	if made.is_empty() and int(player.upgrades.get(id, 0)) == 0:
+	var type := Upgrades.type_of(id)
+	var have := Upgrades.count_of_type(player.upgrades, type)
+	if not made.is_empty():
+		lines.append(["%s: %s" % [Upgrades.COMBOS[made[0]].name, Upgrades.describe_combo(made[0])], COMBO])
+	elif have == 0:
+		lines.append(["First %s upgrade: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]], Upgrades.TYPE_COLORS[type]])
+	elif have == Upgrades.MASTERY_AT - 1:
+		lines.append(["%s mastery: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]], Upgrades.TYPE_COLORS[type]])
+	else:
 		var partners: Array[String] = []
 		for c in Upgrades.combos_with(id):
 			partners.append(str(Upgrades.info(Upgrades.partner(c, id)).name))
-		if not partners.is_empty():
-			lines.append("Combines with: " + ", ".join(partners))
-	for line in lines:
-		var l := _label(line, 13, (COMBO if not made.is_empty() else COMBO * Color(1, 1, 1, 0.65)) if enabled else DIM)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
-		v.move_child(l, v.get_child_count() - 2)   # above the footer
+		if not partners.is_empty() and int(player.upgrades.get(id, 0)) == 0:
+			lines.append(["Combines with " + " or ".join(partners), COMBO * Color(1, 1, 1, 0.75)])
+	for l: Array in lines:
+		var label := _label(l[0], 15, l[1], true)
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_details.add_child(label)
 
 
-## How close a type is to its mastery bonus. (Plain text: the web build's font has no symbols.)
-func _progress(have: int) -> String:
-	if have >= Upgrades.MASTERY_AT:
-		return "MASTERED"
-	return "%d/%d" % [have, Upgrades.MASTERY_AT]
-
-
-## The ship's own numbers, so an upgrade can be judged against them.
-func _ship_line(player: Player) -> Label:
-	var perfect := Upgrades.perfect_dash(player.upgrades)
-	return _label("Your ship:  hull %d / %d  ·  perfect dash %d, weak dash from %d  ·  prow bump %d  ·  %d charges" % [ceili(player.health), ceili(player.max_health),
-		roundi(perfect), floori(player.dash_ram_damage * player.dash_min_strength * player.dash_side_strength), roundi(player.cruise_ram_damage), player.max_dash_charges], 14, TEXT, true)
-
-
-## One line per type: owned count and what the next step gives.
+## The build so far: one badge per type.
 func _mastery_row(player: Player) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 26)
+	row.add_theme_constant_override("separation", 30)
 	for t: int in Upgrades.TYPES:
-		var have := Upgrades.count_of_type(player.upgrades, t)
-		var c := VBoxContainer.new()
-		c.add_child(_label("%s  %s" % [Upgrades.TYPE_NAMES[t], _progress(have)], 14, Upgrades.TYPE_COLORS[t], true))
-		# Before the first upgrade: the dash charge supply it opens. After it: mastery.
-		var next := "first: %s" % Upgrades.DRIVE_DESC[t] if have == 0 else "at %d: %s" % [Upgrades.MASTERY_AT, Upgrades.MASTERY_DESC[t]]
-		c.add_child(_label(next, 12, Color(0.8, 0.9, 1.0) if have == 0 else DIM, true))
-		row.add_child(c)
+		row.add_child(TypeBadge.make(t, Upgrades.count_of_type(player.upgrades, t)))
 	return row
 
 
@@ -236,12 +257,15 @@ func show_choice(state: RunState) -> void:
 	top.add_theme_constant_override("separation", 4)
 	_choice.add_child(top)
 	top.add_child(_label("DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
+	var sector := Encounters.sector_of(state.stop + 1)
+	var place := Sectors.info(sector)
+	top.add_child(_label("SECTOR %d / %d  ·  %s" % [sector + 1, Encounters.SECTORS, place.name], 16, place.color, true))
 	top.add_child(_route_track(state))
 	var bottom := PanelContainer.new()
 	bottom.add_theme_stylebox_override("panel", _box(Color(0.03, 0.05, 0.1, 0.72), Color(0.45, 0.75, 1.0, 0.35), 1, 8, 12))
 	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom.offset_left = -440
-	bottom.offset_right = 440
+	bottom.offset_left = -380
+	bottom.offset_right = 380
 	bottom.offset_bottom = -10
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_choice_info = VBoxContainer.new()
@@ -260,48 +284,46 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		_choice_info.remove_child(c)
 		c.queue_free()
 	var inf: Dictionary = Encounters.INFO[offer.kind]
-	_choice_info.add_child(_label(("ELITE " if offer.elite else "") + str(inf.name), 20, inf.color, true))
-	var desc := _label(inf.desc, 15, TEXT, true)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(850, 0)
-	_choice_info.add_child(desc)
+	var stop := Game.run.stop + 1
+	var title := HBoxContainer.new()
+	title.alignment = BoxContainer.ALIGNMENT_CENTER
+	title.add_theme_constant_override("separation", 14)
+	title.add_child(_label(("ELITE " if offer.elite else "") + str(inf.name), 22, inf.color))
+	if Encounters.has_sector_hazard(offer.kind, stop):
+		var place := Sectors.info(Encounters.sector_of(stop))
+		title.add_child(_label("+ " + str(place.hazard_name), 17, place.color))
+	_choice_info.add_child(title)
+	_choice_info.add_child(_label(inf.desc, 16, TEXT, true))
 	var reward: int = offer.reward
-	if reward >= 0:
-		var line := "Win: %s upgrade (%s)" % [Upgrades.TYPE_NAMES[reward], _progress(Upgrades.count_of_type(player.upgrades, reward))]
-		if offer.elite:
-			line = "More ships  ·  " + line + ", often rare"
-		if not player.has_drive(reward):
-			line += "  ·  your first: %s" % Upgrades.DRIVE_DESC[reward]
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 18)
-		row.add_child(_label(line, 15, Upgrades.TYPE_COLORS[reward]))
-		var open: Array[String] = []
-		for c in Upgrades.combos_open_to(reward, player.upgrades):
-			open.append(str(Upgrades.COMBOS[c].name))
-		if not open.is_empty():
-			row.add_child(_label("Combo card: " + " or ".join(open.slice(0, 2)), 15, COMBO))
-		_choice_info.add_child(row)
-		var ships := _label(_ship_list(offer.kind, player), 14, TEXT, true)
-		ships.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ships.custom_minimum_size = Vector2(850, 0)
-		_choice_info.add_child(ships)
-		if Game.run.stop + 1 >= int(inf.get("combo_from", 0)):
-			_choice_info.add_child(_label(inf.combo, 14, Color(1.0, 0.72, 0.6), true))
+	if reward < 0:
+		return
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	row.add_child(TypeBadge.make(reward, Upgrades.count_of_type(player.upgrades, reward), true, 18.0))
+	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
+	if not player.has_drive(reward):
+		win += ": " + str(Upgrades.DRIVE_DESC[reward])
+	row.add_child(_label(win, 16, Upgrades.TYPE_COLORS[reward]))
+	var open := Upgrades.combos_open_to(reward, player.upgrades)
+	if not open.is_empty():
+		row.add_child(_label("COMBO: " + str(Upgrades.COMBOS[open[0]].name), 16, COMBO))
+	_choice_info.add_child(row)
+	_choice_info.add_child(_label(_ship_list(offer.kind, player), 15, DIM, true))
+	var team := Encounters.teamwork(offer.kind, stop)
+	if team != "":
+		_choice_info.add_child(_label("Beware: " + team, 15, Color(1.0, 0.72, 0.6), true))
 
 
-## "Threat II, hull (perfect dashes to kill):  Gunboat 83 (2)  ..." for the stop being chosen.
+## "Perfect dashes to kill:  Gunboat 2  ..." for the stop being chosen.
 func _ship_list(kind: int, player: Player) -> String:
 	var stop := Game.run.stop + 1
 	var threat := Encounters.threat_level(stop)
 	var perfect := Upgrades.perfect_dash(player.upgrades)
 	var out: Array[String] = []
 	for ship in Encounters.ships_of(kind, stop):
-		var hull := Encounters.ship_hull(ship, threat)
-		var rear := ship in Encounters.REAR_WEAK
-		var n := ceili(hull / (perfect * (2.0 if rear else 1.0)))
-		out.append("%s %d (%d%s)" % [Encounters.ship_name(ship), hull, n, " from behind" if rear else ""])
-	return "Threat %s  ·  hull (perfect dashes to kill):  %s" % [Encounters.THREAT[threat].name, ",  ".join(out)]
+		out.append("%s %d" % [Encounters.ship_name(ship), ceili(Encounters.ship_hull(ship, threat) / perfect)])
+	return "Perfect dashes to kill:   " + "   ".join(out)
 
 
 func hide_choice() -> void:
@@ -322,24 +344,28 @@ func _ignore_mouse(c: Control) -> void:
 			_ignore_mouse(child)
 
 
-## The run so far as a strip: finished stops by name, the next one highlighted, boss last.
+## The sector so far as a strip: finished stops by name, the next one highlighted, boss last.
 func _route_track(state: RunState) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 6)
-	for i in Encounters.STOPS:
+	var first := Encounters.sector_of(state.stop + 1) * Encounters.STOPS
+	var skipped := state.stop + 1 - state.history.size()   # only when a test starts further along
+	for k in Encounters.STOPS:
+		var i := first + k
 		var next := i == state.stop + 1
 		var past := i <= state.stop
 		var text := "?"
 		var col := Color(0.4, 0.46, 0.58)
-		if i == Encounters.STOPS - 1:
+		if k == Encounters.STOPS - 1:
 			text = "BOSS"
 			col = Encounters.INFO[Encounters.Kind.BOSS].color
 		elif past:
 			text = "DONE"
-			if i < state.history.size():
-				text = str(Encounters.INFO[state.history[i].kind].name).get_slice(" ", 0)
-				col = Encounters.INFO[state.history[i].kind].color
+			if i >= skipped:
+				var kind: int = state.history[i - skipped].kind
+				text = str(Encounters.INFO[kind].name).get_slice(" ", 0)
+				col = Encounters.INFO[kind].color
 		elif next:
 			text = "NEXT"
 			col = Color.WHITE
@@ -368,7 +394,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 		row.add_child(b)
 		if first == null:
 			first = b
-	box.add_child(_ship_line(player))
+	_add_details(box)
 	box.add_child(_mastery_row(player))
 	var skip := Button.new()
 	skip.text = "Skip  (+%d scrap)" % skip_scrap
@@ -380,6 +406,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 	c.add_child(skip)
 	box.add_child(c)
 	if first != null:
+		_quiet_focus = true
 		first.grab_focus.call_deferred()
 	_auto = func() -> void:
 		if choices.is_empty():
@@ -416,11 +443,14 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 		row.add_child(b)
 	var repair_cost := 30
 	var can_repair := state.scrap >= repair_cost and player.health < player.max_health
-	var rb := _card("Hull patch", "Repair 20 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(150, 372), func() -> void:
+	var rb := _card("Hull patch", "Repair 20 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(150, 236), func() -> void:
 		state.scrap -= repair_cost
 		player.heal(20.0)
 		show_shop(state, player, offers, on_done), can_repair)
 	row.add_child(rb)
+	_quiet_focus = false
+	_add_details(box)
+	box.add_child(_mastery_row(player))
 	var leave := Button.new()
 	leave.text = "Leave"
 	leave.add_theme_font_size_override("font_size", 18)
@@ -445,7 +475,9 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 
 
 static func price_of(id: StringName) -> int:
-	return 100 if Upgrades.info(id).rarity == "rare" else 60
+	var price := 100 if Upgrades.info(id).rarity == "rare" else 60
+	# Later sectors pay more scrap, so traders there ask for more.
+	return roundi(price * (1.0 + 0.25 * (Game.run.sector() if Game.run != null else 0)))
 
 
 # --- Repair dock -----------------------------------------------------------------
@@ -516,10 +548,13 @@ func show_event(event: Dictionary, on_done: Callable) -> void:
 # --- Run end ---------------------------------------------------------------------
 
 func show_end(won: bool, subtitle: String, lines: Array[String], best_line: String, on_restart: Callable) -> void:
-	var box := _open("SECTOR CLEARED" if won else "HULL DESTROYED", subtitle)
+	var box := _open("RUN COMPLETE" if won else "HULL DESTROYED", subtitle)
 	(box.get_child(0) as Label).add_theme_color_override("font_color", Color(0.6, 1.0, 0.75) if won else Color(1.0, 0.45, 0.35))
 	for l in lines:
-		box.add_child(_label(l, 20, TEXT, true))
+		var line := _label(l, 20, TEXT, true)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # a full run ends with a long upgrade list
+		line.custom_minimum_size = Vector2(860, 0)
+		box.add_child(line)
 	box.add_child(_label(best_line, 17, RARE, true))
 	var again := Button.new()
 	again.text = "Fly again  (R)"

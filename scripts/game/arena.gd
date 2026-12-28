@@ -1,8 +1,9 @@
 class_name Arena
 extends Node3D
 ## The arena where a run is played: builds the sky, the player, camera, HUD and the
-## between-stop screens, and runs the sector: the player picks each encounter by
-## dashing through an orb (fights, shop, repair, events), with the boss at the end.
+## between-stop screens, and runs the run: the player picks each encounter by dashing
+## through an orb (fights, shop, repair, events), with a boss at the end of each sector.
+## After a boss the arena flies on: new colors, new hazard, same ship and upgrades.
 ## With --start-wave=N it instead plays every wave in order, endlessly (for testing).
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
@@ -14,10 +15,15 @@ const CLOUD_SHADER: Shader = preload("res://shaders/cloud_sea.gdshader")
 const BOSS_PATHS := {
 	Encounters.Kind.BOSS: "res://data/enemies/dreadnought.tres",
 	Encounters.Kind.MIRROR: "res://data/enemies/mirror.tres",
+	Encounters.Kind.WEAVER: "res://data/enemies/weaver.tres",
 }
 
 @export var wave_set: WaveSet
 @export var spawn_warning_time: float = 0.8
+const CLOUD_DRIFT := Vector2(0.012, 0.006)
+const FLIGHT_TIME := 2.6   ## seconds from one sector to the next
+
+@export var sector_heal: float = 0.35  ## share of max hull repaired after a sector boss
 @export var fight_heal: float = 12.0   ## repaired after a won fight, not after each wave
 
 var _player: Player
@@ -33,6 +39,15 @@ var _fight_waves: Array[WaveData] = []
 var _fight_pos: int = 0
 var _encounter: Dictionary = {}   ## the current stop: {kind, elite, reward}
 var _fight_scrap_start: int = 0
+var _look: Dictionary = {}
+var _env: Environment
+var _sun: DirectionalLight3D
+var _cloud_mat: ShaderMaterial
+var _grid_mat: ShaderMaterial
+var _edge_mat: StandardMaterial3D
+var _buoy_mat: StandardMaterial3D
+var _cloud_offset: Vector2 = Vector2.ZERO
+var _cloud_rush: float = 0.0   ## 1 while flying to the next sector
 var _scrap_part: float = 0.0   ## scrap earned but not yet a whole piece
 
 
@@ -40,6 +55,7 @@ func _ready() -> void:
 	Game.reset_run()
 	_build_environment()
 	_build_arena_edge()
+	_set_look(Sectors.info(0).look)
 
 	_player = PLAYER_SCENE.instantiate()
 	add_child(_player)
@@ -66,6 +82,7 @@ func _ready() -> void:
 	Game.player_died.connect(_on_player_died)
 	var seed_value := 0
 	var start_stop := 1
+	var start_sector := 1
 	var test_upgrades: PackedStringArray = []
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--start-wave="):
@@ -75,6 +92,8 @@ func _ready() -> void:
 			seed_value = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--start-stop="):
 			start_stop = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--start-sector="):
+			start_sector = clampi(int(arg.get_slice("=", 1)), 1, Encounters.SECTORS)
 		elif arg.begins_with("--upgrades="):
 			test_upgrades = arg.get_slice("=", 1).split(",", false)
 	if "--autopilot" in OS.get_cmdline_user_args():
@@ -88,9 +107,10 @@ func _ready() -> void:
 	else:
 		Game.run = RunState.new(seed_value)
 		# Testing: start further along the route, with chosen upgrades.
-		if start_stop > 1:
-			Game.run.stop = mini(start_stop, Encounters.STOPS) - 2
+		if start_stop > 1 or start_sector > 1:
+			Game.run.stop = (start_sector - 1) * Encounters.STOPS + mini(start_stop, Encounters.STOPS) - 2
 			Game.run.stops_cleared = Game.run.stop + 1
+			_set_look(Sectors.info(start_sector - 1).look)
 		for id in test_upgrades:
 			if Upgrades.CATALOGUE.has(StringName(id)):
 				Upgrades.apply(_player, StringName(id))
@@ -138,7 +158,7 @@ func _enter_stop(encounter: Dictionary) -> void:
 	Game.set_threat(Encounters.threat_level(run.stop))
 	_hud.set_run_info(run)
 	match int(encounter.kind):
-		Encounters.Kind.BOSS, Encounters.Kind.MIRROR:
+		Encounters.Kind.BOSS, Encounters.Kind.MIRROR, Encounters.Kind.WEAVER:
 			_start_boss()
 		Encounters.Kind.SHOP:
 			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
@@ -161,6 +181,7 @@ func _start_fight(wave_count: int) -> void:
 	_fight_waves = Encounters.build_waves(_encounter.kind, run.stop, _encounter.elite, wave_count, run.rng)
 	_fight_pos = 0
 	_fight_scrap_start = run.scrap_earned
+	_set_up_sector_hazard()
 	_start_wave(_fight_waves[0], 1.0)
 
 
@@ -168,8 +189,7 @@ func _start_boss() -> void:
 	_fight_waves = []
 	_fight_pos = 0
 	_fight_scrap_start = Game.run.scrap_earned
-	for h in get_tree().get_nodes_in_group("hazards"):
-		h.call("remove")
+	_remove_hazards()
 	Game.wave += 1
 	Game.wave_title = Encounters.INFO[_encounter.kind].name
 	_wave_cleared_sent = false
@@ -185,8 +205,7 @@ func _start_boss() -> void:
 
 
 func _fight_won() -> void:
-	for h in get_tree().get_nodes_in_group("hazards"):
-		h.call("remove")
+	_remove_hazards()
 	# Nothing left over may hurt the player while they choose where to go next.
 	for group: String in ["mines", "enemy_bullets"]:
 		for n: Node3D in get_tree().get_nodes_in_group(group):
@@ -194,10 +213,15 @@ func _fight_won() -> void:
 			n.queue_free()
 	var run := Game.run
 	if Encounters.is_boss(_encounter.kind):
-		run.won = true
 		run.stops_cleared += 1
+		run.won = run.is_last_sector()
 		await get_tree().create_timer(2.5, false).timeout
-		_end_run(true)
+		if _player.is_dead:
+			return
+		if run.won:
+			_end_run(true)
+		else:
+			_sector_cleared()
 		return
 	var elite: bool = _encounter.elite
 	var type: int = _encounter.reward
@@ -215,6 +239,40 @@ func _fight_won() -> void:
 			if id == &"":
 				run.add_scrap(10)
 			_stop_done())
+
+
+## A sector boss is down: repairs, a rare upgrade, then the flight to the next sector.
+func _sector_cleared() -> void:
+	var run := Game.run
+	var repaired := roundi(minf(_player.max_health * sector_heal, _player.max_health - _player.health))
+	_player.heal(_player.max_health * sector_heal)
+	run.add_scrap(30)
+	var next := Sectors.info(run.sector() + 1)
+	_screens.show_reward("%s CLEARED" % Sectors.info(run.sector()).name,
+		"+30 scrap  ·  +%d hull  ·  Pick an upgrade for the flight to %s" % [repaired, next.name],
+		Upgrades.roll_boss_reward(_player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
+			if id == &"":
+				run.add_scrap(25)
+			_fly_to_next_sector())
+
+
+func _fly_to_next_sector() -> void:
+	var run := Game.run
+	var sector := run.sector() + 1
+	var from: Dictionary = _look
+	var to: Dictionary = Sectors.info(sector).look
+	_hud.set_run_info(run)
+	_hud.show_sector(sector)
+	_player.refund_dash(float(_player.max_dash_charges))
+	Game.shake(0.3)
+	var tw := create_tween()
+	tw.tween_method(func(t: float) -> void:
+		_cloud_rush = sin(t * PI)
+		_set_look(Sectors.blend(from, to, smoothstep(0.15, 0.85, t))), 0.0, 1.0, FLIGHT_TIME)
+	await tw.finished
+	_cloud_rush = 0.0
+	if not _player.is_dead:
+		_choose_next()
 
 
 func _run_event() -> void:
@@ -278,14 +336,14 @@ func _end_run(won: bool) -> void:
 		var n := int(_player.upgrades[id])
 		names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
 	var lines: Array[String] = [
-		"Stops cleared: %d / %d" % [run.stops_cleared, Encounters.STOPS],
+		"Reached sector %d of %d, %s  ·  Stops cleared: %d / %d" % [run.sector() + 1, Encounters.SECTORS, Sectors.info(run.sector()).name, run.stops_cleared, Encounters.TOTAL],
 		"Kills: %d   ·   Scrap earned: %d   ·   Time: %s" % [Game.kills, run.scrap_earned, run.elapsed_text()],
 		"Upgrades: " + (", ".join(names) if not names.is_empty() else "none"),
 	]
-	var best_line := "Best: %d stops  ·  %d kills  ·  Sectors cleared: %d of %d runs" % [best.best_stops, best.best_kills, best.wins, best.runs]
+	var best_line := "Best: %d stops  ·  %d kills  ·  Runs won: %d of %d" % [best.best_stops, best.best_kills, best.wins, best.runs]
 	var subtitle := ""
 	if won:
-		subtitle = "The Mirror is shattered." if _encounter.kind == Encounters.Kind.MIRROR else "The Dreadnought is down."
+		subtitle = "The Weaver is unstrung. All three sectors are clear."
 	_screens.show_end(won, subtitle, lines, best_line, Game.restart)
 
 
@@ -383,6 +441,8 @@ func spawn_enemy_now(enemy_data: EnemyData, pos: Vector3, count_it: bool = true)
 		_alive += 1
 	var enemy: Enemy = enemy_data.scene.instantiate()
 	enemy.data = enemy_data
+	if enemy is Boss and Game.run != null:
+		enemy.health_multiplier = Encounters.BOSS_HULL[Game.run.sector()]
 	add_child(enemy)
 	enemy.global_position = pos
 	# Face the player so ships don't spawn showing their backs.
@@ -398,6 +458,8 @@ func _set_up_hazards(wave: WaveData) -> void:
 	for h in get_tree().get_nodes_in_group("hazards"):
 		h.call("remove")
 	var placed: Array[Vector3] = []
+	for v in get_tree().get_nodes_in_group("vents"):
+		placed.append((v as Node3D).global_position)
 	for i in wave.rocks:
 		var p := _hazard_point(placed, 6.0, Game.ARENA_RADIUS * 0.8)
 		placed.append(p)
@@ -412,6 +474,40 @@ func _set_up_hazards(wave: WaveData) -> void:
 		var storm: StormCell = STORM_SCENE.instantiate()
 		add_child(storm)
 		storm.global_position = p
+
+
+## The hazard that belongs to the sector. Stays in place for the whole fight.
+func _set_up_sector_hazard() -> void:
+	var run := Game.run
+	if not Encounters.has_sector_hazard(_encounter.kind, run.stop):
+		return
+	var spots: Array[Vector3] = []
+	match int(Sectors.info(run.sector()).hazard):
+		Sectors.Hazard.JET:
+			var jet := JetStream.new()
+			var a := randf() * TAU
+			jet.dir = Vector3(cos(a), 0.0, sin(a))
+			jet.position = Vector3(-jet.dir.z, 0.0, jet.dir.x) * randf_range(4.0, 10.0) * (1.0 if randf() < 0.5 else -1.0)
+			add_child(jet)
+		Sectors.Hazard.VENTS:
+			for i in 5:
+				var vent := FireVent.new()
+				vent.position = _hazard_point(spots, 10.0, Game.ARENA_RADIUS * 0.75)
+				spots.append(vent.position)
+				add_child(vent)
+		_:
+			for i in 2:
+				var fence := ArcFence.new()
+				fence.position = _hazard_point(spots, 15.0, Game.ARENA_RADIUS * 0.55)
+				fence.turn *= 1.0 if i == 0 else -1.0
+				spots.append(fence.position)
+				add_child(fence)
+
+
+func _remove_hazards() -> void:
+	for group: String in ["hazards", "sector_hazards"]:
+		for h in get_tree().get_nodes_in_group(group):
+			h.call("remove")
 
 
 ## A point away from the player and from already placed hazards.
@@ -483,12 +579,32 @@ func _on_player_died() -> void:
 
 # --- World -------------------------------------------------------------------------
 
+func _process(delta: float) -> void:
+	_cloud_offset += (CLOUD_DRIFT + Vector2(0.0, -1.5) * _cloud_rush) * delta
+	_cloud_mat.set_shader_parameter("offset", _cloud_offset)
+
+
+## Colors the whole world. See Sectors.TABLE.
+func _set_look(look: Dictionary) -> void:
+	_look = look
+	_env.background_color = look.background
+	_env.ambient_light_color = look.ambient
+	_sun.light_color = look.sun
+	_cloud_mat.set_shader_parameter("deep_color", look.deep)
+	_cloud_mat.set_shader_parameter("mid_color", look.mid)
+	_cloud_mat.set_shader_parameter("light_color", look.light)
+	_cloud_mat.set_shader_parameter("vein_color", look.vein)
+	_cloud_mat.set_shader_parameter("thread_color", look.thread)
+	_grid_mat.set_shader_parameter("line_color", look.grid)
+	_edge_mat.albedo_color = Color(look.edge, 0.55)
+	_buoy_mat.albedo_color = look.buoy
+
+
 func _build_environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.12, 0.24)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.55, 0.55, 0.75)
 	env.ambient_light_energy = 0.6
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
@@ -500,7 +616,7 @@ func _build_environment() -> void:
 	add_child(world_env)
 
 	var sun := DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.88, 0.75)
+	_sun = sun
 	sun.light_energy = 1.3
 	sun.rotation_degrees = Vector3(-55.0, 35.0, 0.0)
 	sun.shadow_enabled = false
@@ -512,6 +628,7 @@ func _build_environment() -> void:
 	clouds.mesh = plane
 	var mat := ShaderMaterial.new()
 	mat.shader = CLOUD_SHADER
+	_cloud_mat = mat
 	mat.set_shader_parameter("arena_radius", Game.ARENA_RADIUS)
 	clouds.material_override = mat
 	clouds.position = Vector3(0.0, -12.0, 0.0)
@@ -535,7 +652,7 @@ func _build_arena_edge() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.5, 0.9, 1.4, 0.55)
+	_edge_mat = mat
 	ring.material_override = mat
 	add_child(ring)
 
@@ -545,7 +662,8 @@ func _build_arena_edge() -> void:
 	buoy_mesh.bottom_radius = 0.3
 	buoy_mesh.height = 0.6
 	buoy_mesh.radial_segments = 6
-	var buoy_mat := ShipMeshes.make_glow_material(Color(0.45, 0.85, 1.0), 2.0)
+	var buoy_mat := ShipMeshes.make_glow_material(Color.WHITE, 1.0)
+	_buoy_mat = buoy_mat
 	var count := 36
 	for i in count:
 		var a := TAU * float(i) / float(count)
@@ -567,6 +685,7 @@ func _build_arena_edge() -> void:
 shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
 uniform float radius = 28.0;
+uniform vec3 line_color = vec3(0.35, 0.6, 0.9);
 uniform vec4 flash_pos[9];
 uniform vec4 flash_col[9];
 varying vec3 wp;
@@ -584,11 +703,12 @@ void fragment() {
 		glow += flash_col[i].rgb * fall * fall;
 	}
 	// Flashes make the grid lines flare and wash the floor faintly.
-	ALBEDO = vec3(0.35, 0.6, 0.9) * line * fade * 0.35 + glow * (line * 3.0 + 0.25) * fade;
+	ALBEDO = line_color * line * fade * 0.35 + glow * (line * 3.0 + 0.25) * fade;
 	ALPHA = 1.0;
 }
 """
 	gmat.shader = gshader
+	_grid_mat = gmat
 	gmat.set_shader_parameter("radius", Game.ARENA_RADIUS)
 	grid.material_override = gmat
 	add_child(grid)

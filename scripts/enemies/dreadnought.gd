@@ -64,6 +64,8 @@ var _age: float = 0.0
 
 
 func _ready() -> void:
+	part_health *= health_multiplier
+	core_health *= health_multiplier
 	super._ready()
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = ShipMeshes.wedge_points(hull_length, hull_width, hull_height, 0.78)

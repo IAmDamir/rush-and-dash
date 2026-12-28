@@ -5,7 +5,7 @@ extends Area3D
 var velocity: Vector3 = Vector3.ZERO
 var source: TetherShip = null
 var tether_duration: float = 3.5
-var lifetime: float = 0.9
+var lifetime: float = 0.55
 
 
 func _ready() -> void:
@@ -17,7 +17,7 @@ func _ready() -> void:
 	$CollisionShape3D.shape = shape
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.18, 0.18, 1.1)
+	bm.size = Vector3(0.2, 0.2, 2.2)
 	mi.mesh = bm
 	mi.material_override = ShipMeshes.make_glow_material(Color(0.5, 1.0, 0.4), 3.0)
 	add_child(mi)

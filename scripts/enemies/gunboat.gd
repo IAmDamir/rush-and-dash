@@ -1,9 +1,12 @@
 class_name Gunboat
 extends Enemy
 ## Basic shooter. Keeps its distance, circles the player and fires slow,
-## readable shots after a short muzzle-glow warning.
+## readable shots after a short muzzle-glow warning. Two drones dive along with each shot,
+## and if a mine floats next to the player it shoots the mine instead.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
+
+const MINE_REACH := 3.8   ## a mine this close to the player is worth shooting
 
 @export var hull_radius: float = 1.2
 @export var hull_height: float = 0.8
@@ -20,10 +23,12 @@ var _telegraphing: bool = false
 var _strafe_sign: float = 1.0
 var _strafe_timer: float = 0.0
 var _muzzle: MeshInstance3D
+var _mine: Mine = null
 
 
 func _ready() -> void:
 	super._ready()
+	add_to_group("gunboats")
 	var shape := CylinderShape3D.new()
 	shape.radius = hull_radius
 	shape.height = hull_height
@@ -74,10 +79,38 @@ func _ai(delta: float) -> void:
 	_fire_timer -= delta * (1.0 if _telegraphing else attack_rate())   # the warning never shrinks
 	if not _telegraphing and _fire_timer <= telegraph_time:
 		_telegraphing = true
+		if teamwork():
+			_team_up(player)
 		var tw := create_tween()
 		tw.tween_property(_muzzle, "scale", Vector3.ONE * 1.2, telegraph_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	if _fire_timer <= 0.0:
 		_fire(dir)
+
+
+## Called as the shot warning starts.
+func _team_up(player: Node3D) -> void:
+	_mine = null
+	var best_d := MINE_REACH
+	for n in get_tree().get_nodes_in_group("mines"):
+		var m := n as Mine
+		if m == null or m.friendly or m.exploded:
+			continue
+		var d := m.global_position.distance_to(player.global_position)
+		if d < best_d:
+			best_d = d
+			_mine = m
+	if _mine != null:
+		_note_team("mine_shot")
+		Fx.beam(self, global_position, _mine.global_position, Color(1.0, 0.45, 0.2), telegraph_time)
+	else:
+		_call_drones(global_position, 17.0, 2, 0.0, 0.05, Color(1.0, 0.6, 0.3))
+
+
+## A Heavy Cruiser's order: fire along with its volley, `wait` seconds from now.
+func rally(wait: float) -> void:
+	if not _telegraphing:
+		_note_team("cruiser_guns")
+		_fire_timer = minf(_fire_timer, wait)
 
 
 func _fire(dir: Vector3) -> void:
@@ -89,6 +122,12 @@ func _fire(dir: Vector3) -> void:
 	# Fire along the nose if it's roughly on target, otherwise straight at the player.
 	var shot_dir := forward if forward.dot(dir) > 0.9 else dir
 	var bullet: EnemyBullet = BULLET_SCENE.instantiate()
+	if is_instance_valid(_mine) and not _mine.exploded:
+		shot_dir = _mine.global_position - global_position
+		shot_dir.y = 0.0
+		shot_dir = shot_dir.normalized()
+		bullet.mine = _mine
+	_mine = null
 	bullet.velocity = shot_dir * bullet_speed
 	bullet.damage = bullet_damage
 	get_tree().current_scene.add_child(bullet)

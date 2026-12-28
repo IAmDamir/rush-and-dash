@@ -2,7 +2,9 @@ class_name TetherShip
 extends Enemy
 ## Keeps its distance, shows an aiming line, then fires a harpoon. A hit tethers the
 ## player: slowed, pulled in, and dashes are weaker unless aimed at this ship.
-## Killing it breaks the tether. While the player is held, every other ship attacks faster.
+## Killing it breaks the tether. While the player is held, every other ship attacks faster
+## and nearby drones dive at once. It takes position behind mines, so the pull drags the
+## player over them.
 
 const HARPOON_SCENE: PackedScene = preload("res://scenes/enemies/harpoon.tscn")
 
@@ -12,7 +14,7 @@ const HARPOON_SCENE: PackedScene = preload("res://scenes/enemies/harpoon.tscn")
 @export var preferred_range: float = 12.0
 @export var fire_interval: float = 4.5
 @export var aim_time: float = 0.7
-@export var harpoon_speed: float = 36.0
+@export var harpoon_speed: float = 60.0
 @export var tether_duration: float = 3.5
 
 var _fire_timer: float = 0.0
@@ -22,6 +24,8 @@ var _aim_line: MeshInstance3D
 var _tether_line: MeshInstance3D
 var _tethered_player: Player = null
 var _strafe_sign: float = 1.0
+var _mine: Mine = null          ## the mine it hides behind
+var _mine_wait: float = 0.0
 
 
 func _ready() -> void:
@@ -102,6 +106,16 @@ func _ai(delta: float) -> void:
 		desired = (-dir + tangent * 0.5).normalized() * move_speed
 	else:
 		desired = tangent * move_speed * 0.6
+	_mine_wait -= delta
+	if _mine_wait <= 0.0:
+		_mine_wait = 0.5
+		_mine = _find_mine(player.global_position)
+	if is_instance_valid(_mine) and not _mine.exploded:
+		var out := _mine.global_position - player.global_position
+		out.y = 0.0
+		var spot := player.global_position + out.normalized() * preferred_range - global_position
+		spot.y = 0.0
+		desired = spot.limit_length(1.0) * move_speed * 1.2
 	var flat := Vector3(global_position.x, 0.0, global_position.z)
 	if flat.length() > Game.ARENA_RADIUS - 4.0:
 		desired += -flat.normalized() * move_speed
@@ -122,6 +136,23 @@ func _ai(delta: float) -> void:
 		_glow.albedo_color = Color(0.45, 1.0, 0.35) * 1.5
 
 
+## The mine nearest to the player that a pull could drag them over.
+func _find_mine(at: Vector3) -> Mine:
+	var best: Mine = null
+	if not teamwork():
+		return best
+	var best_d := preferred_range - 2.0
+	for n in get_tree().get_nodes_in_group("mines"):
+		var m := n as Mine
+		if m == null or m.friendly or m.exploded:
+			continue
+		var d := m.global_position.distance_to(at)
+		if d > 2.5 and d < best_d:
+			best_d = d
+			best = m
+	return best
+
+
 func _fire(dir: Vector3) -> void:
 	var harpoon: Harpoon = HARPOON_SCENE.instantiate()
 	harpoon.velocity = dir * harpoon_speed
@@ -135,6 +166,11 @@ func _fire(dir: Vector3) -> void:
 
 func on_tether_attached(player: Player) -> void:
 	_tethered_player = player
+	if is_instance_valid(_mine):
+		_note_team("hooked_behind_mine")
+	if teamwork():
+		_note_team("hook_dive")
+		_call_drones(player.global_position, 22.0, 4, 0.1, 0.12, Color(0.5, 1.0, 0.4))
 
 
 func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
