@@ -71,7 +71,7 @@ func _ai(delta: float) -> void:
 	_steer(desired, 3.0)
 	_face(player.global_position, 4.0)
 
-	_fire_timer -= delta
+	_fire_timer -= delta * (1.0 if _telegraphing else attack_rate())   # the warning never shrinks
 	if not _telegraphing and _fire_timer <= telegraph_time:
 		_telegraphing = true
 		var tw := create_tween()
@@ -96,10 +96,10 @@ func _fire(dir: Vector3) -> void:
 	bullet.reset_physics_interpolation()
 
 
-func take_ram(damage: float, knockback: Vector3) -> bool:
+func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	# Getting rammed interrupts a shot that was about to fire.
 	if _telegraphing:
 		_telegraphing = false
 		_fire_timer = randf_range(fire_interval_min, fire_interval_max)
 		_muzzle.scale = Vector3.ZERO
-	return super.take_ram(damage, knockback)
+	return super.take_ram(damage, knockback, cause)

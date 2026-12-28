@@ -121,7 +121,7 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 	v.offset_right = -14
 	v.offset_top = 12
 	v.offset_bottom = -12
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
 	v.add_child(_label(title, 22, accent if enabled else DIM))
@@ -142,8 +142,16 @@ func _upgrade_card(id: StringName, player: Player, footer: String, on_press: Cal
 	if owned > 0:
 		title += "  x%d" % (owned + 1)
 	var foot := ("RARE" if inf.rarity == "rare" else "COMMON") + ("  ·  " + footer if footer != "" else "")
-	var b := _card(title, inf.desc, foot, Upgrades.TYPE_COLORS[inf.type], Vector2(236, 224), on_press, enabled)
+	var b := _card(title, Upgrades.describe(id), foot, Upgrades.TYPE_COLORS[inf.type], Vector2(236, 372), on_press, enabled)
 	var v := b.get_child(0) as VBoxContainer
+	# What it means in hits, for the ships of the next stop.
+	var threat := Encounters.threat_level(Game.run.stop + 1) if Game.run != null else 0
+	for line in Upgrades.numbers(id, player.upgrades, threat):
+		var l := _label(line, 13, Color(1.0, 0.9, 0.65) if enabled else DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(l)
+		v.move_child(l, v.get_child_count() - 2)   # above the footer
+	_add_combo_line(v, id, player, enabled)
 	# Type line above the title, with progress toward that type's mastery bonus.
 	var have := Upgrades.count_of_type(player.upgrades, inf.type)
 	var tag := _label("%s  %s" % [Upgrades.TYPE_NAMES[inf.type], _progress(have)], 13, Upgrades.TYPE_COLORS[inf.type] * Color(1, 1, 1, 0.8))
@@ -154,11 +162,40 @@ func _upgrade_card(id: StringName, player: Player, footer: String, on_press: Cal
 	return b
 
 
+const COMBO := Color(1.0, 0.62, 0.85)
+
+
+## On an upgrade card: the combo it completes, or which upgrades it would combine with.
+func _add_combo_line(v: VBoxContainer, id: StringName, player: Player, enabled: bool) -> void:
+	var made := Upgrades.completes(id, player.upgrades)
+	var lines: Array[String] = []
+	for c in made:
+		lines.append("COMBO with %s: %s" % [Upgrades.info(Upgrades.partner(c, id)).name, Upgrades.describe_combo(c)])
+	if made.is_empty() and int(player.upgrades.get(id, 0)) == 0:
+		var partners: Array[String] = []
+		for c in Upgrades.combos_with(id):
+			partners.append(str(Upgrades.info(Upgrades.partner(c, id)).name))
+		if not partners.is_empty():
+			lines.append("Combines with: " + ", ".join(partners))
+	for line in lines:
+		var l := _label(line, 13, (COMBO if not made.is_empty() else COMBO * Color(1, 1, 1, 0.65)) if enabled else DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(l)
+		v.move_child(l, v.get_child_count() - 2)   # above the footer
+
+
 ## How close a type is to its mastery bonus. (Plain text: the web build's font has no symbols.)
 func _progress(have: int) -> String:
 	if have >= Upgrades.MASTERY_AT:
 		return "MASTERED"
 	return "%d/%d" % [have, Upgrades.MASTERY_AT]
+
+
+## The ship's own numbers, so an upgrade can be judged against them.
+func _ship_line(player: Player) -> Label:
+	var perfect := Upgrades.perfect_dash(player.upgrades)
+	return _label("Your ship:  hull %d / %d  ·  perfect dash %d, weak dash from %d  ·  prow bump %d  ·  %d charges" % [ceili(player.health), ceili(player.max_health),
+		roundi(perfect), floori(player.dash_ram_damage * player.dash_min_strength * player.dash_side_strength), roundi(player.cruise_ram_damage), player.max_dash_charges], 14, TEXT, true)
 
 
 ## One line per type: owned count and what the next step gives.
@@ -203,8 +240,8 @@ func show_choice(state: RunState) -> void:
 	var bottom := PanelContainer.new()
 	bottom.add_theme_stylebox_override("panel", _box(Color(0.03, 0.05, 0.1, 0.72), Color(0.45, 0.75, 1.0, 0.35), 1, 8, 12))
 	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom.offset_left = -330
-	bottom.offset_right = 330
+	bottom.offset_left = -440
+	bottom.offset_right = 440
 	bottom.offset_bottom = -10
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_choice_info = VBoxContainer.new()
@@ -226,16 +263,45 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	_choice_info.add_child(_label(("ELITE " if offer.elite else "") + str(inf.name), 20, inf.color, true))
 	var desc := _label(inf.desc, 15, TEXT, true)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(620, 0)
+	desc.custom_minimum_size = Vector2(850, 0)
 	_choice_info.add_child(desc)
 	var reward: int = offer.reward
 	if reward >= 0:
 		var line := "Win: %s upgrade (%s)" % [Upgrades.TYPE_NAMES[reward], _progress(Upgrades.count_of_type(player.upgrades, reward))]
 		if offer.elite:
 			line = "More ships  ·  " + line + ", often rare"
-		_choice_info.add_child(_label("%s  ·  %s" % [inf.ships, line], 15, Upgrades.TYPE_COLORS[reward], true))
 		if not player.has_drive(reward):
-			_choice_info.add_child(_label("Your first %s upgrade: %s" % [Upgrades.TYPE_NAMES[reward], Upgrades.DRIVE_DESC[reward]], 14, Color(0.85, 0.95, 1.0), true))
+			line += "  ·  your first: %s" % Upgrades.DRIVE_DESC[reward]
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 18)
+		row.add_child(_label(line, 15, Upgrades.TYPE_COLORS[reward]))
+		var open: Array[String] = []
+		for c in Upgrades.combos_open_to(reward, player.upgrades):
+			open.append(str(Upgrades.COMBOS[c].name))
+		if not open.is_empty():
+			row.add_child(_label("Combo card: " + " or ".join(open.slice(0, 2)), 15, COMBO))
+		_choice_info.add_child(row)
+		var ships := _label(_ship_list(offer.kind, player), 14, TEXT, true)
+		ships.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ships.custom_minimum_size = Vector2(850, 0)
+		_choice_info.add_child(ships)
+		if Game.run.stop + 1 >= int(inf.get("combo_from", 0)):
+			_choice_info.add_child(_label(inf.combo, 14, Color(1.0, 0.72, 0.6), true))
+
+
+## "Threat II, hull (perfect dashes to kill):  Gunboat 83 (2)  ..." for the stop being chosen.
+func _ship_list(kind: int, player: Player) -> String:
+	var stop := Game.run.stop + 1
+	var threat := Encounters.threat_level(stop)
+	var perfect := Upgrades.perfect_dash(player.upgrades)
+	var out: Array[String] = []
+	for ship in Encounters.ships_of(kind, stop):
+		var hull := Encounters.ship_hull(ship, threat)
+		var rear := ship in Encounters.REAR_WEAK
+		var n := ceili(hull / (perfect * (2.0 if rear else 1.0)))
+		out.append("%s %d (%d%s)" % [Encounters.ship_name(ship), hull, n, " from behind" if rear else ""])
+	return "Threat %s  ·  hull (perfect dashes to kill):  %s" % [Encounters.THREAT[threat].name, ",  ".join(out)]
 
 
 func hide_choice() -> void:
@@ -302,6 +368,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 		row.add_child(b)
 		if first == null:
 			first = b
+	box.add_child(_ship_line(player))
 	box.add_child(_mastery_row(player))
 	var skip := Button.new()
 	skip.text = "Skip  (+%d scrap)" % skip_scrap
@@ -320,6 +387,9 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 			on_done.call(&"")
 			return
 		var id: StringName = choices[0]
+		for other in choices:
+			if not Upgrades.completes(other, player.upgrades).is_empty():
+				id = other   # like a player would, take the combo
 		Upgrades.apply(player, id)
 		close()
 		on_done.call(id)
@@ -330,7 +400,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 func show_shop(state: RunState, player: Player, offers: Array[StringName], on_done: Callable) -> void:
 	var box := _open("SALVAGE TRADER", "Scrap: %d" % state.scrap)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
 	var sold: Array[StringName] = []
 	for id in offers:
@@ -346,9 +416,9 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 		row.add_child(b)
 	var repair_cost := 30
 	var can_repair := state.scrap >= repair_cost and player.health < player.max_health
-	var rb := _card("Hull patch", "Repair 35 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(180, 224), func() -> void:
+	var rb := _card("Hull patch", "Repair 20 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(150, 372), func() -> void:
 		state.scrap -= repair_cost
-		player.heal(35.0)
+		player.heal(20.0)
 		show_shop(state, player, offers, on_done), can_repair)
 	row.add_child(rb)
 	var leave := Button.new()
@@ -369,13 +439,13 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 				break
 		if state.scrap >= repair_cost and player.health < player.max_health * 0.7:
 			state.scrap -= repair_cost
-			player.heal(35.0)
+			player.heal(20.0)
 		close()
 		on_done.call()
 
 
 static func price_of(id: StringName) -> int:
-	return 80 if Upgrades.info(id).rarity == "rare" else 50
+	return 100 if Upgrades.info(id).rarity == "rare" else 60
 
 
 # --- Repair dock -----------------------------------------------------------------
@@ -385,14 +455,14 @@ func show_repair(player: Player, on_done: Callable) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	box.add_child(row)
-	var heal_amount := ceilf(player.max_health * 0.45)
+	var heal_amount := ceilf(player.max_health * 0.3)
 	var a := _card("Full service", "Repair %d hull." % heal_amount, "", Color(0.5, 1.0, 0.6), Vector2(260, 150), func() -> void:
 		player.heal(heal_amount)
 		close()
 		on_done.call())
-	var b := _card("Armor refit", "+15 max hull and repair 15.", "", Color(0.55, 0.85, 1.0), Vector2(260, 150), func() -> void:
-		player.max_health += 15.0
-		player.heal(15.0)
+	var b := _card("Armor refit", "+10 max hull and repair 10.", "", Color(0.55, 0.85, 1.0), Vector2(260, 150), func() -> void:
+		player.max_health += 10.0
+		player.heal(10.0)
 		player.refresh_signals()
 		close()
 		on_done.call())
@@ -401,8 +471,8 @@ func show_repair(player: Player, on_done: Callable) -> void:
 	a.grab_focus.call_deferred()
 	_auto = func() -> void:
 		if player.health > player.max_health * 0.8:
-			player.max_health += 15.0
-			player.heal(15.0)
+			player.max_health += 10.0
+			player.heal(10.0)
 			player.refresh_signals()
 		else:
 			player.heal(heal_amount)

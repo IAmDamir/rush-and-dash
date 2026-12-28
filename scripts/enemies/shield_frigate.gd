@@ -2,8 +2,9 @@ class_name ShieldFrigate
 extends Enemy
 ## Armored front: rams into the shield bounce off. It turns slowly to keep the shield
 ## on you, so flank it (thrusters help), catch it while it braces to fire, or knock
-## another ship into it: any hit takes the shield offline for a moment.
+## another ship into it: any solid hit takes the shield offline for a moment.
 ## Rams from behind deal bonus damage.
+## While the shield is up it also covers the ships around it: they take half damage.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
 
@@ -24,6 +25,11 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tsc
 @export var bullet_speed: float = 12.0
 @export var bullet_damage: float = 10.0
 
+@export var cover_radius: float = 6.5
+@export var shield_break_damage: float = 20.0  ## smaller hits (arcs, wingmen) don't drop the shield
+
+var _cover_ring: MeshInstance3D
+var _cover_wait: float = 0.0
 var _shield: MeshInstance3D
 var _shield_mat: StandardMaterial3D
 var _fire_timer: float = 0.0
@@ -45,6 +51,20 @@ func _build_visual() -> void:
 	_hull_material = (parts[0] as MeshInstance3D).material_override
 	_shield = parts[1]
 	_shield_mat = parts[2]
+	_cover_ring = MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = cover_radius - 0.12
+	torus.outer_radius = cover_radius
+	torus.rings = 48
+	torus.ring_segments = 4
+	_cover_ring.mesh = torus
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ring_mat.albedo_color = Color(1.0, 0.65, 1.6, 0.4)
+	_cover_ring.material_override = ring_mat
+	_cover_ring.position.y = -0.5
+	_visual.add_child(_cover_ring)
 	# One armor layer: a slab on the outer face of each side pod.
 	var plate := Vector3(0.24, hull_height * 1.15, hull_length * 0.5)
 	var x := hull_width * 0.625 + 0.12
@@ -73,7 +93,7 @@ func ram_damage_multiplier(ram_dir: Vector3) -> float:
 
 
 func take_damage(amount: float, cause: StringName = &"damage") -> bool:
-	if amount > 0.0 and not is_dead:
+	if amount >= shield_break_damage and not is_dead:
 		_knock_shield_down()
 	return super.take_damage(amount, cause)
 
@@ -99,7 +119,25 @@ func _physics_process(delta: float) -> void:
 		_shield_down_left -= delta
 		# Flicker back on just before the shield returns.
 		_shield.visible = _shield_down_left <= 0.0 or (_shield_down_left < 0.5 and fmod(_shield_down_left * 12.0, 1.0) < 0.5)
+	if not is_dead:
+		_update_cover(delta)
+	else:
+		_cover_ring.visible = false
 	super._physics_process(delta)
+
+
+func _update_cover(delta: float) -> void:
+	_cover_ring.visible = _shield_down_left <= 0.0
+	_cover_wait -= delta
+	if _shield_down_left > 0.0 or _cover_wait > 0.0:
+		return
+	_cover_wait = 0.12
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e.is_dead or e is ShieldFrigate or not e.can_fall():
+			continue
+		if e.global_position.distance_to(global_position) < cover_radius:
+			e.cover()
 
 
 func _ai(delta: float) -> void:

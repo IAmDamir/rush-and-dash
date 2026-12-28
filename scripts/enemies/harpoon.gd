@@ -5,7 +5,7 @@ extends Area3D
 var velocity: Vector3 = Vector3.ZERO
 var source: TetherShip = null
 var tether_duration: float = 3.5
-var lifetime: float = 1.6
+var lifetime: float = 0.9
 
 
 func _ready() -> void:

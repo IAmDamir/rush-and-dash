@@ -40,6 +40,8 @@ func _physics_process(delta: float) -> void:
 		d.y = 0.0
 		if d.length() < REACH + e.hit_radius():
 			_hits[e.get_instance_id()] = true
-			Fx.number(self, e.global_position, damage, Color(0.8, 0.65, 1.0))
+			Fx.number(self, e.global_position, e.shown_damage(damage), Color(0.8, 0.65, 1.0))
 			Fx.burst(self, e.global_position, Color(0.8, 0.65, 1.0), 10, 10.0, 0.14)
 			e.take_ram(damage, dir * 14.0)
+			if player.has_combo(&"phantom_break"):
+				e.ricochet(player.ricochet_crashes())

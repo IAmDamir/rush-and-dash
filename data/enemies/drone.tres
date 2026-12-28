@@ -12,6 +12,6 @@ description = "Circles in packs, then dives. One ram kills it."
 max_health = 12.0
 mass = 0.6
 knockback_resistance = 0.7
-contact_damage = 7.0
+contact_damage = 5.0
 threat = 1
 overrides = {}

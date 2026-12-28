@@ -18,7 +18,7 @@ const BOSS_PATHS := {
 
 @export var wave_set: WaveSet
 @export var spawn_warning_time: float = 0.8
-@export var wave_clear_heal: float = 10.0
+@export var fight_heal: float = 12.0   ## repaired after a won fight, not after each wave
 
 var _player: Player
 var _hud: Hud
@@ -33,6 +33,7 @@ var _fight_waves: Array[WaveData] = []
 var _fight_pos: int = 0
 var _encounter: Dictionary = {}   ## the current stop: {kind, elite, reward}
 var _fight_scrap_start: int = 0
+var _scrap_part: float = 0.0   ## scrap earned but not yet a whole piece
 
 
 func _ready() -> void:
@@ -48,6 +49,8 @@ func _ready() -> void:
 		_hud.show_message("%s PATH: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]]))
 	_player.type_mastered.connect(func(type: int) -> void:
 		_hud.show_message("%s MASTERY: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]]))
+	_player.combo_made.connect(func(combo: StringName) -> void:
+		_hud.show_message("COMBO  %s: %s" % [Upgrades.COMBOS[combo].name, Upgrades.describe_combo(combo)]))
 
 	var cam := FollowCamera.new()
 	add_child(cam)
@@ -132,6 +135,7 @@ func _enter_stop(encounter: Dictionary) -> void:
 	var run := Game.run
 	run.enter(encounter)
 	_encounter = encounter
+	Game.set_threat(Encounters.threat_level(run.stop))
 	_hud.set_run_info(run)
 	match int(encounter.kind):
 		Encounters.Kind.BOSS, Encounters.Kind.MIRROR:
@@ -197,18 +201,19 @@ func _fight_won() -> void:
 		return
 	var elite: bool = _encounter.elite
 	var type: int = _encounter.reward
-	run.add_scrap(40 if elite else 20)
+	run.add_scrap(25 if elite else 12)
+	_player.heal(fight_heal + (6.0 if _player.mastered(Upgrades.Type.HULL) else 0.0))
 	_player.refund_dash(float(_player.max_dash_charges))   # full tank for the orbs
 	var earned := run.scrap_earned - _fight_scrap_start
 	await get_tree().create_timer(1.2, false).timeout
 	if _player.is_dead:
 		return
-	var choices := Upgrades.roll(3, _player.upgrades, 0.75 if elite else 0.25, run.rng, type)
+	var choices := Upgrades.roll(3, _player.upgrades, 0.5 if elite else 0.2, run.rng, type)
 	var kind_name := "%s UPGRADE" % Upgrades.TYPE_NAMES[type] if type >= 0 else "UPGRADE"
 	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Pick your %s" % [earned, kind_name],
-		choices, _player, 15, func(id: StringName) -> void:
+		choices, _player, 10, func(id: StringName) -> void:
 			if id == &"":
-				run.add_scrap(15)
+				run.add_scrap(10)
 			_stop_done())
 
 
@@ -220,10 +225,10 @@ func _run_event() -> void:
 	match id:
 		"derelict":
 			ev = {"title": "DERELICT FREIGHTER", "text": "A gutted freighter drifts in the clouds, its cargo bay still sealed. Cutting it open will be messy.",
-				"options": [{"label": "Cut it open", "desc": "+45 scrap. Take 15 hull damage."}, {"label": "Fly on", "desc": "Nothing happens."}]}
+				"options": [{"label": "Cut it open", "desc": "+30 scrap. Take 15 hull damage."}, {"label": "Fly on", "desc": "Nothing happens."}]}
 		"tinkerer":
 			ev = {"title": "BLACK-MARKET TINKERER", "text": "A tinkerer in a patched-up skiff offers to bolt something experimental onto your hull. No refunds.",
-				"options": [{"label": "Pay 40 scrap", "desc": "Get a random rare upgrade.", "enabled": run.scrap >= 40}, {"label": "Decline", "desc": "Nothing happens."}]}
+				"options": [{"label": "Pay 50 scrap", "desc": "Get a random rare upgrade.", "enabled": run.scrap >= 50}, {"label": "Decline", "desc": "Nothing happens."}]}
 		"beacon":
 			ev = {"title": "DISTRESS BEACON", "text": "A beacon pings from a cloud bank. Could be survivors with something to trade. Could be bait.",
 				"options": [{"label": "Answer it", "desc": "Fight an ambush. Win a rare upgrade pick."}, {"label": "Ignore it", "desc": "Nothing happens."}]}
@@ -241,11 +246,11 @@ func _resolve_event(choice: int, id: String) -> void:
 		return
 	match id:
 		"derelict":
-			run.add_scrap(45)
+			run.add_scrap(30)
 			player.lose_hull(15.0)
 			_stop_done()
 		"tinkerer":
-			run.scrap -= 40
+			run.scrap -= 50
 			var pick := Upgrades.roll(1, player.upgrades, 1.0, run.rng)
 			if not pick.is_empty():
 				Upgrades.apply(player, pick[0])
@@ -261,7 +266,7 @@ func _resolve_event(choice: int, id: String) -> void:
 			if player.has_upgrade(&"fast_recharge") < int(Upgrades.info(&"fast_recharge").max):
 				Upgrades.apply(player, &"fast_recharge")
 			else:
-				run.add_scrap(30)
+				run.add_scrap(20)
 			_stop_done()
 
 
@@ -434,20 +439,26 @@ func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
 	if Game.run != null:
 		var e := enemy as Enemy
 		var threat := e.data.threat if e != null and e.data != null else 1
-		var scrap := ceili(threat * 2 * (1.25 if _player.has_upgrade(&"salvager") > 0 else 1.0))
-		Game.run.add_scrap(scrap)
+		_scrap_part += threat * 0.5 * (1.25 if _player.has_upgrade(&"salvager") > 0 else 1.0)
+		Game.run.add_scrap(int(_scrap_part))
+		_scrap_part -= int(_scrap_part)
 		_hud.set_run_info(Game.run)
 	_check_wave_cleared()
 
 
 func _check_wave_cleared() -> void:
-	if _alive > 0 or _pending_groups > 0 or _player.is_dead or _wave_cleared_sent:
+	# Later in the run the next wave does not wait for the last stragglers.
+	var more_waves := not _endless and _fight_pos + 1 < _fight_waves.size()
+	var may_fly := Encounters.OVERLAP_SHIPS if more_waves and Game.run.stop >= Encounters.OVERLAP_FROM else 0
+	if _alive > may_fly or _pending_groups > 0 or _player.is_dead or _wave_cleared_sent:
 		return
 	_wave_cleared_sent = true
-	Game.wave_cleared.emit(Game.wave)
-	_player.heal(wave_clear_heal + (8.0 if _player.mastered(Upgrades.Type.HULL) else 0.0))
-	for m in get_tree().get_nodes_in_group("mines"):
-		(m as Mine).fizzle()
+	if _alive > 0:
+		_hud.show_message("REINFORCEMENTS INCOMING")
+	else:
+		Game.wave_cleared.emit(Game.wave)
+		for m in get_tree().get_nodes_in_group("mines"):
+			(m as Mine).fizzle()
 	if _endless:
 		await get_tree().create_timer(1.6, false).timeout
 		_start_next_wave()

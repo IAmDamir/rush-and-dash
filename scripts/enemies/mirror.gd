@@ -181,13 +181,13 @@ func status_text() -> String:
 
 # --- Damage --------------------------------------------------------------------------
 
-func take_ram(damage: float, knockback: Vector3) -> bool:
+func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	if is_dead:
 		return false
 	# Only a winded Mirror gets thrown around; otherwise it holds its line.
 	if state == State.WINDED:
 		linear_velocity = knockback * 0.35
-	return take_damage(damage, &"ram")
+	return take_damage(damage, cause)
 
 
 func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
@@ -203,6 +203,10 @@ func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
 		_shatter()
 		return true
 	return false
+
+
+func shown_damage(amount: float) -> float:
+	return amount * other_damage_multiplier
 
 
 func _next_phase_due() -> bool:

@@ -32,7 +32,7 @@ func _ready() -> void:
 
 
 func dash_refund() -> float:
-	return 0.34
+	return 0.25
 
 
 func _build_visual() -> void:
@@ -67,7 +67,7 @@ func _ai(delta: float) -> void:
 	to_player.y = 0.0
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
-	_state_time -= delta
+	_state_time -= delta * (attack_rate() if _state == State.ORBIT else 1.0)
 
 	match _state:
 		State.ORBIT:
@@ -92,6 +92,12 @@ func _ai(delta: float) -> void:
 			_steer(-dir * orbit_speed * 0.6 + _separation() * 4.0, 3.0)
 			if _state_time <= 0.0:
 				_enter(State.ORBIT)
+
+
+## A Heavy Cruiser's order: stop circling and dive after `wait` seconds.
+func rally(wait: float) -> void:
+	if _state == State.ORBIT:
+		_state_time = minf(_state_time, wait)
 
 
 func _separation() -> Vector3:

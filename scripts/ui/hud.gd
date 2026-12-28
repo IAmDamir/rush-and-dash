@@ -1,11 +1,8 @@
 class_name Hud
 extends CanvasLayer
-## In-game HUD: hull bar, dash charges, kills, wave, kill chain, route info and the boss bar.
+## In-game HUD. Hull and dash charges are drawn around the ship (ShipGauge). Here: kills, wave, kill chain, route info and the boss bar.
 
-var _hp_bar: ProgressBar
-var _hp_label: Label
-var _dash_box: HBoxContainer
-var _dash_pips: Array[ProgressBar] = []
+var _combo_line: Label
 var _kills_label: Label
 var _wave_label: Label
 var _chain_label: Label
@@ -22,6 +19,10 @@ var _message: Label
 var _player: Player
 var _stop_text: String = ""
 var _fight_text: String = ""
+var _bars: EnemyBars
+var _scrap_threat: String = ""
+var _was_tethered: bool = false
+var _hook_told: int = -1   ## wave in which the hook warning was last shown
 
 
 func _ready() -> void:
@@ -29,6 +30,8 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_bars = EnemyBars.new()
+	root.add_child(_bars)
 
 	# Violet tint while a Reflex upgrade slows time.
 	_focus_tint = ColorRect.new()
@@ -36,32 +39,6 @@ func _ready() -> void:
 	_focus_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_focus_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_focus_tint)
-
-	# Top left: hull and dash charges.
-	var left := VBoxContainer.new()
-	left.position = Vector2(24, 20)
-	left.add_theme_constant_override("separation", 8)
-	root.add_child(left)
-
-	var hp_row := HBoxContainer.new()
-	hp_row.add_theme_constant_override("separation", 10)
-	left.add_child(hp_row)
-	hp_row.add_child(_make_label("HULL", 18, Color(0.75, 0.85, 0.95)))
-	_hp_bar = ProgressBar.new()
-	_hp_bar.custom_minimum_size = Vector2(260, 18)
-	_hp_bar.show_percentage = false
-	_style_bar(_hp_bar, Color(0.35, 0.85, 0.95))
-	hp_row.add_child(_hp_bar)
-	_hp_label = _make_label("100", 18, Color.WHITE)
-	hp_row.add_child(_hp_label)
-
-	var dash_row := HBoxContainer.new()
-	dash_row.add_theme_constant_override("separation", 10)
-	left.add_child(dash_row)
-	dash_row.add_child(_make_label("DASH", 18, Color(0.75, 0.85, 0.95)))
-	_dash_box = HBoxContainer.new()
-	_dash_box.add_theme_constant_override("separation", 6)
-	dash_row.add_child(_dash_box)
 
 	# Top right: wave and kills.
 	var right := VBoxContainer.new()
@@ -91,6 +68,9 @@ func _ready() -> void:
 		l.visible = false
 		ups.add_child(l)
 		_upgrade_lines[t] = l
+	_combo_line = _make_label("", 15, RunScreens.COMBO)
+	_combo_line.visible = false
+	ups.add_child(_combo_line)
 
 	# Top center: boss health and what to do.
 	_boss_box = VBoxContainer.new()
@@ -128,9 +108,9 @@ func _ready() -> void:
 	root.add_child(_banner)
 
 	# Bottom: controls hint.
-	_hint = _make_label("WASD move  ·  Mouse aim  ·  Space / Left click dash (strongest mid-dash)  ·  Shift thrusters (1/3 charge)  ·  Your sides take damage", 16, Color(0.8, 0.85, 0.95, 0.7))
+	_hint = _make_label("WASD move  ·  Mouse aim  ·  Space / Click dash (strongest mid-dash)  ·  Shift thrusters (1/3 charge)  ·  Bright bar: one perfect dash  ·  Touch smoking ships", 15, Color(0.8, 0.85, 0.95, 0.7))
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_hint, Control.PRESET_CENTER_BOTTOM, -500, -44, 500, -16)
+	_place(_hint, Control.PRESET_CENTER_BOTTOM, -600, -44, 600, -16)
 	root.add_child(_hint)
 
 	Game.enemy_killed.connect(_on_enemy_killed)
@@ -140,13 +120,8 @@ func _ready() -> void:
 
 func bind_player(player: Player) -> void:
 	_player = player
-	player.health_changed.connect(_on_health_changed)
-	player.dash_changed.connect(_on_dash_changed)
+	_bars.player = player
 	player.chain_changed.connect(_on_chain_changed)
-	player.dash_denied.connect(_pulse_dash.bind(Color(2.2, 0.5, 0.4), 0.3))
-	player.dash_refunded.connect(_pulse_dash.bind(Color(1.6, 2.0, 2.0), 0.2))
-	_on_health_changed(player.health, player.max_health)
-	_on_dash_changed(player.dash_energy, player.max_dash_charges)
 
 
 ## Anchors `c` with a preset, then sets its offsets (pixels relative to the anchors).
@@ -180,37 +155,6 @@ func _style_bar(bar: ProgressBar, color: Color) -> void:
 	fill.set_corner_radius_all(3)
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fill)
-
-
-func _on_health_changed(current: float, maximum: float) -> void:
-	_hp_bar.max_value = maximum
-	_hp_bar.value = current
-	_hp_label.text = str(ceili(current))
-	var fill := _hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	fill.bg_color = Color(1.0, 0.35, 0.3) if current / maximum < 0.3 else Color(0.35, 0.85, 0.95)
-
-
-func _on_dash_changed(energy: float, max_charges: int) -> void:
-	while _dash_pips.size() < max_charges:
-		var pip := ProgressBar.new()
-		pip.custom_minimum_size = Vector2(42, 14)
-		pip.show_percentage = false
-		pip.max_value = 1.0
-		_style_bar(pip, Color(0.4, 0.9, 1.0))
-		_dash_box.add_child(pip)
-		_dash_pips.append(pip)
-	for i in _dash_pips.size():
-		var fill := clampf(energy - float(i), 0.0, 1.0)
-		_dash_pips[i].value = fill
-		# Full charges are bright; a partly filled one is dimmer.
-		_dash_pips[i].modulate = Color.WHITE if fill >= 1.0 else Color(1, 1, 1, 0.55)
-
-
-## Tints the dash row for a moment: red when out of charges, bright on a refund.
-func _pulse_dash(color: Color, duration: float) -> void:
-	_dash_box.modulate = color
-	var tw := create_tween()
-	tw.tween_property(_dash_box, "modulate", Color.WHITE, duration)
 
 
 func _on_chain_changed(chain: int) -> void:
@@ -257,7 +201,9 @@ func show_next_stop(run: RunState) -> void:
 ## moves up out of its way.
 func show_hint(on: bool) -> void:
 	_hint.visible = on
-	_ups.offset_bottom = -56.0 if on else -130.0
+	_ups.offset_bottom = -56.0 if on else -190.0
+	_message.offset_top = 190.0 if on else 120.0
+	_message.offset_bottom = _message.offset_top + 40.0
 	_ups.offset_top = _ups.offset_bottom - 114.0
 
 
@@ -267,7 +213,11 @@ func set_run_info(run: RunState) -> void:
 		_stop_text = stop
 		_fight_text = ""
 	_wave_label.text = _stop_text + _fight_text
-	_scrap_label.text = "SCRAP %d" % run.scrap
+	if run.stop >= 0 and Encounters.is_fight(run.history[-1].kind if not run.history.is_empty() else -1):
+		_scrap_threat = "THREAT %s  ·  " % Encounters.THREAT[Encounters.threat_level(run.stop)].name
+	else:
+		_scrap_threat = ""
+	_scrap_label.text = "%sSCRAP %d" % [_scrap_threat, run.scrap]
 	_refresh_upgrades()
 
 
@@ -292,6 +242,11 @@ func bind_boss(boss: Boss) -> void:
 
 func _process(delta: float) -> void:
 	var on := Game.is_focused() and not get_tree().paused
+	var held := is_instance_valid(_player) and _player.is_tethered()
+	if held and not _was_tethered and _hook_told != Game.wave:
+		_hook_told = Game.wave
+		show_message("HOOKED: every ship attacks faster until you break free")
+	_was_tethered = held
 	_focus_tint.color.a = move_toward(_focus_tint.color.a, 0.16 if on else 0.0, delta / maxf(Engine.time_scale, 0.05) * 1.2)
 
 
@@ -315,6 +270,12 @@ func _refresh_upgrades() -> void:
 		var l := _upgrade_lines[t] as Label
 		l.visible = not names.is_empty()
 		l.text = "%s%s   %s" % [Upgrades.TYPE_NAMES[t], " MASTERY" if _player.mastered(t) else "", ", ".join(names)]
+	var combos: Array[String] = []
+	for c: StringName in Upgrades.COMBOS:
+		if _player.has_combo(c):
+			combos.append(str(Upgrades.COMBOS[c].name))
+	_combo_line.visible = not combos.is_empty()
+	_combo_line.text = "COMBOS   " + ", ".join(combos)
 
 
 func _show_banner(text: String, color: Color) -> void:

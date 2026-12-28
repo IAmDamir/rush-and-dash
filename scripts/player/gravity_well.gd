@@ -17,6 +17,9 @@ static func open(from: Node, at: Vector3) -> void:
 	var w := GravityWell.new()
 	from.get_tree().current_scene.add_child(w)
 	w.global_position = Vector3(at.x, 0.0, at.z)
+	var player := Game.player as Player
+	if is_instance_valid(player) and player.has_combo(&"event_horizon"):
+		player.drop_mine(at)
 
 
 func _ready() -> void:

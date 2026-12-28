@@ -175,7 +175,7 @@ func _strike(at: Vector3) -> void:
 		var off := e.global_position - at
 		off.y = 0.0
 		if off.length() < strike_radius:
-			Fx.number(self, e.global_position, enemy_damage, Color(0.85, 0.85, 1.0))
+			Fx.number(self, e.global_position, e.shown_damage(enemy_damage), Color(0.85, 0.85, 1.0))
 			e.take_ram(enemy_damage, off.normalized() * 8.0)
 
 

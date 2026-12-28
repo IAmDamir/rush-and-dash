@@ -2,7 +2,7 @@ class_name TetherShip
 extends Enemy
 ## Keeps its distance, shows an aiming line, then fires a harpoon. A hit tethers the
 ## player: slowed, pulled in, and dashes are weaker unless aimed at this ship.
-## Killing it breaks the tether.
+## Killing it breaks the tether. While the player is held, every other ship attacks faster.
 
 const HARPOON_SCENE: PackedScene = preload("res://scenes/enemies/harpoon.tscn")
 
@@ -12,7 +12,7 @@ const HARPOON_SCENE: PackedScene = preload("res://scenes/enemies/harpoon.tscn")
 @export var preferred_range: float = 12.0
 @export var fire_interval: float = 4.5
 @export var aim_time: float = 0.7
-@export var harpoon_speed: float = 20.0
+@export var harpoon_speed: float = 36.0
 @export var tether_duration: float = 3.5
 
 var _fire_timer: float = 0.0
@@ -110,7 +110,7 @@ func _ai(delta: float) -> void:
 	_steer(desired, 3.0)
 	_face(player.global_position, 5.0)
 
-	_fire_timer -= delta
+	_fire_timer -= delta * (1.0 if _aiming else Game.threat_rate)
 	if not _aiming and _fire_timer <= aim_time and not player.is_tethered():
 		_aiming = true
 		_glow.albedo_color = Color(0.45, 1.0, 0.35) * 4.0
@@ -137,9 +137,9 @@ func on_tether_attached(player: Player) -> void:
 	_tethered_player = player
 
 
-func take_ram(damage: float, knockback: Vector3) -> bool:
+func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	_aiming = false
-	return super.take_ram(damage, knockback)
+	return super.take_ram(damage, knockback, cause)
 
 
 func die(cause: StringName) -> void:

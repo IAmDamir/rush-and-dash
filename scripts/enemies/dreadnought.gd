@@ -196,8 +196,8 @@ func _total_health() -> float:
 	return sum
 
 
-func take_ram(damage: float, _knockback: Vector3) -> bool:
-	return take_damage(damage, &"ram")
+func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") -> bool:
+	return take_damage(damage, cause)
 
 
 ## Anything other than the dash (crashing ships, blasts, wingmen) chips the weakest
@@ -211,6 +211,10 @@ func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
 		return false
 	hit_point(idx, amount * other_damage_multiplier * minf(dash_bonus(), 1.5))
 	return false
+
+
+func shown_damage(amount: float) -> float:
+	return amount * other_damage_multiplier * minf(dash_bonus(), 1.5)
 
 
 func _break_point(i: int) -> void:

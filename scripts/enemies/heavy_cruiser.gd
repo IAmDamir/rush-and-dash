@@ -2,7 +2,7 @@ class_name HeavyCruiser
 extends Enemy
 ## Slow, heavily armored ship that barely moves when rammed. Fires a telegraphed
 ## ring of bullets. Its rear engines take bonus ram damage, and it works as a wall:
-## ships knocked into it take heavy collision damage.
+## ships knocked into it take heavy collision damage. It also calls drones to dive with each volley.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
 
@@ -18,6 +18,7 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tsc
 @export var bullet_speed: float = 9.5
 @export var bullet_damage: float = 12.0
 @export var rear_damage_multiplier: float = 2.0
+@export var rally_range: float = 20.0
 
 var _volley_timer: float = 0.0
 var _telegraphing: bool = false
@@ -77,13 +78,27 @@ func _ai(delta: float) -> void:
 	_steer(desired, 1.5)
 	_face(player.global_position, turn_rate)
 
-	_volley_timer -= delta
+	_volley_timer -= delta * (1.0 if _telegraphing else attack_rate())
 	if not _telegraphing and _volley_timer <= telegraph_time:
 		_telegraphing = true
+		_rally()
 		var tw := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 		tw.tween_property(_ring_mat, "albedo_color", Color(1.0, 0.35, 0.15) * 5.0, telegraph_time)
 	if _volley_timer <= 0.0:
 		_fire_volley()
+
+
+## The cruiser commands the drones: when it winds up a volley, every drone in reach dives
+## with it, so the ring of shots and the swarm arrive together.
+func _rally() -> void:
+	var i := 0
+	for n in get_tree().get_nodes_in_group("drones"):
+		var d := n as Drone
+		if d == null or d.is_dead or d.global_position.distance_to(global_position) > rally_range:
+			continue
+		d.rally(0.25 + 0.06 * i)
+		Fx.beam(self, global_position, d.global_position, Color(1.0, 0.4, 0.2), 0.3)
+		i += 1
 
 
 func _fire_volley() -> void:

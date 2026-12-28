@@ -57,7 +57,7 @@ func _ai(delta: float) -> void:
 	if linear_velocity.length() > 0.5:
 		_face(global_position + linear_velocity, 2.5)
 
-	_drop_timer -= delta
+	_drop_timer -= delta * attack_rate()
 	for i in range(_mines.size() - 1, -1, -1):
 		if not is_instance_valid(_mines[i]) or _mines[i].exploded:
 			_mines.remove_at(i)

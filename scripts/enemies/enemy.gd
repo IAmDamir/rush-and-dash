@@ -25,6 +25,31 @@ var _armor_total: int = 0
 var health: float
 var is_dead: bool = false
 
+## At or below this share of its hull a ship is crippled: slow, smoking, one small hit
+## from death. A perfect dash leaves most basic ships in this state.
+const CRIPPLED_AT := 0.3
+## Damage share that gets through while a Shield Frigate covers the ship.
+const COVER := 0.5
+## Ships attack this much faster while the player is harpooned.
+const FOCUS_FIRE := 1.6
+
+## Ricochet upgrade: how far a hit ship looks for another ship to crash into, how fast it
+## flies there, and how long it may take.
+const RICOCHET_RANGE := 12.0
+const RICOCHET_SPEED := 22.0
+const RICOCHET_TIME := 0.8
+
+## Chain Reaction: damage of the blast this ship sets off when it explodes (0 = none).
+var blast_on_explode: float = 0.0
+var blast_radius: float = 4.0
+
+var _ricochet_target: Enemy = null
+var _ricochet_crashes: int = 0      ## crashes left in this ship's chain
+var _ricochet_left: float = 0.0
+var _crashed_with: int = 0          ## the last ship we crashed into, so one crash counts once
+var _crashed_until: float = -1.0    ## Game.time
+var _covered_until: float = -1.0   ## Game.time
+var _smoke_wait: float = 0.0
 var _launched_left: float = 0.0
 var _wreck_left: float = 0.0
 var _last_knock_speed: float = 0.0
@@ -37,7 +62,9 @@ func _ready() -> void:
 	add_to_group("enemies")
 	if data != null:
 		data.apply_to(self)
-	max_health *= health_multiplier
+	if can_fall():   # bosses have their own numbers
+		health_multiplier *= Game.threat_hull
+	max_health = roundf(max_health * health_multiplier)
 	health = max_health
 	gravity_scale = 0.0
 	axis_lock_linear_y = true
@@ -129,6 +156,7 @@ func on_shield_hit(_contact: Vector3, _was_dash: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_process_ricochet(delta)
 	if is_dead:
 		_process_wreck(delta)
 		return
@@ -140,6 +168,40 @@ func _physics_process(delta: float) -> void:
 		return
 	if _control_lock_left <= 0.0:
 		_ai(delta)
+	if is_crippled():
+		_smoke_wait -= delta
+		if _smoke_wait <= 0.0:
+			_smoke_wait = 0.22
+			Fx.burst(self, global_position, Color(1.0, 0.45, 0.15), 3, 3.5, 0.16)
+
+
+## Tiny ships die to anything, so only real hulls count as crippled.
+func is_crippled() -> bool:
+	return not is_dead and can_fall() and max_health > 20.0 and health <= max_health * CRIPPLED_AT
+
+
+func is_covered() -> bool:
+	return Game.time < _covered_until
+
+
+func cover() -> void:
+	_covered_until = Game.time + 0.3
+
+
+func cover_factor() -> float:
+	return COVER if is_covered() else 1.0
+
+
+## What a hit of `amount` (not the player's own ram) will really take off. For numbers on screen.
+func shown_damage(amount: float) -> float:
+	return amount * cover_factor()
+
+
+## Speed of attack timers: rises with the threat level, and while the player is harpooned.
+func attack_rate() -> float:
+	var player := Game.player as Player
+	var held := is_instance_valid(player) and player.is_tethered()
+	return Game.threat_rate * (FOCUS_FIRE if held else 1.0)
 
 
 func is_launched() -> bool:
@@ -152,7 +214,7 @@ func is_wreck() -> bool:
 
 
 ## Hit by the player's ship. `knockback` is a velocity change. Returns true if this killed us.
-func take_ram(damage: float, knockback: Vector3) -> bool:
+func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	if is_dead:
 		return false
 	apply_central_impulse(knockback * mass / knockback_resistance)
@@ -160,13 +222,80 @@ func take_ram(damage: float, knockback: Vector3) -> bool:
 	apply_torque_impulse(Vector3.UP * randf_range(-1.0, 1.0) * knockback.length() * 0.3 * mass)
 	_launched_left = 1.0
 	_control_lock_left = launch_control_lock
-	return take_damage(damage, &"ram")
+	return take_damage(damage, cause)
+
+
+## Ricochet upgrade: throws this ship at the nearest other ship. The crash passes the throw
+## on until `crashes` is used up. Works on a ship that was just destroyed too: its wreck
+## flies on. Returns false if there is nothing to hit.
+func ricochet(crashes: int, from: Enemy = null) -> bool:
+	if crashes <= 0 or not can_fall() or (is_dead and not is_wreck()):
+		return false
+	var best: Enemy = null
+	var best_d := RICOCHET_RANGE
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e == self or e == from or e.is_dead or e.is_huge():
+			continue
+		var d := e.global_position.distance_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = e
+	if best == null:
+		return false
+	_ricochet_target = best
+	_ricochet_crashes = crashes
+	_ricochet_left = RICOCHET_TIME
+	_launched_left = maxf(_launched_left, RICOCHET_TIME)
+	_control_lock_left = maxf(_control_lock_left, RICOCHET_TIME)
+	if is_dead:
+		_wreck_left = maxf(_wreck_left, RICOCHET_TIME)
+	Fx.beam(self, global_position, best.global_position, Color(1.0, 0.8, 0.35), 0.3)
+	return true
+
+
+## Holds a thrown ship on course until it crashes or runs out of time.
+func _process_ricochet(delta: float) -> void:
+	if _ricochet_target == null:
+		return
+	_ricochet_left -= delta
+	if not is_instance_valid(_ricochet_target) or _ricochet_target.is_dead or _ricochet_left <= 0.0:
+		_ricochet_target = null
+		_ricochet_crashes = 0
+		return
+	var to := _ricochet_target.global_position - global_position
+	to.y = 0.0
+	linear_velocity = to.normalized() * RICOCHET_SPEED / sqrt(maxf(knockback_resistance, 1.0))
+	# Ships that were already touching never report a new contact.
+	if _ricochet_left < RICOCHET_TIME - 0.05 and _ricochet_target in get_colliding_bodies():
+		_on_body_entered(_ricochet_target)
+
+
+## Called on the ship that did the throwing part of a crash: the ship it hit flies on.
+func _pass_ricochet(other: Enemy) -> void:
+	var left := _ricochet_crashes - 1
+	_ricochet_target = null
+	_ricochet_crashes = 0
+	if left > 0 and is_instance_valid(other):
+		other.ricochet(left, self)
+
+
+func _count_crash(other: Enemy) -> void:
+	_crashed_with = other.get_instance_id()
+	_crashed_until = Game.time + 0.25
+	other._crashed_with = get_instance_id()
+	other._crashed_until = _crashed_until
+	var player := Game.player as Player
+	if is_instance_valid(player):
+		player.stats["crashes"] = int(player.stats.get("crashes", 0)) + 1
+		if _ricochet_crashes > 0:
+			player.stats["ricochets"] = int(player.stats.get("ricochets", 0)) + 1
 
 
 func take_damage(amount: float, cause: StringName = &"damage") -> bool:
 	if is_dead or amount <= 0.0:
 		return false
-	health -= amount
+	health -= amount * cover_factor()
 	_flash()
 	if health <= 0.0:
 		die(cause)
@@ -232,20 +361,32 @@ func _on_body_entered(body: Node) -> void:
 		return
 	if not is_launched():
 		return
+	if _crashed_with == other.get_instance_id() and Game.time < _crashed_until:
+		return   # both ships report the same crash
 	var rel_speed := (linear_velocity - other.linear_velocity).length()
-	if rel_speed < 5.0:
+	var thrown := _ricochet_crashes > 0
+	if rel_speed < 5.0 and not thrown:
 		return
+	_count_crash(other)
 	var dmg := rel_speed * collision_damage_per_speed * Game.launch_damage_multiplier
+	var own := dmg * 0.5
+	if thrown:
+		dmg = maxf(dmg, float(Upgrades.DAMAGE[&"ricochet"]))
+		own = dmg
+		other._last_knock_speed = RICOCHET_SPEED   # if this kills it, its wreck flies on
+		Fx.ring(self, (global_position + other.global_position) * 0.5, Color(1.0, 0.8, 0.35), 3.0, 0.25)
 	var contact := (global_position + other.global_position) * 0.5
 	Fx.burst(self, contact, Color(1.0, 0.8, 0.4), 12, 10.0, 0.14)
-	Fx.number(self, contact, dmg, Color(1.0, 0.85, 0.4))
+	Fx.number(self, contact, other.shown_damage(dmg), Color(1.0, 0.85, 0.4))
 	Game.shake(0.2)
 	Game.hitstop(0.03)
 	# Pass the launch on so collisions can chain like billiards.
 	other._launched_left = maxf(other._launched_left, 0.6)
 	other._control_lock_left = maxf(other._control_lock_left, launch_control_lock)
 	other.take_damage(dmg, &"collision")
-	take_damage(dmg * 0.5, &"collision")
+	if thrown:
+		_pass_ricochet(other)
+	take_damage(own, &"collision")
 
 
 func die(cause: StringName) -> void:
@@ -269,6 +410,9 @@ func _explode() -> void:
 	Fx.ring(self, global_position, hit_color, 4.5, 0.35)
 	Fx.flash(self, global_position, Color(1.0, 0.6, 0.3), 7.0, 11.0, 0.45)
 	Fx.shockwave(self, global_position, 5.0, 6.0, self)
+	var player := Game.player as Player
+	if blast_on_explode > 0.0 and is_instance_valid(player):
+		player.chain_blast.call_deferred(global_position, blast_radius, blast_on_explode)
 	queue_free()
 
 
@@ -312,7 +456,7 @@ func _hit_rock(rock: FloatingRock) -> void:
 	var dmg := speed * collision_damage_per_speed * 1.3
 	var contact := global_position.lerp(rock.global_position, 0.5)
 	Fx.burst(self, contact, Color(0.85, 0.8, 0.9), 12, 9.0, 0.16)
-	Fx.number(self, contact, dmg, Color(1.0, 0.85, 0.4))
+	Fx.number(self, contact, shown_damage(dmg), Color(1.0, 0.85, 0.4))
 	Game.shake(0.2)
 	Game.hitstop(0.03)
 	take_damage(dmg, &"collision")
@@ -321,15 +465,19 @@ func _hit_rock(rock: FloatingRock) -> void:
 func _wreck_hit(other: Enemy) -> void:
 	_wreck_left = 0.0
 	var rel_speed := (linear_velocity - other.linear_velocity).length()
+	_count_crash(other)
 	var dmg := maxf(rel_speed * collision_damage_per_speed * 1.5, 25.0)
+	if _ricochet_crashes > 0:
+		dmg = maxf(dmg, float(Upgrades.DAMAGE[&"ricochet"]))
 	var contact := (global_position + other.global_position) * 0.5
-	Fx.number(self, contact, dmg, Color(1.0, 0.85, 0.4), true)
+	Fx.number(self, contact, other.shown_damage(dmg), Color(1.0, 0.85, 0.4), true)
 	Fx.ring(self, contact, Color(1.0, 0.7, 0.3), 3.0, 0.25)
 	Game.shake(0.35)
 	Game.hitstop(0.05)
 	var push := linear_velocity * 0.7
 	push.y = 0.0
-	other.take_ram(dmg, push)
+	other.take_ram(dmg, push, &"collision")
+	_pass_ricochet(other)
 	_explode()
 
 
@@ -367,6 +515,8 @@ func _spawn_in() -> void:
 
 ## Steers toward `desired_velocity` with a force, keeping physics in charge.
 func _steer(desired_velocity: Vector3, strength: float) -> void:
+	if is_crippled():
+		desired_velocity *= 0.5
 	apply_central_force((desired_velocity - linear_velocity) * mass * strength)
 
 

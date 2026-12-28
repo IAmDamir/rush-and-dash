@@ -121,7 +121,7 @@ func explode() -> void:
 			var away := e.global_position - pos
 			away.y = 0.0
 			var dmg := enemy_damage * _falloff(d)
-			Fx.number(self, e.global_position, dmg, Color(1.0, 0.7, 0.3))
+			Fx.number(self, e.global_position, e.shown_damage(dmg), Color(1.0, 0.7, 0.3))
 			e.take_ram(dmg, away.normalized() * blast_knockback)
 
 	for n in get_tree().get_nodes_in_group("mines"):

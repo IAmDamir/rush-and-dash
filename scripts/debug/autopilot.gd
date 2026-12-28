@@ -36,6 +36,8 @@ var _screens_used: int = 0
 ## --clash: meet its dashes head-on.
 var _seek_clash: bool = "--clash" in OS.get_cmdline_user_args()
 var _want_mirror: bool = "--mirror" in OS.get_cmdline_user_args()
+## --pick=SHOP,ARMOR: take these kinds of stops whenever they are offered.
+var _pick_kinds: PackedStringArray = []
 var _boss_time: float = 0.0
 var _watching_boss: bool = false
 
@@ -68,6 +70,8 @@ func _ready() -> void:
 			duration = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--shots="):
 			shots_dir = arg.get_slice("=", 1)
+		elif arg.begins_with("--pick="):
+			_pick_kinds = arg.get_slice("=", 1).split(",", false)
 		elif arg.begins_with("--seed="):
 			seed(int(arg.get_slice("=", 1)))
 	if shots_dir != "":
@@ -199,6 +203,10 @@ func _drive() -> void:
 	if target is Dreadnought:
 		_drive_boss(target as Dreadnought)
 		return
+	if target.is_crippled() and not blocked and dist < 12.0:
+		# One bump with the prow finishes it: save the charge.
+		_press_move((dir + _hazard_avoidance() * 1.5).normalized())
+		return
 	# The full-strength part of the dash path, measured from our center.
 	var length := player.predicted_dash_length()
 	var tip := player.hull_length * 0.5
@@ -248,7 +256,15 @@ func _drive_to_orb() -> void:
 		return   # wait until all have appeared
 	if not is_instance_valid(_orb) or not _orb in ready:
 		_orb = ready[Game.run.rng.randi() % ready.size()]
+		# Like a sensible player: badly hurt, take the repair dock (or a shop's hull patch).
+		if player.health < player.max_health * 0.5:
+			for wanted: int in [Encounters.Kind.SHOP, Encounters.Kind.REPAIR]:
+				for o in ready:
+					if o.offer.kind == wanted and (wanted == Encounters.Kind.REPAIR or Game.run.scrap >= 30):
+						_orb = o
 		for o in ready:
+			if Encounters.Kind.keys()[o.offer.kind] in _pick_kinds:
+				_orb = o
 			if _want_mirror and o.offer.kind == Encounters.Kind.MIRROR:
 				_orb = o
 		_orb_wait = 1.2 if shots_dir != "" else 0.3
@@ -414,6 +430,8 @@ func _pick_target() -> Enemy:
 		var score := to.length()
 		if e.blocks_ram(to.normalized()):
 			score += 10.0
+		if e.is_crippled():
+			score -= 4.0
 		if score < best_score:
 			best_score = score
 			best = e

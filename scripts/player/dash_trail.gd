@@ -36,7 +36,7 @@ func _ready() -> void:
 	material_override = mat
 
 
-## Starts a new straight part: a new dash, or a ricochet.
+## Starts a new straight part: a new dash, or a turn.
 func begin_leg() -> void:
 	_legs.append([])
 	_drawing = true

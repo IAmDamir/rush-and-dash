@@ -21,6 +21,11 @@ var run: RunState = null
 ## Crash damage of launched ships (raised by the Heavy Prow upgrade).
 var launch_damage_multiplier: float = 1.0
 
+## How dangerous enemy ships are at the current stop (see Encounters.THREAT).
+var threat_hull: float = 1.0
+var threat_damage: float = 1.0
+var threat_rate: float = 1.0
+
 var _hitstop_until_ms: int = 0
 var _slowmo_until_ms: int = 0
 var _focus_until_ms: int = 0
@@ -49,6 +54,14 @@ func _process(delta: float) -> void:
 		Engine.time_scale = 0.35 * base_time_scale
 	else:
 		Engine.time_scale = base_time_scale
+
+
+## `level` is 0-based.
+func set_threat(level: int) -> void:
+	var t: Dictionary = Encounters.THREAT[clampi(level, 0, Encounters.THREAT.size() - 1)]
+	threat_hull = t.hull
+	threat_damage = t.damage
+	threat_rate = t.rate
 
 
 ## Freezes the game for a few frames on impact. Duration is in real seconds.
@@ -90,6 +103,7 @@ func reset_run() -> void:
 	wave = 0
 	run = null
 	launch_damage_multiplier = 1.0
+	set_threat(0)
 	Fx.flashes.clear()
 	_hitstop_until_ms = 0
 	_slowmo_until_ms = 0

@@ -22,8 +22,13 @@ signal dash_refunded
 signal type_started(type: int)
 ## Three upgrades of one type owned (Upgrades.Type).
 signal type_mastered(type: int)
+## Both upgrades of a combo owned (Upgrades.COMBOS).
+signal combo_made(combo: StringName)
 
 const ENEMY_LAYER := 1 << 2
+const BASE_DASH_DAMAGE := 60.0
+## The most charge that hits and kills can give back per dash, so no dash is ever free.
+const REFUND_PER_DASH := 0.75
 const MINE_SCENE: PackedScene = preload("res://scenes/enemies/mine.tscn")
 const CHARGE_LAYER := 1 << 4   ## the boss while it charges
 const WORLD_LAYER := 1 << 0
@@ -57,7 +62,7 @@ const WORLD_LAYER := 1 << 0
 @export var boost_exit_speed: float = 18.0
 
 @export_group("Ramming")
-@export var dash_ram_damage: float = 60.0       ## one dash kills a basic ship; armored ships lose a plate
+@export var dash_ram_damage: float = BASE_DASH_DAMAGE       ## one dash kills a basic ship; armored ships lose a plate
 @export var cruise_ram_damage: float = 14.0
 @export var dash_knockback: float = 30.0
 @export var dash_overrun_max: float = 0.15     ## seconds a dash may run on to clear a ship it ends inside
@@ -85,6 +90,8 @@ const WORLD_LAYER := 1 << 0
 @export var chain_timeout: float = 2.0
 
 var health: float
+var _refund_left: float = REFUND_PER_DASH
+var _salvaged: int = 0
 var dash_energy: float                        ## dash charges, fractional (0..max_dash_charges)
 var chain: int = 0
 var is_dashing: bool = false
@@ -111,7 +118,6 @@ var _was_full: bool = false
 var _engine_light: OmniLight3D
 ## Upgrades taken this run: id -> stacks (see Upgrades).
 var upgrades: Dictionary = {}
-var _ricochets_left: int = 0
 var _burn_trail: BurnTrail
 var _burn_timer: float = 0.0
 var _boost_hits: Dictionary = {}
@@ -119,6 +125,7 @@ var _boost_cutting: bool = false
 var _resolving_side: bool = false
 var _dash_killed: bool = false
 var _dash_path: Array[Vector3] = []
+var _arsenal: Arsenal
 var _adrenaline: int = 0
 var _adrenaline_left: float = 0.0
 var _barrier_wait: float = 0.0       ## seconds until the Barrier is up again
@@ -179,9 +186,12 @@ func _ready() -> void:
 	_dash_trail.weak = dash_min_strength
 	add_child(_dash_trail)
 	_build_bow_shock()
-	var arsenal := Arsenal.new()
-	arsenal.player = self
-	add_child(arsenal)
+	_arsenal = Arsenal.new()
+	_arsenal.player = self
+	add_child(_arsenal)
+	var gauge := ShipGauge.new()
+	gauge.player = self
+	add_child(gauge)
 
 	Game.player = self
 	Game.enemy_killed.connect(_on_enemy_killed)
@@ -199,6 +209,16 @@ func has_upgrade(id: StringName) -> int:
 	return int(upgrades.get(id, 0))
 
 
+func has_combo(combo: StringName) -> bool:
+	return Upgrades.has_combo(upgrades, combo)
+
+
+## How many crashes a ship thrown by Ricochet causes in a row.
+func ricochet_crashes() -> int:
+	var n := has_upgrade(&"ricochet")
+	return n + 1 if n > 0 else 0
+
+
 ## True once enough upgrades of a type are owned for its mastery bonus.
 func mastered(type: int) -> bool:
 	return Upgrades.count_of_type(upgrades, type) >= Upgrades.MASTERY_AT
@@ -210,7 +230,7 @@ func has_drive(type: int) -> bool:
 
 
 func arsenal_multiplier() -> float:
-	return 1.6 if mastered(Upgrades.Type.ARSENAL) else 1.0
+	return Upgrades.ARSENAL_MASTERY if mastered(Upgrades.Type.ARSENAL) else 1.0
 
 
 func barrier_ready() -> bool:
@@ -219,9 +239,9 @@ func barrier_ready() -> bool:
 
 ## Movement speed factor: focus (slow motion), Adrenaline and Reflex mastery.
 func pace() -> float:
-	var f := 1.0 + 0.06 * _adrenaline * has_upgrade(&"adrenaline")
+	var f := 1.0 + 0.05 * _adrenaline * has_upgrade(&"adrenaline")
 	if mastered(Upgrades.Type.REFLEX):
-		f *= 1.15
+		f *= 1.1
 	if Game.is_focused():
 		f *= Game.FOCUS_HASTE
 	return f
@@ -412,13 +432,15 @@ func _start_dash() -> void:
 	_dash_trail.core = dash_core_half
 	_dash_trail.begin_leg()
 	_dash_trail.add_point(_dash_start_tip, _dash_dir, dash_min_strength)
-	_ricochets_left = has_upgrade(&"ricochet")
+	if has_combo(&"double_boom"):
+		_dash_shockwave()
 	_burn_timer = 0.0
 	# Pass through ships: collide with the world (rocks) only, and be invisible to
 	# enemies and their bullets. Hits come from _dash_sweep instead.
 	collision_layer = 0
 	collision_mask = WORLD_LAYER
 	dash_energy -= 1.0
+	_refund_left = REFUND_PER_DASH
 	stats.dashes += 1
 	_afterimage_timer = 0.0
 	Game.shake(0.12)
@@ -432,13 +454,7 @@ func _process_dash(delta: float) -> void:
 	velocity = _dash_dir * _dash_speed_now
 	_dash_path.append(global_position)
 	if has_upgrade(&"burn_trail") > 0:
-		_burn_timer -= delta
-		if _burn_timer <= 0.0:
-			_burn_timer = 0.035
-			if not is_instance_valid(_burn_trail):
-				_burn_trail = BurnTrail.new()
-				get_tree().current_scene.add_child(_burn_trail)
-			_burn_trail.add_patch(global_position)
+		_leave_fire(delta)
 	_afterimage_timer -= delta
 	if _afterimage_timer <= 0.0:
 		_afterimage_timer = 0.025
@@ -452,6 +468,17 @@ func _process_dash(delta: float) -> void:
 			_dash_overrun += delta
 			return
 		_end_dash()
+
+
+func _leave_fire(delta: float) -> void:
+	_burn_timer -= delta
+	if _burn_timer > 0.0:
+		return
+	_burn_timer = 0.035
+	if not is_instance_valid(_burn_trail):
+		_burn_trail = BurnTrail.new()
+		get_tree().current_scene.add_child(_burn_trail)
+	_burn_trail.add_patch(global_position)
 
 
 ## How long this dash may run on: until clear of the ships it is inside of.
@@ -470,20 +497,33 @@ func _end_dash() -> void:
 		var echo := DashEcho.new()
 		echo.player = self
 		echo.path = _dash_path.duplicate()
-		echo.damage = _dash_damage(0.5, 1.0)
+		echo.damage = _dash_damage(1.0, 1.0) * Upgrades.ECHO_SHARE
 		get_tree().current_scene.add_child(echo)
 	if _dash_killed and has_upgrade(&"bullet_time") > 0:
 		_focus(0.5 + 0.4 * has_upgrade(&"bullet_time"))
 	velocity = _dash_dir * dash_exit_speed
 	collision_layer = _normal_layer
 	collision_mask = _normal_mask
+	_dash_shockwave()
+
+
+func _dash_shockwave() -> void:
 	var waves := has_upgrade(&"shockwave")
 	if waves > 0:
-		_shockwave(3.5 + 1.0 * waves, 25.0 * waves)
+		_blast(global_position, 3.5 + 1.0 * waves, float(Upgrades.DAMAGE[&"shockwave"]) * waves, Color(0.6, 0.9, 1.0))
 
 
-func _shockwave(radius: float, damage: float) -> void:
-	_blast(global_position, radius, damage, Color(0.6, 0.9, 1.0))
+## A ship set to explode by Chain Reaction went off.
+func chain_blast(at: Vector3, radius: float, damage: float) -> void:
+	_blast(at, radius, damage, Color(1.0, 0.65, 0.95))
+
+
+## Damage of a Chain Reaction explosion. Powder Keg makes crash kills hit harder.
+func _reaction_damage(crash: bool) -> float:
+	var damage := float(Upgrades.DAMAGE[&"chain_reaction"]) * has_upgrade(&"chain_reaction")
+	if crash and has_combo(&"powder_keg"):
+		damage = maxf(damage, float(Upgrades.COMBO_DAMAGE[&"powder_keg"]))
+	return damage
 
 
 ## Damages and throws back every ship around a point. Never hurts the player.
@@ -498,8 +538,8 @@ func _blast(at: Vector3, radius: float, damage: float, color: Color) -> void:
 		var d := e.global_position - at
 		d.y = 0.0
 		if d.length() < radius + e.hit_radius():
+			Fx.number(self, e.global_position, e.shown_damage(damage), color)
 			e.take_ram(damage, d.normalized() * 14.0)
-			Fx.number(self, e.global_position, damage, color)
 
 
 ## Near Miss upgrade: a dash or sidestep right next to an enemy shot slows time.
@@ -509,7 +549,7 @@ func _check_near_miss() -> void:
 	for n in get_tree().get_nodes_in_group("enemy_bullets"):
 		if (n as Node3D).global_position.distance_to(global_position) < 4.0:
 			_near_miss_wait = 1.5
-			refund_dash(0.5)
+			refund_dash(0.34)
 			_focus(0.9)
 			return
 
@@ -614,9 +654,9 @@ func _dash_weak_points(boss: Enemy) -> void:
 func _dash_damage(strength: float, bonus: float) -> float:
 	var damage := dash_ram_damage * strength * bonus
 	if strength >= 0.99:
-		damage *= 1.0 + 0.5 * has_upgrade(&"overcharge")
+		damage *= 1.0 + Upgrades.OVERCHARGE_BONUS * has_upgrade(&"overcharge")
 	if mastered(Upgrades.Type.DASH):
-		damage *= 1.3
+		damage *= Upgrades.DASH_MASTERY
 	return damage
 
 
@@ -639,25 +679,37 @@ func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var strength := _strength_along_path(along) * dash_lateral_strength(lateral)
 	var full := strength >= 0.99
 	var damage := _dash_damage(strength, bonus)
+	var shown := damage * enemy.cover_factor()
+	if enemy.is_covered():
+		stats["covered_hits"] = int(stats.get("covered_hits", 0)) + 1
 	# Fling the ship aside, away from the dash line, and a little forward: bowling pins.
 	var side := to_enemy - _dash_dir * to_enemy.dot(_dash_dir)
 	if side.length() < 0.15:
 		side = Vector3(-_dash_dir.z, 0.0, _dash_dir.x) * (1.0 if randf() < 0.5 else -1.0)
 	var push_dir := (side.normalized() * 0.75 + _dash_dir * 0.5).normalized()
 	var killed := enemy.take_ram(damage, push_dir * dash_knockback * lerpf(0.6, 1.0, strength))
+	var thrown := enemy.ricochet(ricochet_crashes())
 	if killed:
 		stats.dash_kills += 1
 		_dash_killed = true
-		var reaction := has_upgrade(&"chain_reaction")
-		if reaction > 0:
-			_blast(enemy.global_position, 4.0, 30.0 * reaction, Color(1.0, 0.65, 0.95))
+		if has_upgrade(&"chain_reaction") > 0:
+			if thrown:
+				_arm_blast(enemy)   # the wreck goes off where it crashes
+			else:
+				chain_blast(enemy.global_position, 4.0, _reaction_damage(false))
 		if has_upgrade(&"singularity") > 0:
 			GravityWell.open(self, enemy.global_position)
-	_dash_hit_feedback(contact, damage, full, bonus, killed)
+	_dash_hit_feedback(contact, shown, full, bonus, killed)
 	if full:
 		_launch_seekers(enemy)
-	if killed and _ricochets_left > 0:
-		_ricochet()
+		if has_combo(&"thunder_ram"):
+			_arsenal.strike(enemy)
+
+
+## Chain Reaction on a ship destroyed by a crash, or about to crash as a wreck.
+func _arm_blast(ship: Enemy) -> void:
+	ship.blast_on_explode = _reaction_damage(true)
+	ship.blast_radius = 5.0 if has_combo(&"powder_keg") else 4.0
 
 
 func _dash_hit_feedback(contact: Vector3, damage: float, full: bool, bonus: float, killed: bool) -> void:
@@ -665,7 +717,7 @@ func _dash_hit_feedback(contact: Vector3, damage: float, full: bool, bonus: floa
 	if full:
 		stats.full_hits += 1
 		if has_drive(Upgrades.Type.DASH):
-			refund_dash(Upgrades.DRIVE_REFUND)
+			_earn_refund(Upgrades.DRIVE_REFUND)
 		var col := Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.75, 1.0, 1.0)
 		Fx.number(self, contact, damage, col, true)
 		Fx.ring(self, contact, Color(0.5, 0.95, 1.0), 4.0, 0.3)
@@ -680,38 +732,6 @@ func _dash_hit_feedback(contact: Vector3, damage: float, full: bool, bonus: floa
 		Fx.flash(self, contact, Color(0.4, 0.55, 0.9), 2.0, 5.0, 0.15)
 		Game.hitstop(0.04 if killed else 0.025)
 		Game.shake(0.3 if killed else 0.15)
-
-
-## Ricochet upgrade: bend the dash toward the nearest ship it hasn't hit yet, lined up
-## so that ship sits in the middle of the new path (full strength).
-func _ricochet() -> void:
-	var best: Enemy = null
-	var best_d := 10.0
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or _dash_hits.has(e.get_instance_id()) or e.is_huge():
-			continue
-		var d := e.global_position.distance_to(global_position)
-		if d < best_d:
-			best_d = d
-			best = e
-	if best == null:
-		return
-	_ricochets_left -= 1
-	var dir := best.global_position - global_position
-	dir.y = 0.0
-	dir = dir.normalized()
-	_dash_dir = dir
-	rotation.y = atan2(-dir.x, -dir.z)
-	_dash_time_left = dash_duration
-	_dash_overrun = 0.0
-	var mid := (dash_ramp_end + dash_fade_start) * 0.5
-	_dash_start_tip = best.global_position - dir * _dash_length_total * mid
-	velocity = _dash_dir * _dash_speed_now
-	_was_full = false
-	_dash_trail.begin_leg()
-	Fx.ring(self, global_position, Color(1.0, 0.85, 0.4), 2.5, 0.2)
-	Fx.flash(self, global_position, Color(1.0, 0.85, 0.4), 3.0, 6.0, 0.2)
 
 
 # --- Thrusters ------------------------------------------------------------------
@@ -735,21 +755,28 @@ func _start_boost() -> void:
 	dash_energy -= boost_cost
 	stats.boosts += 1
 	_check_near_miss()
-	var charges := has_upgrade(&"drop_charges")
-	if charges > 0:
-		var mine: Mine = MINE_SCENE.instantiate()
-		mine.friendly = true
-		mine.arm_time = 0.25
-		mine.enemy_damage = 35.0 * charges * arsenal_multiplier()
-		get_tree().current_scene.add_child(mine)
-		mine.global_position = global_position
+	_burn_timer = 0.0
+	if has_upgrade(&"drop_charges") > 0:
+		drop_mine(global_position)
 	_afterimage_timer = 0.0
 	Game.shake(0.06)
 	Fx.burst(self, global_position - _boost_dir * 1.2, Color(0.7, 0.9, 1.0), 10, 8.0, 0.12)
 	_emit_dash()
 
 
+## Drop Charges: a mine that only enemies set off.
+func drop_mine(at: Vector3) -> void:
+	var mine: Mine = MINE_SCENE.instantiate()
+	mine.friendly = true
+	mine.arm_time = 0.25
+	mine.enemy_damage = float(Upgrades.DAMAGE[&"drop_charges"]) * has_upgrade(&"drop_charges") * arsenal_multiplier()
+	get_tree().current_scene.add_child(mine)
+	mine.global_position = Vector3(at.x, 0.0, at.z)
+
+
 func _process_boost(delta: float) -> void:
+	if has_combo(&"scorched_edge"):
+		_leave_fire(delta)
 	_boost_time_left -= delta
 	velocity = _boost_dir * _boost_speed_now()
 	_afterimage_timer -= delta
@@ -763,9 +790,9 @@ func _process_boost(delta: float) -> void:
 			_boost_hits[e.get_instance_id()] = true
 			var side := e.global_position - global_position
 			side.y = 0.0
-			var cut := 30.0 * arsenal_multiplier()
+			var cut := float(Upgrades.DAMAGE[&"thruster_blades"]) * arsenal_multiplier()
+			Fx.number(self, e.global_position, e.shown_damage(cut), Color(1.0, 0.8, 0.5))
 			e.take_ram(cut, side.normalized() * 10.0)
-			Fx.number(self, e.global_position, cut, Color(1.0, 0.8, 0.5))
 			Fx.burst(self, e.global_position, Color(1.0, 0.8, 0.5), 10, 10.0, 0.12)
 			Game.hitstop(0.03)
 	if _boost_time_left <= 0.0:
@@ -847,14 +874,23 @@ func refund_dash(amount: float) -> void:
 	dash_refunded.emit()
 
 
+## Refunds from hits and kills share one budget per dash.
+func _earn_refund(amount: float) -> void:
+	var paid := minf(amount, _refund_left)
+	_refund_left -= paid
+	refund_dash(paid)
+
+
 func _update_cooldowns(delta: float) -> void:
 	_slip_left = maxf(_slip_left - delta, 0.0)
 	if dash_energy < float(max_dash_charges):
 		var rate := pace()
 		if has_drive(Upgrades.Type.ARSENAL):
-			rate *= 1.8
-		if has_drive(Upgrades.Type.HULL):
 			rate *= 1.4
+		if has_drive(Upgrades.Type.HULL):
+			rate *= 1.15
+		if Game.is_focused() and has_combo(&"borrowed_time"):
+			rate *= 2.0
 		_add_energy(delta * rate / dash_recharge_time)
 	_near_miss_wait = maxf(_near_miss_wait - delta, 0.0)
 	_barrier_wait = maxf(_barrier_wait - delta, 0.0)
@@ -939,18 +975,29 @@ func _resolve_contact(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed: 
 		_shield_bounce(enemy, to_enemy, contact)
 		return
 
+	if enemy.is_crippled():
+		# One touch finishes it, whichever side it meets, and it can no longer hurt us.
+		Fx.number(self, contact, enemy.health, Color(1.0, 0.75, 0.35))
+		Game.hitstop(0.03)
+		Game.shake(0.15)
+		stats["finishers"] = int(stats.get("finishers", 0)) + 1
+		enemy.take_ram(enemy.health / enemy.cover_factor() + 1.0, to_enemy * cruise_knockback)
+		return
 	if is_prow:
 		var speed_factor := clampf(speed / max_speed, 0.0, 1.0)
 		var damage := cruise_ram_damage * speed_factor
 		var knock := cruise_knockback * maxf(speed_factor, 0.3)
 		var bonus := enemy.ram_damage_multiplier(to_enemy)
 		damage *= bonus
+		if has_combo(&"battering_ram"):
+			damage *= 2.0
+			knock *= 2.4
 		var push_dir := (to_enemy * 0.6 + forward * 0.4).normalized()
-		enemy.take_ram(damage, push_dir * knock)
-		stats.prow_hits += 1
 		if damage >= 1.0:
 			var col := Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.7, 0.95, 1.0)
-			Fx.number(self, contact, damage, col, bonus > 1.0)
+			Fx.number(self, contact, damage * enemy.cover_factor(), col, bonus > 1.0)
+		enemy.take_ram(damage, push_dir * knock)
+		stats.prow_hits += 1
 		Game.shake(0.08)
 	else:
 		# Side or rear contact: we take the hit.
@@ -966,8 +1013,9 @@ func _resolve_contact(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed: 
 		if has_upgrade(&"momentum_plating") > 0:
 			if rel_speed > max_speed * 0.7:
 				# Plating turns a fast sideswipe into our hit.
-				enemy.take_ram(20.0, to_enemy * 10.0)
-				Fx.number(self, contact, 20.0, Color(0.7, 0.95, 1.0))
+				var plating := float(Upgrades.DAMAGE[&"momentum_plating"])
+				Fx.number(self, contact, enemy.shown_damage(plating), Color(0.7, 0.95, 1.0))
+				enemy.take_ram(plating, to_enemy * 10.0)
 				Fx.burst(self, contact, Color(0.7, 0.95, 1.0), 10, 10.0, 0.12)
 			else:
 				take_damage(base * factor * 0.5, contact)
@@ -993,23 +1041,31 @@ func _shield_bounce(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	Game.hitstop(0.04)
 
 
-func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
+func _on_enemy_killed(enemy: Node3D, cause: StringName) -> void:
 	if is_dead:
 		return
 	chain += 1
 	_chain_timer = chain_timeout
 	chain_changed.emit(chain)
 	var ship := enemy as Enemy
-	refund_dash((ship.dash_refund() if ship != null else 0.0)
+	if cause == &"collision" and ship != null and has_upgrade(&"chain_reaction") > 0:
+		_arm_blast(ship)
+	_earn_refund((ship.dash_refund() if ship != null else 0.0)
 		+ (Upgrades.DRIVE_REFUND if has_drive(Upgrades.Type.REFLEX) else 0.0))
 	if has_upgrade(&"salvager") > 0:
-		heal(1.5)
+		_salvaged += 1
+		if _salvaged % 5 == 0:
+			heal(1.0)
 	if has_upgrade(&"adrenaline") > 0:
 		_adrenaline = mini(_adrenaline + 1, 5)
 		_adrenaline_left = 4.0
 	var novas := has_upgrade(&"nova")
 	if novas > 0 and chain % 5 == 0:
-		_blast.call_deferred(global_position, 8.0, 40.0 * novas, Color(0.85, 0.6, 1.0))
+		_nova()
+
+
+func _nova() -> void:
+	_blast.call_deferred(global_position, 8.0, float(Upgrades.DAMAGE[&"nova"]) * has_upgrade(&"nova"), Color(0.85, 0.6, 1.0))
 
 
 # --- Health ---------------------------------------------------------------------------
@@ -1022,12 +1078,15 @@ func take_damage(amount: float, at: Vector3) -> void:
 	if is_dead or is_invulnerable():
 		return
 	if barrier_ready():
-		_barrier_wait = 12.0 if has_upgrade(&"barrier") == 1 else 7.0
+		_barrier_wait = 16.0 if has_upgrade(&"barrier") == 1 else 11.0
 		_invulnerable_until = _time + 0.4
 		Fx.ring(self, global_position, Color(0.5, 1.0, 0.65), 4.0, 0.3)
 		Fx.burst(self, at, Color(0.5, 1.0, 0.65), 14, 11.0, 0.14)
+		if has_combo(&"reactive_shield"):
+			_nova()
 		Game.shake(0.2)
 		return
+	amount *= Game.threat_damage
 	var src: Dictionary = stats.get("damage_by", {})
 	var key := "side" if _resolving_side else "other"
 	src[key] = snappedf(float(src.get(key, 0.0)) + amount, 0.1)
@@ -1045,7 +1104,7 @@ func take_damage(amount: float, at: Vector3) -> void:
 	if health <= 0.0:
 		if has_upgrade(&"last_stand") > 0 and not _last_stand_used:
 			_last_stand_used = true
-			health = max_health * 0.3
+			health = max_health * 0.25
 			_invulnerable_until = _time + 1.5
 			health_changed.emit(health, max_health)
 			_blast(global_position, 9.0, 60.0, Color(0.5, 1.0, 0.65))
@@ -1074,6 +1133,7 @@ func lose_hull(amount: float) -> void:
 func heal(amount: float) -> void:
 	if is_dead:
 		return
+	stats["healed"] = snappedf(float(stats.get("healed", 0.0)) + minf(amount, max_health - health), 0.1)
 	health = minf(health + amount, max_health)
 	health_changed.emit(health, max_health)
 

@@ -4,7 +4,6 @@ extends Node3D
 
 const LIFETIME := 2.0
 const RADIUS := 1.3
-const DPS := 25.0
 const TICK := 0.25
 
 var _patches: Array[Dictionary] = []   # {pos, age, node, mat}
@@ -57,6 +56,6 @@ func _physics_process(delta: float) -> void:
 			var d := e.global_position - (p.pos as Vector3)
 			d.y = 0.0
 			if d.length() < RADIUS + e.hit_radius() - 0.2:
-				e.take_damage(DPS * TICK, &"fire")
+				e.take_damage(float(Upgrades.DAMAGE[&"burn_trail"]) * TICK, &"fire")
 				Fx.burst(self, e.global_position, Color(1.0, 0.55, 0.2), 4, 5.0, 0.1)
 				break

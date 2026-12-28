@@ -4,7 +4,6 @@ extends Node3D
 
 const SPEED := 22.0
 const TURN := 7.0
-const DAMAGE := 25.0
 
 var player: Player
 var velocity: Vector3 = Vector3.FORWARD * SPEED
@@ -57,8 +56,8 @@ func _physics_process(delta: float) -> void:
 		var to := _target.global_position - global_position
 		to.y = 0.0
 		if to.length() < _target.hit_radius() + 0.8:
-			var dmg := DAMAGE * player.arsenal_multiplier() if is_instance_valid(player) else DAMAGE
-			Fx.number(self, _target.global_position, dmg, Color(1.0, 0.8, 0.45))
+			var dmg := float(Upgrades.DAMAGE[&"seekers"]) * (player.arsenal_multiplier() if is_instance_valid(player) else 1.0)
+			Fx.number(self, _target.global_position, _target.shown_damage(dmg), Color(1.0, 0.8, 0.45))
 			_target.take_ram(dmg, to.normalized() * 8.0)
 			_pop()
 			return
