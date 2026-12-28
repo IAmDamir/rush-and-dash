@@ -5,14 +5,27 @@ extends CharacterBody3D
 ## limited rate. The dash goes where the prow points.
 ## The dash passes through enemies, hitting each once and flinging it aside; only
 ## shields and rocks stop it. Out of a dash, touching an enemy with the side or rear hurts you.
-## Thrusters (Shift) spend half a charge for a short sidestep in the movement direction.
+## Thrusters (Shift) spend a third of a charge for a sidestep in the movement direction,
+## then leave the ship faster for a moment.
+## Dash charges are scarce at first: they refill slowly and only swarm drones refund some.
+## The first upgrade of each type opens its own supply (see Upgrades.DRIVE_DESC).
 
 signal health_changed(current: float, maximum: float)
 signal dash_changed(energy: float, max_charges: int)
 signal chain_changed(chain: int)
 signal died
+## A dash was pressed without a full charge.
+signal dash_denied
+## Charge gained from something other than the slow refill.
+signal dash_refunded
+## First upgrade of a type owned: its charge supply is now active (Upgrades.Type).
+signal type_started(type: int)
+## Three upgrades of one type owned (Upgrades.Type).
+signal type_mastered(type: int)
 
 const ENEMY_LAYER := 1 << 2
+const MINE_SCENE: PackedScene = preload("res://scenes/enemies/mine.tscn")
+const CHARGE_LAYER := 1 << 4   ## the boss while it charges
 const WORLD_LAYER := 1 << 0
 
 @export_group("Hull")
@@ -21,7 +34,7 @@ const WORLD_LAYER := 1 << 0
 @export var hull_height: float = 0.7
 
 @export_group("Movement")
-@export var max_speed: float = 14.0
+@export var max_speed: float = 13.0
 @export var acceleration: float = 42.0
 @export var deceleration: float = 18.0
 @export var turn_speed: float = 6.0          ## radians per second
@@ -31,15 +44,17 @@ const WORLD_LAYER := 1 << 0
 @export_group("Dash")
 @export var dash_speed: float = 44.0
 @export var dash_duration: float = 0.24
-@export var max_dash_charges: int = 3
-@export var dash_recharge_time: float = 1.5
+@export var max_dash_charges: int = 2
+@export var dash_recharge_time: float = 2.4
 @export var dash_exit_speed: float = 16.0     ## speed kept after a dash ends
 
 @export_group("Thrusters")
-@export var boost_speed: float = 30.0
-@export var boost_duration: float = 0.14
-@export var boost_cost: float = 0.5          ## in dash charges
-@export var boost_exit_speed: float = 12.0
+@export var boost_speed: float = 34.0
+@export var boost_duration: float = 0.18
+@export var boost_cost: float = 0.333        ## in dash charges
+@export var slip_time: float = 1.0           ## seconds of extra speed after thrusters
+@export var slip_bonus: float = 0.4          ## extra cruise speed at the start, fading out
+@export var boost_exit_speed: float = 18.0
 
 @export_group("Ramming")
 @export var dash_ram_damage: float = 60.0       ## one dash kills a basic ship; armored ships lose a plate
@@ -65,7 +80,7 @@ const WORLD_LAYER := 1 << 0
 @export var tether_pull: float = 9.0
 
 @export_group("Health")
-@export var max_health: float = 100.0
+@export var max_health: float = 80.0
 @export var hurt_invulnerability: float = 0.6
 @export var chain_timeout: float = 2.0
 
@@ -79,6 +94,7 @@ var is_dead: bool = false
 var _dash_time_left: float = 0.0
 var _dash_dir: Vector3 = Vector3.FORWARD
 var _boost_time_left: float = 0.0
+var _slip_left: float = 0.0            ## seconds of thruster after-speed left
 var _dash_speed_now: float = 44.0
 var _dash_hits: Dictionary = {}        # instance_id -> true, enemies hit by the current dash
 var _dash_overrun: float = 0.0
@@ -86,10 +102,12 @@ var _dash_query: PhysicsShapeQueryParameters3D
 var _normal_layer: int = 0
 var _normal_mask: int = 0
 var _collision_shape: CollisionShape3D
-var _dash_elapsed: float = 0.0
 var _dash_length_total: float = 0.0
 var _dash_start_tip: Vector3 = Vector3.ZERO
-var _dash_preview: DashPreview
+var _dash_trail: DashTrail
+var _bow_shock: MeshInstance3D        ## glowing cone on the prow while the dash is at full strength
+var _bow_shock_mat: StandardMaterial3D
+var _was_full: bool = false
 var _engine_light: OmniLight3D
 ## Upgrades taken this run: id -> stacks (see Upgrades).
 var upgrades: Dictionary = {}
@@ -99,6 +117,13 @@ var _burn_timer: float = 0.0
 var _boost_hits: Dictionary = {}
 var _boost_cutting: bool = false
 var _resolving_side: bool = false
+var _dash_killed: bool = false
+var _dash_path: Array[Vector3] = []
+var _adrenaline: int = 0
+var _adrenaline_left: float = 0.0
+var _barrier_wait: float = 0.0       ## seconds until the Barrier is up again
+var _last_stand_used: bool = false
+var _near_miss_wait: float = 0.0
 var _tether_source: Node3D = null
 var _tether_left: float = 0.0
 var _boost_dir: Vector3 = Vector3.BACK
@@ -136,7 +161,7 @@ func _ready() -> void:
 	_normal_mask = collision_mask
 	_dash_query = PhysicsShapeQueryParameters3D.new()
 	_dash_query.shape = shape
-	_dash_query.collision_mask = ENEMY_LAYER
+	_dash_query.collision_mask = ENEMY_LAYER | CHARGE_LAYER
 
 	_visual = $Visual
 	_hull = ShipMeshes.build_player_ship(_visual, hull_length, hull_width, hull_height)
@@ -148,9 +173,15 @@ func _ready() -> void:
 	_engine_light.light_energy = 0.6
 	_engine_light.position = Vector3(0.0, 0.8, hull_length * 0.55)
 	add_child(_engine_light)
-	_dash_preview = DashPreview.new()
-	_dash_preview.player = self
-	add_child(_dash_preview)
+	_dash_trail = DashTrail.new()
+	_dash_trail.ship = self
+	_dash_trail.hull_length = hull_length
+	_dash_trail.weak = dash_min_strength
+	add_child(_dash_trail)
+	_build_bow_shock()
+	var arsenal := Arsenal.new()
+	arsenal.player = self
+	add_child(arsenal)
 
 	Game.player = self
 	Game.enemy_killed.connect(_on_enemy_killed)
@@ -166,6 +197,49 @@ func _emit_all() -> void:
 ## Stacks of an upgrade the player has (0 if none).
 func has_upgrade(id: StringName) -> int:
 	return int(upgrades.get(id, 0))
+
+
+## True once enough upgrades of a type are owned for its mastery bonus.
+func mastered(type: int) -> bool:
+	return Upgrades.count_of_type(upgrades, type) >= Upgrades.MASTERY_AT
+
+
+## True from the first upgrade of a type on: its dash charge supply is active.
+func has_drive(type: int) -> bool:
+	return Upgrades.count_of_type(upgrades, type) >= 1
+
+
+func arsenal_multiplier() -> float:
+	return 1.6 if mastered(Upgrades.Type.ARSENAL) else 1.0
+
+
+func barrier_ready() -> bool:
+	return has_upgrade(&"barrier") > 0 and _barrier_wait <= 0.0
+
+
+## Movement speed factor: focus (slow motion), Adrenaline and Reflex mastery.
+func pace() -> float:
+	var f := 1.0 + 0.06 * _adrenaline * has_upgrade(&"adrenaline")
+	if mastered(Upgrades.Type.REFLEX):
+		f *= 1.15
+	if Game.is_focused():
+		f *= Game.FOCUS_HASTE
+	return f
+
+
+## Starts slow motion from a Reflex upgrade.
+func _focus(duration: float) -> void:
+	Game.focus(duration * (1.4 if mastered(Upgrades.Type.REFLEX) else 1.0))
+	Fx.ring(self, global_position, Color(0.8, 0.6, 1.0), 6.0, 0.25)
+
+
+func hull_mesh() -> Mesh:
+	return _hull.mesh
+
+
+## Breaking a boss part gives a dash charge back, so attacks keep flowing.
+func on_part_destroyed() -> void:
+	refund_dash(1.0)
 
 
 ## Re-sends hull and charge values after an upgrade changed them.
@@ -203,8 +277,11 @@ func _physics_process(delta: float) -> void:
 	_update_tether(delta)
 	_update_aim()
 
-	if Input.is_action_just_pressed("dash") and not is_dashing and dash_energy >= 1.0:
-		_start_dash()
+	if Input.is_action_just_pressed("dash") and not is_dashing:
+		if dash_energy >= 1.0:
+			_start_dash()
+		else:
+			dash_denied.emit()
 	elif Input.is_action_just_pressed("boost") and not is_dashing and not is_boosting and dash_energy >= boost_cost:
 		_start_boost()
 
@@ -223,6 +300,7 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	global_position.y = 0.0
 	if is_dashing:
+		_show_dash_strength()
 		_dash_sweep()
 	_handle_collisions(pre_velocity)
 	_update_thruster()
@@ -262,7 +340,7 @@ func _process_steering(delta: float) -> void:
 	if to_aim.length() < 0.5:
 		return
 	var target_yaw := atan2(-to_aim.x, -to_aim.z)
-	rotation.y = rotate_toward(rotation.y, target_yaw, turn_speed * delta)
+	rotation.y = rotate_toward(rotation.y, target_yaw, turn_speed * pace() * delta)
 
 
 func _process_thrust(delta: float) -> void:
@@ -275,10 +353,11 @@ func _process_thrust(delta: float) -> void:
 			efficiency = lerpf(side_thrust, 1.0, along)
 		else:
 			efficiency = lerpf(side_thrust, reverse_thrust, -along)
-		var speed_cap := max_speed * (tether_speed_multiplier if is_tethered() else 1.0)
+		var haste := pace() * (1.0 + slip_bonus * _slip_left / slip_time)
+		var speed_cap := max_speed * haste * (tether_speed_multiplier if is_tethered() else 1.0)
 		var target := dir.limit_length(1.0) * speed_cap * efficiency
 		# Above cruise speed (right after a dash) bleed off speed more gently: momentum.
-		var rate := acceleration if velocity.length() <= max_speed else deceleration
+		var rate := (acceleration if velocity.length() <= max_speed * haste else deceleration) * haste
 		velocity = velocity.move_toward(target, rate * delta)
 	else:
 		velocity = velocity.move_toward(Vector3.ZERO, deceleration * delta)
@@ -311,6 +390,10 @@ func _start_dash() -> void:
 	is_boosting = false  # a dash can cancel thrusters: sidestep, then ram
 	_boost_cutting = false   # the dash sets its own pass-through collision below
 	is_dashing = true
+	Game.end_focus()   # a dash snaps time back to full speed
+	_check_near_miss()
+	_dash_killed = false
+	_dash_path.clear()
 	_dash_time_left = dash_duration
 	_dash_dir = get_forward()
 	_dash_speed_now = dash_speed
@@ -323,9 +406,12 @@ func _start_dash() -> void:
 	velocity = _dash_dir * _dash_speed_now
 	_dash_hits.clear()
 	_dash_overrun = 0.0
-	_dash_elapsed = 0.0
 	_dash_start_tip = global_position + _dash_dir * hull_length * 0.5
 	_dash_length_total = _dash_speed_now * dash_duration
+	_was_full = false
+	_dash_trail.core = dash_core_half
+	_dash_trail.begin_leg()
+	_dash_trail.add_point(_dash_start_tip, _dash_dir, dash_min_strength)
 	_ricochets_left = has_upgrade(&"ricochet")
 	_burn_timer = 0.0
 	# Pass through ships: collide with the world (rocks) only, and be invisible to
@@ -343,8 +429,8 @@ func _start_dash() -> void:
 
 func _process_dash(delta: float) -> void:
 	_dash_time_left -= delta
-	_dash_elapsed += delta
 	velocity = _dash_dir * _dash_speed_now
+	_dash_path.append(global_position)
 	if has_upgrade(&"burn_trail") > 0:
 		_burn_timer -= delta
 		if _burn_timer <= 0.0:
@@ -357,19 +443,37 @@ func _process_dash(delta: float) -> void:
 	if _afterimage_timer <= 0.0:
 		_afterimage_timer = 0.025
 		# The trail is bright where the dash is at full strength and dim elsewhere.
-		var full := dash_phase_strength() >= 0.99
+		var full := dash_tip_strength() >= 0.99
 		var trail := Color(0.55, 1.0, 1.0) if full else Color(0.25, 0.45, 0.8)
 		Fx.afterimage(self, _hull.mesh, _hull.global_transform, trail, 0.22 if full else 0.14)
 	if _dash_time_left <= 0.0:
 		# Never stop inside a ship: run on briefly until clear.
-		if _dash_overrun < dash_overrun_max and not _overlapping_enemies().is_empty():
+		if _dash_overrun < _overrun_limit():
 			_dash_overrun += delta
 			return
 		_end_dash()
 
 
+## How long this dash may run on: until clear of the ships it is inside of.
+func _overrun_limit() -> float:
+	var limit := 0.0
+	for e in _overlapping_enemies():
+		limit = maxf(limit, 0.4 if e.is_huge() else dash_overrun_max)
+	return limit
+
+
 func _end_dash() -> void:
 	is_dashing = false
+	_dash_trail.finish()
+	_set_bow_shock(0.0)
+	if has_upgrade(&"echo") > 0 and _dash_path.size() > 3:
+		var echo := DashEcho.new()
+		echo.player = self
+		echo.path = _dash_path.duplicate()
+		echo.damage = _dash_damage(0.5, 1.0)
+		get_tree().current_scene.add_child(echo)
+	if _dash_killed and has_upgrade(&"bullet_time") > 0:
+		_focus(0.5 + 0.4 * has_upgrade(&"bullet_time"))
 	velocity = _dash_dir * dash_exit_speed
 	collision_layer = _normal_layer
 	collision_mask = _normal_mask
@@ -379,28 +483,39 @@ func _end_dash() -> void:
 
 
 func _shockwave(radius: float, damage: float) -> void:
-	Fx.ring(self, global_position, Color(0.6, 0.9, 1.0), radius, 0.3)
-	Fx.flash(self, global_position, Color(0.5, 0.85, 1.0), 5.0, radius * 2.5, 0.3)
+	_blast(global_position, radius, damage, Color(0.6, 0.9, 1.0))
+
+
+## Damages and throws back every ship around a point. Never hurts the player.
+func _blast(at: Vector3, radius: float, damage: float, color: Color) -> void:
+	Fx.ring(self, at, color, radius, 0.3)
+	Fx.flash(self, at, color, 5.0, radius * 2.5, 0.3)
 	Game.shake(0.25)
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e.is_dead:
 			continue
-		var d := e.global_position - global_position
+		var d := e.global_position - at
 		d.y = 0.0
-		if d.length() < radius + 0.8:
+		if d.length() < radius + e.hit_radius():
 			e.take_ram(damage, d.normalized() * 14.0)
-			Fx.number(self, e.global_position, damage, Color(0.6, 0.9, 1.0))
+			Fx.number(self, e.global_position, damage, color)
 
 
-## Dash strength from how far along the dash is: weak at the start, full in the
-## middle, fading at the end (and weak during the overrun).
-func dash_phase_strength() -> float:
-	var f := _dash_elapsed / maxf(dash_duration, 0.001)
-	return _strength_along(f)
+## Near Miss upgrade: a dash or sidestep right next to an enemy shot slows time.
+func _check_near_miss() -> void:
+	if has_upgrade(&"near_miss") == 0 or _near_miss_wait > 0.0:
+		return
+	for n in get_tree().get_nodes_in_group("enemy_bullets"):
+		if (n as Node3D).global_position.distance_to(global_position) < 4.0:
+			_near_miss_wait = 1.5
+			refund_dash(0.5)
+			_focus(0.9)
+			return
 
 
-## Like _strength_along, but anything before the prow tip or past the end is weak.
+## Dash strength at a fraction of its path: weak at the start, full in the middle, fading
+## at the end. Anything before the prow tip or past the end is weak.
 func _strength_along_path(f: float) -> float:
 	if f < 0.0 or f > 1.0:
 		return dash_min_strength
@@ -423,7 +538,7 @@ func dash_lateral_strength(lateral: float) -> float:
 	return lerpf(1.0, dash_side_strength, clampf((lateral - dash_core_half) / maxf(edge - dash_core_half, 0.01), 0.0, 1.0))
 
 
-## How far the prow tip would travel in a dash started now (for the preview).
+## How far the prow tip would travel in a dash started now.
 func predicted_dash_length() -> float:
 	var speed := dash_speed
 	if is_tethered():
@@ -446,8 +561,17 @@ func _overlapping_enemies() -> Array[Enemy]:
 
 ## Hits every ship the dashing hull overlaps that this dash hasn't hit yet.
 func _dash_sweep() -> void:
+	for n in get_tree().get_nodes_in_group("boss"):
+		_dash_weak_points(n as Enemy)
 	for enemy in _overlapping_enemies():
 		var id := enemy.get_instance_id()
+		if enemy.is_huge():
+			if not _dash_hits.has(id):
+				# Cutting into the hull: sparks, even where there is no weak point.
+				_dash_hits[id] = true
+				Fx.burst(self, global_position, Color(1.0, 0.8, 0.5), 14, 12.0, 0.14)
+				Game.shake(0.2)
+			continue
 		if _dash_hits.has(id):
 			continue
 		_dash_hits[id] = true
@@ -459,6 +583,49 @@ func _dash_sweep() -> void:
 			return  # a shield stopped us
 
 
+## Hits every open weak point of the boss that the dashing hull reaches this frame. The
+## strength is measured at the weak point itself.
+func _dash_weak_points(boss: Enemy) -> void:
+	for i in boss.exposed_points():
+		var key := "point%d" % i
+		if _dash_hits.has(key):
+			continue
+		var pos := boss.point_position(i)
+		var rel := pos - global_position
+		rel.y = 0.0
+		var ahead := rel.dot(_dash_dir)
+		if absf(ahead) > hull_length * 0.5 + 0.4:
+			continue
+		var radius := boss.point_radius(i)
+		var lateral := (rel - _dash_dir * ahead).length()
+		if lateral > hull_width * 0.5 + dash_side_reach + radius:
+			continue
+		_dash_hits[key] = true
+		var along := (pos - _dash_start_tip).dot(_dash_dir) / maxf(_dash_length_total, 0.01)
+		var strength := _strength_along_path(along) * dash_lateral_strength(maxf(lateral - radius, 0.0))
+		var bonus := boss.dash_bonus()
+		var damage := _dash_damage(strength, bonus)
+		var broke := boss.hit_point(i, damage)
+		_dash_hit_feedback(pos, damage, strength >= 0.99, bonus, broke)
+		if strength >= 0.99:
+			_launch_seekers(boss)
+
+
+func _dash_damage(strength: float, bonus: float) -> float:
+	var damage := dash_ram_damage * strength * bonus
+	if strength >= 0.99:
+		damage *= 1.0 + 0.5 * has_upgrade(&"overcharge")
+	if mastered(Upgrades.Type.DASH):
+		damage *= 1.3
+	return damage
+
+
+func _launch_seekers(from: Enemy) -> void:
+	for i in has_upgrade(&"seekers"):
+		var side := Vector3(-_dash_dir.z, 0.0, _dash_dir.x) * (1.0 if i % 2 == 0 else -1.0)
+		Seeker.launch(self, global_position, side + _dash_dir * 0.3, from)
+
+
 func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	if enemy.blocks_ram(to_enemy):
 		_shield_bounce(enemy, to_enemy, contact)
@@ -467,25 +634,38 @@ func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var offset := enemy.global_position - global_position
 	offset.y = 0.0
 	var lateral := (offset - _dash_dir * offset.dot(_dash_dir)).length()
-	# Strength depends on where the ship sits on the dash path, exactly as the preview shows.
+	# Strength depends on where the ship sits on the dash path, exactly as the wake shows.
 	var along := (enemy.global_position - _dash_start_tip).dot(_dash_dir) / maxf(_dash_length_total, 0.01)
 	var strength := _strength_along_path(along) * dash_lateral_strength(lateral)
 	var full := strength >= 0.99
-	var damage := dash_ram_damage * strength * bonus
-	if full:
-		damage *= 1.0 + 0.4 * has_upgrade(&"overcharge")
+	var damage := _dash_damage(strength, bonus)
 	# Fling the ship aside, away from the dash line, and a little forward: bowling pins.
 	var side := to_enemy - _dash_dir * to_enemy.dot(_dash_dir)
 	if side.length() < 0.15:
 		side = Vector3(-_dash_dir.z, 0.0, _dash_dir.x) * (1.0 if randf() < 0.5 else -1.0)
 	var push_dir := (side.normalized() * 0.75 + _dash_dir * 0.5).normalized()
 	var killed := enemy.take_ram(damage, push_dir * dash_knockback * lerpf(0.6, 1.0, strength))
+	if killed:
+		stats.dash_kills += 1
+		_dash_killed = true
+		var reaction := has_upgrade(&"chain_reaction")
+		if reaction > 0:
+			_blast(enemy.global_position, 4.0, 30.0 * reaction, Color(1.0, 0.65, 0.95))
+		if has_upgrade(&"singularity") > 0:
+			GravityWell.open(self, enemy.global_position)
+	_dash_hit_feedback(contact, damage, full, bonus, killed)
+	if full:
+		_launch_seekers(enemy)
+	if killed and _ricochets_left > 0:
+		_ricochet()
+
+
+func _dash_hit_feedback(contact: Vector3, damage: float, full: bool, bonus: float, killed: bool) -> void:
 	stats.prow_hits += 1
 	if full:
 		stats.full_hits += 1
-	if killed:
-		stats.dash_kills += 1
-	if full:
+		if has_drive(Upgrades.Type.DASH):
+			refund_dash(Upgrades.DRIVE_REFUND)
 		var col := Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.75, 1.0, 1.0)
 		Fx.number(self, contact, damage, col, true)
 		Fx.ring(self, contact, Color(0.5, 0.95, 1.0), 4.0, 0.3)
@@ -500,13 +680,6 @@ func _dash_ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 		Fx.flash(self, contact, Color(0.4, 0.55, 0.9), 2.0, 5.0, 0.15)
 		Game.hitstop(0.04 if killed else 0.025)
 		Game.shake(0.3 if killed else 0.15)
-	if enemy.stops_dash():
-		# Slammed into something too big to pass through: bounce off.
-		_end_dash()
-		velocity = -_dash_dir * 14.0
-		return
-	if killed and _ricochets_left > 0:
-		_ricochet()
 
 
 ## Ricochet upgrade: bend the dash toward the nearest ship it hasn't hit yet, lined up
@@ -516,7 +689,7 @@ func _ricochet() -> void:
 	var best_d := 10.0
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
-		if e == null or e.is_dead or _dash_hits.has(e.get_instance_id()) or e.stops_dash():
+		if e == null or e.is_dead or _dash_hits.has(e.get_instance_id()) or e.is_huge():
 			continue
 		var d := e.global_position.distance_to(global_position)
 		if d < best_d:
@@ -531,11 +704,12 @@ func _ricochet() -> void:
 	_dash_dir = dir
 	rotation.y = atan2(-dir.x, -dir.z)
 	_dash_time_left = dash_duration
-	_dash_elapsed = 0.0
 	_dash_overrun = 0.0
 	var mid := (dash_ramp_end + dash_fade_start) * 0.5
 	_dash_start_tip = best.global_position - dir * _dash_length_total * mid
 	velocity = _dash_dir * _dash_speed_now
+	_was_full = false
+	_dash_trail.begin_leg()
 	Fx.ring(self, global_position, Color(1.0, 0.85, 0.4), 2.5, 0.2)
 	Fx.flash(self, global_position, Color(1.0, 0.85, 0.4), 3.0, 6.0, 0.2)
 
@@ -560,6 +734,15 @@ func _start_boost() -> void:
 	velocity = _boost_dir * _boost_speed_now()
 	dash_energy -= boost_cost
 	stats.boosts += 1
+	_check_near_miss()
+	var charges := has_upgrade(&"drop_charges")
+	if charges > 0:
+		var mine: Mine = MINE_SCENE.instantiate()
+		mine.friendly = true
+		mine.arm_time = 0.25
+		mine.enemy_damage = 35.0 * charges * arsenal_multiplier()
+		get_tree().current_scene.add_child(mine)
+		mine.global_position = global_position
 	_afterimage_timer = 0.0
 	Game.shake(0.06)
 	Fx.burst(self, global_position - _boost_dir * 1.2, Color(0.7, 0.9, 1.0), 10, 8.0, 0.12)
@@ -575,18 +758,20 @@ func _process_boost(delta: float) -> void:
 		Fx.afterimage(self, _hull.mesh, _hull.global_transform, Color(1.0, 0.8, 0.5) if _boost_cutting else Color(0.8, 0.9, 1.0), 0.15)
 	if _boost_cutting:
 		for e in _overlapping_enemies():
-			if _boost_hits.has(e.get_instance_id()) or e.stops_dash():
+			if _boost_hits.has(e.get_instance_id()) or e.is_huge():
 				continue
 			_boost_hits[e.get_instance_id()] = true
 			var side := e.global_position - global_position
 			side.y = 0.0
-			e.take_ram(30.0, side.normalized() * 10.0)
-			Fx.number(self, e.global_position, 30.0, Color(1.0, 0.8, 0.5))
+			var cut := 30.0 * arsenal_multiplier()
+			e.take_ram(cut, side.normalized() * 10.0)
+			Fx.number(self, e.global_position, cut, Color(1.0, 0.8, 0.5))
 			Fx.burst(self, e.global_position, Color(1.0, 0.8, 0.5), 10, 10.0, 0.12)
 			Game.hitstop(0.03)
 	if _boost_time_left <= 0.0:
 		is_boosting = false
 		velocity = _boost_dir * boost_exit_speed
+		_slip_left = slip_time
 		_end_boost_cutting()
 
 
@@ -652,9 +837,31 @@ func _add_energy(amount: float) -> void:
 	_emit_dash()
 
 
+## Charge earned by playing well, on top of the slow refill.
+func refund_dash(amount: float) -> void:
+	if amount <= 0.0 or is_dead or dash_energy >= float(max_dash_charges):
+		return
+	_add_energy(amount)
+	stats["refunded"] = snappedf(float(stats.get("refunded", 0.0)) + amount, 0.01)
+	Fx.ring(self, global_position, Color(0.4, 0.95, 1.0), 2.4, 0.18)
+	dash_refunded.emit()
+
+
 func _update_cooldowns(delta: float) -> void:
+	_slip_left = maxf(_slip_left - delta, 0.0)
 	if dash_energy < float(max_dash_charges):
-		_add_energy(delta / dash_recharge_time)
+		var rate := pace()
+		if has_drive(Upgrades.Type.ARSENAL):
+			rate *= 1.8
+		if has_drive(Upgrades.Type.HULL):
+			rate *= 1.4
+		_add_energy(delta * rate / dash_recharge_time)
+	_near_miss_wait = maxf(_near_miss_wait - delta, 0.0)
+	_barrier_wait = maxf(_barrier_wait - delta, 0.0)
+	if _adrenaline > 0:
+		_adrenaline_left -= delta
+		if _adrenaline_left <= 0.0:
+			_adrenaline = 0
 
 	for id: int in _hit_cooldowns.keys():
 		_hit_cooldowns[id] -= delta
@@ -677,7 +884,7 @@ func _handle_collisions(pre_velocity: Vector3) -> void:
 			_bounce_off_rock(col)
 			continue
 		var enemy := col.get_collider() as Enemy
-		if enemy == null or enemy.is_dead:
+		if enemy == null or enemy.is_dead or enemy.is_huge():   # the boss's hull is just a wall
 			continue
 		var id := enemy.get_instance_id()
 		if _hit_cooldowns.has(id):
@@ -706,7 +913,7 @@ func _bounce_off_rock(col: KinematicCollision3D) -> void:
 
 ## Called by enemies that fly into us (the player may be standing still).
 func receive_contact(enemy: Enemy) -> void:
-	if is_dead or enemy.is_dead:
+	if is_dead or enemy.is_dead or enemy.is_huge():
 		return
 	var id := enemy.get_instance_id()
 	if _hit_cooldowns.has(id):
@@ -786,17 +993,23 @@ func _shield_bounce(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	Game.hitstop(0.04)
 
 
-func _on_enemy_killed(_enemy: Node3D, _cause: StringName) -> void:
+func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
 	if is_dead:
 		return
 	chain += 1
 	_chain_timer = chain_timeout
 	chain_changed.emit(chain)
-	_add_energy(1.0)
+	var ship := enemy as Enemy
+	refund_dash((ship.dash_refund() if ship != null else 0.0)
+		+ (Upgrades.DRIVE_REFUND if has_drive(Upgrades.Type.REFLEX) else 0.0))
 	if has_upgrade(&"salvager") > 0:
 		heal(1.5)
-	if chain >= 3 and chain % 3 == 0:
-		Game.slowmo(0.35)
+	if has_upgrade(&"adrenaline") > 0:
+		_adrenaline = mini(_adrenaline + 1, 5)
+		_adrenaline_left = 4.0
+	var novas := has_upgrade(&"nova")
+	if novas > 0 and chain % 5 == 0:
+		_blast.call_deferred(global_position, 8.0, 40.0 * novas, Color(0.85, 0.6, 1.0))
 
 
 # --- Health ---------------------------------------------------------------------------
@@ -807,6 +1020,13 @@ func is_invulnerable() -> bool:
 
 func take_damage(amount: float, at: Vector3) -> void:
 	if is_dead or is_invulnerable():
+		return
+	if barrier_ready():
+		_barrier_wait = 12.0 if has_upgrade(&"barrier") == 1 else 7.0
+		_invulnerable_until = _time + 0.4
+		Fx.ring(self, global_position, Color(0.5, 1.0, 0.65), 4.0, 0.3)
+		Fx.burst(self, at, Color(0.5, 1.0, 0.65), 14, 11.0, 0.14)
+		Game.shake(0.2)
 		return
 	var src: Dictionary = stats.get("damage_by", {})
 	var key := "side" if _resolving_side else "other"
@@ -823,7 +1043,15 @@ func take_damage(amount: float, at: Vector3) -> void:
 	Game.hitstop(0.04)
 	_flash_hull(Color(1.0, 0.3, 0.2))
 	if health <= 0.0:
-		_die()
+		if has_upgrade(&"last_stand") > 0 and not _last_stand_used:
+			_last_stand_used = true
+			health = max_health * 0.3
+			_invulnerable_until = _time + 1.5
+			health_changed.emit(health, max_health)
+			_blast(global_position, 9.0, 60.0, Color(0.5, 1.0, 0.65))
+			_focus(1.4)
+		else:
+			_die()
 
 
 ## External shove, e.g. a mine blast. Ignored mid-dash so dashes stay reliable.
@@ -863,6 +1091,8 @@ func _flash_hull(color: Color) -> void:
 func _die() -> void:
 	is_dead = true
 	is_dashing = false
+	_dash_trail.finish()
+	_set_bow_shock(0.0)
 	is_boosting = false
 	velocity = Vector3.ZERO
 	collision_layer = 0
@@ -912,8 +1142,65 @@ func _build_thruster() -> void:
 	_visual.add_child(_thruster)
 
 
+## Dash strength where the prow tip is right now: what a ship there would take.
+func dash_tip_strength() -> float:
+	var tip := global_position + _dash_dir * hull_length * 0.5
+	return _strength_along_path((tip - _dash_start_tip).dot(_dash_dir) / maxf(_dash_length_total, 0.01))
+
+
+## Dash visuals that follow its strength: the wake, the cone on the prow, and a pop when
+## the prow enters and leaves the full-strength zone.
+func _show_dash_strength() -> void:
+	var strength := dash_tip_strength()
+	var tip := global_position + _dash_dir * hull_length * 0.5
+	_dash_trail.add_point(tip, _dash_dir, strength)
+	_set_bow_shock(clampf((strength - 0.8) / 0.2, 0.0, 1.0))
+	var full := strength >= 0.99
+	if full and not _was_full:
+		Fx.ring(self, tip, Color(0.6, 1.0, 1.0), 2.3, 0.2)
+		Fx.flash(self, tip, Color(0.5, 0.95, 1.0), 4.0, 8.0, 0.22)
+		Game.shake(0.1)
+	elif _was_full and not full:
+		Fx.burst(self, tip, Color(0.5, 0.75, 1.0), 10, 7.0, 0.1)
+	_was_full = full
+
+
+func _build_bow_shock() -> void:
+	# A thin V wrapped around the nose.
+	var z := -hull_length * 0.5
+	var points: Array[Vector3] = [Vector3(0, 0, z - 1.1), Vector3(0, 0, z - 0.45),
+		Vector3(1.75, 0, z + 2.5), Vector3(1.1, 0, z + 1.6)]
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [-1.0, 1.0]:
+		for k: int in [0, 1, 2, 1, 3, 2]:
+			var p := points[k]
+			# Bright at the nose, gone at the ends of the V.
+			im.surface_set_color(Color(1, 1, 1, 1.0 if k < 2 else 0.0))
+			im.surface_add_vertex(Vector3(p.x * side, 0.0, p.z))
+	im.surface_end()
+	_bow_shock_mat = StandardMaterial3D.new()
+	_bow_shock_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_bow_shock_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_bow_shock_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_bow_shock_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bow_shock_mat.vertex_color_use_as_albedo = true
+	_bow_shock = MeshInstance3D.new()
+	_bow_shock.mesh = im
+	_bow_shock.material_override = _bow_shock_mat
+	_bow_shock.position.y = 0.25
+	_bow_shock.visible = false
+	_visual.add_child(_bow_shock)
+
+
+func _set_bow_shock(amount: float) -> void:
+	_bow_shock.visible = amount > 0.01
+	_bow_shock_mat.albedo_color = Color(1.2, 2.6, 2.8, amount)
+	_bow_shock.scale = Vector3.ONE * lerpf(0.8, 1.1, amount)
+
+
 func _update_thruster() -> void:
 	var speed_ratio := velocity.length() / max_speed
-	_engine_light.light_energy = 2.5 if is_dashing else lerpf(0.4, 0.9, clampf(speed_ratio, 0.0, 1.0))
+	_engine_light.light_energy = 2.5 if is_dashing else 1.8 if _slip_left > 0.0 else lerpf(0.4, 0.9, clampf(speed_ratio, 0.0, 1.0))
 	_thruster.emitting = speed_ratio > 0.1 or is_dashing or is_boosting
-	_thruster.speed_scale = 1.5 if (is_dashing or is_boosting) else lerpf(0.6, 1.0, clampf(speed_ratio, 0.0, 1.0))
+	_thruster.speed_scale = 1.5 if (is_dashing or is_boosting or _slip_left > 0.0) else lerpf(0.6, 1.0, clampf(speed_ratio, 0.0, 1.0))

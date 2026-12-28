@@ -23,7 +23,10 @@ var launch_damage_multiplier: float = 1.0
 
 var _hitstop_until_ms: int = 0
 var _slowmo_until_ms: int = 0
+var _focus_until_ms: int = 0
 
+## Player speed-up during focus, so they stay fast while the world crawls.
+const FOCUS_HASTE := 2.0
 
 ## Overall game speed. Only changed by automated playtests (--speed=N) to run faster.
 var base_time_scale: float = 1.0
@@ -42,7 +45,7 @@ func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if now < _hitstop_until_ms:
 		Engine.time_scale = 0.05 * base_time_scale
-	elif now < _slowmo_until_ms:
+	elif now < _slowmo_until_ms or now < _focus_until_ms:
 		Engine.time_scale = 0.35 * base_time_scale
 	else:
 		Engine.time_scale = base_time_scale
@@ -50,12 +53,26 @@ func _process(delta: float) -> void:
 
 ## Freezes the game for a few frames on impact. Duration is in real seconds.
 func hitstop(duration: float) -> void:
-	_hitstop_until_ms = maxi(_hitstop_until_ms, Time.get_ticks_msec() + int(duration * 1000.0))
+	_hitstop_until_ms = maxi(_hitstop_until_ms, Time.get_ticks_msec() + int(duration * 1000.0 / base_time_scale))
 
 
 ## Short slow motion, used for big moments such as long kill chains.
 func slowmo(duration: float) -> void:
-	_slowmo_until_ms = maxi(_slowmo_until_ms, Time.get_ticks_msec() + int(duration * 1000.0))
+	_slowmo_until_ms = maxi(_slowmo_until_ms, Time.get_ticks_msec() + int(duration * 1000.0 / base_time_scale))
+
+
+## Slow motion the player can use (Reflex upgrades): the world crawls, the player keeps
+## most of their speed. Starting a dash ends it.
+func focus(duration: float) -> void:
+	_focus_until_ms = maxi(_focus_until_ms, Time.get_ticks_msec() + int(duration * 1000.0 / base_time_scale))
+
+
+func end_focus() -> void:
+	_focus_until_ms = 0
+
+
+func is_focused() -> bool:
+	return Time.get_ticks_msec() < _focus_until_ms
 
 
 func shake(amount: float) -> void:
@@ -76,6 +93,7 @@ func reset_run() -> void:
 	Fx.flashes.clear()
 	_hitstop_until_ms = 0
 	_slowmo_until_ms = 0
+	_focus_until_ms = 0
 	Engine.time_scale = base_time_scale
 
 

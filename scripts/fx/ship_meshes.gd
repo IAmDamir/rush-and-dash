@@ -89,10 +89,11 @@ static func _fix_winding(mesh: ArrayMesh) -> void:
 
 
 ## Builds the player's wedge ship under `parent`. Returns the hull MeshInstance3D.
-static func build_player_ship(parent: Node3D, length: float, width: float, height: float) -> MeshInstance3D:
-	var hull_mat := make_material(Color(0.72, 0.76, 0.82))
-	var dark_mat := make_material(Color(0.32, 0.35, 0.40))
-	var glow := make_glow_material(Color(0.35, 0.85, 1.0), 3.0)
+static func build_player_ship(parent: Node3D, length: float, width: float, height: float,
+		hull_color := Color(0.72, 0.76, 0.82), dark_color := Color(0.32, 0.35, 0.40), glow_color := Color(0.35, 0.85, 1.0)) -> MeshInstance3D:
+	var hull_mat := make_material(hull_color)
+	var dark_mat := make_material(dark_color)
+	var glow := make_glow_material(glow_color, 3.0)
 
 	var hull := MeshInstance3D.new()
 	hull.name = "Hull"
@@ -133,7 +134,7 @@ static func build_player_ship(parent: Node3D, length: float, width: float, heigh
 	prow.mesh = pm
 	prow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	prow.position = Vector3(0.0, height * 0.2, -length * 0.5)
-	prow.material_override = make_glow_material(Color(0.6, 0.95, 1.0), 1.6)
+	prow.material_override = make_glow_material(glow_color.lerp(Color.WHITE, 0.3), 1.6)
 	parent.add_child(prow)
 	return hull
 
@@ -484,7 +485,7 @@ static func armor_plate(parent: Node3D, size: Vector3, pos: Vector3, yaw_deg: fl
 
 ## Dreadnought boss: a long armored wedge with stepped decks and four engines at the
 ## rear. Returns [hull, engines: Array[MeshInstance3D], side_light material, ring material].
-static func build_dreadnought(parent: Node3D, length: float, width: float, height: float) -> Array:
+static func build_dreadnought(parent: Node3D, length: float, width: float, height: float) -> Dictionary:
 	var hull_mat := make_material(Color(0.36, 0.3, 0.34))
 	var deck_mat := make_material(Color(0.26, 0.22, 0.27))
 	var hull := MeshInstance3D.new()
@@ -492,67 +493,82 @@ static func build_dreadnought(parent: Node3D, length: float, width: float, heigh
 	hull.mesh = wedge_mesh(length, width, height, 0.78)
 	hull.material_override = hull_mat
 	parent.add_child(hull)
-	for i in 4:
-		var deck := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(width * (0.5 - i * 0.09), height * 0.6, length * (0.34 - i * 0.06))
-		deck.mesh = bm
-		deck.position = Vector3(0.0, height * (0.55 + i * 0.5), length * (0.16 + i * 0.02))
-		deck.material_override = deck_mat if i % 2 == 0 else hull_mat
-		parent.add_child(deck)
-	# Bridge tower and a spine down the middle.
-	var spine := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.5, height * 0.5, length * 0.55)
-	spine.mesh = sm
-	spine.position = Vector3(0.0, height * 0.55, -length * 0.12)
-	spine.material_override = deck_mat
-	parent.add_child(spine)
-	# Side gun lights (they glow before a broadside).
-	var side_mat := make_glow_material(Color(1.0, 0.4, 0.2), 0.5)
+	_box(parent, Vector3(0.5, height * 0.5, length * 0.4), Vector3(0.0, height * 0.55, -length * 0.2), deck_mat)
+	_box(parent, Vector3(width * 0.62, height * 0.6, length * 0.12), Vector3(0.0, height * 0.6, length * 0.38), deck_mat)
+	_box(parent, Vector3(width * 0.3, height * 0.8, length * 0.07), Vector3(0.0, height * 1.1, length * 0.39), hull_mat)
+	var points: Array[Vector3] = []
+	var point_mats: Array[StandardMaterial3D] = []
+	# Two gun batteries on sponsons at the flanks: left, then right.
+	var gun_mats: Array[StandardMaterial3D] = []
 	for side: float in [-1.0, 1.0]:
+		var at := Vector3(side * width * 0.36, height * 0.35, length * 0.06)
+		var pod_mat := make_material(Color(0.5, 0.33, 0.28))
+		_box(parent, Vector3(1.5, height * 0.9, 3.4), at, pod_mat)
+		var glow := make_glow_material(Color(1.0, 0.4, 0.2), 0.6)
 		for k in 3:
-			var g := MeshInstance3D.new()
-			var gm := BoxMesh.new()
-			gm.size = Vector3(0.25, 0.3, 0.7)
-			g.mesh = gm
-			var z := length * (-0.05 + 0.13 * k)
-			var half_w := width * 0.5 * (z / length + 0.5)
-			g.position = Vector3(side * (half_w + 0.05), height * 0.35, z)
-			g.material_override = side_mat
-			parent.add_child(g)
-	# Turret ring for ring volleys.
-	var ring := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = width * 0.12
-	tm.outer_radius = width * 0.17
-	tm.rings = 24
-	tm.ring_segments = 6
-	ring.mesh = tm
-	ring.position = Vector3(0.0, height * 1.1, -length * 0.2)
-	var ring_mat := make_glow_material(Color(1.0, 0.35, 0.15), 0.4)
-	ring.material_override = ring_mat
-	parent.add_child(ring)
-	# Four engines: the weak points. Housings plus glowing nozzles.
-	var engines: Array[MeshInstance3D] = []
-	for x: float in [-0.36, -0.12, 0.12, 0.36]:
-		var housing := MeshInstance3D.new()
-		var hm := BoxMesh.new()
-		hm.size = Vector3(width * 0.18, height * 1.1, 1.4)
-		housing.mesh = hm
-		housing.position = Vector3(x * width, height * 0.2, length * 0.5 - 0.3)
-		housing.material_override = deck_mat
-		parent.add_child(housing)
+			_box(parent, Vector3(0.9, 0.3, 0.35), at + Vector3(side * 0.95, 0.15, -1.1 + 1.1 * k), glow)
+		points.append(at)
+		point_mats.append(pod_mat)
+		gun_mats.append(glow)
+	# Two big engines at the stern: left, then right.
+	for side: float in [-1.0, 1.0]:
+		var at := Vector3(side * width * 0.3, height * 0.25, length * 0.5)
+		_box(parent, Vector3(width * 0.3, height * 1.15, 1.8), at + Vector3(0.0, 0.0, -0.4), deck_mat)
 		var nozzle := MeshInstance3D.new()
 		var nm := CylinderMesh.new()
-		nm.top_radius = width * 0.075
-		nm.bottom_radius = width * 0.075
-		nm.height = 0.3
-		nm.radial_segments = 10
+		nm.top_radius = width * 0.12
+		nm.bottom_radius = width * 0.12
+		nm.height = 0.5
+		nm.radial_segments = 12
 		nozzle.mesh = nm
 		nozzle.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		nozzle.position = Vector3(x * width, height * 0.2, length * 0.5 + 0.45)
-		nozzle.material_override = make_glow_material(Color(1.0, 0.6, 0.2), 3.0)
+		nozzle.position = at + Vector3(0.0, 0.0, 0.7)
+		var nozzle_mat := make_glow_material(Color(1.0, 0.6, 0.2), 3.0)
+		nozzle.material_override = nozzle_mat
 		parent.add_child(nozzle)
-		engines.append(nozzle)
-	return [hull, engines, side_mat, ring_mat]
+		points.append(at)
+		point_mats.append(nozzle_mat)
+	# The reactor core amidships, under two armor doors until phase 2.
+	var core_at := Vector3(0.0, height * 0.6, length * 0.12)
+	var core := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.15
+	sphere.height = 2.3
+	sphere.radial_segments = 20
+	sphere.rings = 10
+	core.mesh = sphere
+	core.position = core_at
+	var core_mat := make_glow_material(Color(1.0, 0.45, 0.15), 2.5)
+	core.material_override = core_mat
+	parent.add_child(core)
+	points.append(core_at)
+	point_mats.append(core_mat)
+	var shell: Array = []
+	for side: float in [-1.0, 1.0]:
+		shell.append(_box(parent, Vector3(1.4, height * 1.5, 3.2), core_at + Vector3(side * 0.7, 0.15, 0.0), hull_mat))
+	# Mortar turret on the foredeck: glows before shells.
+	var turret := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.45
+	tm.outer_radius = 0.75
+	tm.rings = 24
+	tm.ring_segments = 6
+	turret.mesh = tm
+	turret.position = Vector3(0.0, height * 0.95, -length * 0.16)
+	var turret_mat := make_glow_material(Color(1.0, 0.35, 0.15), 0.5)
+	turret.material_override = turret_mat
+	parent.add_child(turret)
+	return {"hull_mat": hull_mat, "gun_mats": gun_mats, "turret_mat": turret_mat, "core_mat": core_mat,
+		"shell": shell, "points": points, "point_mats": point_mats}
+
+
+static func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	parent.add_child(mi)
+	return mi
+

@@ -1,6 +1,6 @@
 class_name RunScreens
 extends CanvasLayer
-## Between-fight screens of a run: sector map, upgrade pick, shop, repair dock,
+## Between-stop screens of a run: upgrade pick, shop, repair dock,
 ## events and the run-end screen. Built in code. The game is paused while one is open.
 ## Each screen also knows how to choose by itself (auto_pick) for automated playtests.
 
@@ -138,59 +138,151 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 func _upgrade_card(id: StringName, player: Player, footer: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
 	var owned := int(player.upgrades.get(id, 0))
-	var accent := RARE if inf.rarity == "rare" else COMMON
 	var title: String = inf.name
 	if owned > 0:
-		title += "  (have %d)" % owned
+		title += "  x%d" % (owned + 1)
 	var foot := ("RARE" if inf.rarity == "rare" else "COMMON") + ("  ·  " + footer if footer != "" else "")
-	return _card(title, inf.desc, foot, accent, Vector2(250, 170), on_press, enabled)
+	var b := _card(title, inf.desc, foot, Upgrades.TYPE_COLORS[inf.type], Vector2(236, 224), on_press, enabled)
+	var v := b.get_child(0) as VBoxContainer
+	# Type line above the title, with progress toward that type's mastery bonus.
+	var have := Upgrades.count_of_type(player.upgrades, inf.type)
+	var tag := _label("%s  %s" % [Upgrades.TYPE_NAMES[inf.type], _progress(have)], 13, Upgrades.TYPE_COLORS[inf.type] * Color(1, 1, 1, 0.8))
+	v.add_child(tag)
+	v.move_child(tag, 0)
+	if inf.rarity == "rare":
+		(v.get_child(v.get_child_count() - 1) as Label).add_theme_color_override("font_color", RARE)
+	return b
 
 
-# --- Sector map ------------------------------------------------------------------
+## How close a type is to its mastery bonus. (Plain text: the web build's font has no symbols.)
+func _progress(have: int) -> String:
+	if have >= Upgrades.MASTERY_AT:
+		return "MASTERED"
+	return "%d/%d" % [have, Upgrades.MASTERY_AT]
 
-func show_map(state: RunState, on_pick: Callable) -> void:
-	var stop_text := "Choose your next stop" if state.row >= 0 else "Launch into the sector"
-	var box := _open("SECTOR 1", "%s  ·  Scrap %d" % [stop_text, state.scrap])
-	var view := MapView.new()
-	view.state = state
-	view.custom_minimum_size = Vector2(980, 380)
-	box.add_child(view)
-	var choices := state.next_choices()
-	var first: Button = null
-	for r in state.map.rows.size():
-		var row: Array = state.map.rows[r]
-		for s: Dictionary in row:
-			var kind: int = s.kind
-			var b := Button.new()
-			b.text = SectorMap.KIND_NAMES[kind]
-			b.custom_minimum_size = Vector2(104, 44)
-			b.add_theme_font_size_override("font_size", 16)
-			var col: Color = SectorMap.KIND_COLORS[kind]
-			var is_choice := choices.has(s)
-			var is_here: bool = r == state.row and s.col == state.col
-			var visited: bool = state.visited(r, s.col)
-			var bg := Color(0.08, 0.11, 0.2, 0.95) if is_choice else Color(0.05, 0.06, 0.1, 0.85)
-			b.add_theme_stylebox_override("normal", _box(bg, col if is_choice or is_here else col * Color(1, 1, 1, 0.3), 3 if is_choice else 1, 6, 6))
-			b.add_theme_stylebox_override("hover", _box(Color(0.15, 0.2, 0.32), col, 3, 6, 6))
-			b.add_theme_stylebox_override("focus", _box(Color(0.15, 0.2, 0.32), Color.WHITE, 3, 6, 6))
-			b.add_theme_stylebox_override("disabled", _box(bg, col * Color(1, 1, 1, 0.8 if visited else 0.3), 2 if is_here else 1, 6, 6))
-			b.add_theme_color_override("font_color", col)
-			b.add_theme_color_override("font_disabled_color", col * Color(1, 1, 1, 0.9 if is_here else (0.55 if visited else 0.35)))
-			b.disabled = not is_choice
-			b.position = view.stop_pos(r, s.col) - b.custom_minimum_size * 0.5
-			b.pressed.connect(func() -> void:
-				close()
-				on_pick.call(s))
-			view.add_child(b)
-			if is_choice and first == null:
-				first = b
-	box.add_child(_label("Fights earn scrap and an upgrade  ·  Elites are tougher with rare upgrades  ·  The boss waits at the end", 15, DIM, true))
-	if first != null:
-		first.grab_focus.call_deferred()
-	_auto = func() -> void:
-		var pick: Dictionary = choices[state.rng.randi() % choices.size()]
-		close()
-		on_pick.call(pick)
+
+## One line per type: owned count and what the next step gives.
+func _mastery_row(player: Player) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 26)
+	for t: int in Upgrades.TYPES:
+		var have := Upgrades.count_of_type(player.upgrades, t)
+		var c := VBoxContainer.new()
+		c.add_child(_label("%s  %s" % [Upgrades.TYPE_NAMES[t], _progress(have)], 14, Upgrades.TYPE_COLORS[t], true))
+		# Before the first upgrade: the dash charge supply it opens. After it: mastery.
+		var next := "first: %s" % Upgrades.DRIVE_DESC[t] if have == 0 else "at %d: %s" % [Upgrades.MASTERY_AT, Upgrades.MASTERY_DESC[t]]
+		c.add_child(_label(next, 12, Color(0.8, 0.9, 1.0) if have == 0 else DIM, true))
+		row.add_child(c)
+	return row
+
+
+# --- Encounter choice --------------------------------------------------------------
+# Not a screen: the game keeps running while the player flies to an orb. This only adds the
+# route strip at the top and the details of the orb they point at.
+
+var _choice: Control
+var _choice_info: VBoxContainer
+
+
+func show_choice(state: RunState) -> void:
+	hide_choice()
+	_choice = Control.new()
+	_choice.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_choice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_choice)
+	var top := VBoxContainer.new()
+	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	top.offset_left = -300
+	top.offset_right = 300
+	top.offset_top = 14
+	top.add_theme_constant_override("separation", 4)
+	_choice.add_child(top)
+	top.add_child(_label("DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
+	top.add_child(_route_track(state))
+	var bottom := PanelContainer.new()
+	bottom.add_theme_stylebox_override("panel", _box(Color(0.03, 0.05, 0.1, 0.72), Color(0.45, 0.75, 1.0, 0.35), 1, 8, 12))
+	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bottom.offset_left = -330
+	bottom.offset_right = 330
+	bottom.offset_bottom = -10
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_choice_info = VBoxContainer.new()
+	_choice_info.add_theme_constant_override("separation", 3)
+	bottom.add_child(_choice_info)
+	_choice.add_child(bottom)
+	_ignore_mouse(_choice)
+	_choice.modulate.a = 0.0
+	create_tween().tween_property(_choice, "modulate:a", 1.0, 0.25)
+
+
+func show_choice_info(offer: Dictionary, player: Player) -> void:
+	if not is_instance_valid(_choice_info):
+		return
+	for c in _choice_info.get_children():
+		_choice_info.remove_child(c)
+		c.queue_free()
+	var inf: Dictionary = Encounters.INFO[offer.kind]
+	_choice_info.add_child(_label(("ELITE " if offer.elite else "") + str(inf.name), 20, inf.color, true))
+	var desc := _label(inf.desc, 15, TEXT, true)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.custom_minimum_size = Vector2(620, 0)
+	_choice_info.add_child(desc)
+	var reward: int = offer.reward
+	if reward >= 0:
+		var line := "Win: %s upgrade (%s)" % [Upgrades.TYPE_NAMES[reward], _progress(Upgrades.count_of_type(player.upgrades, reward))]
+		if offer.elite:
+			line = "More ships  ·  " + line + ", often rare"
+		_choice_info.add_child(_label("%s  ·  %s" % [inf.ships, line], 15, Upgrades.TYPE_COLORS[reward], true))
+		if not player.has_drive(reward):
+			_choice_info.add_child(_label("Your first %s upgrade: %s" % [Upgrades.TYPE_NAMES[reward], Upgrades.DRIVE_DESC[reward]], 14, Color(0.85, 0.95, 1.0), true))
+
+
+func hide_choice() -> void:
+	if is_instance_valid(_choice):
+		var old := _choice
+		var tw := old.create_tween()
+		tw.tween_property(old, "modulate:a", 0.0, 0.2)
+		tw.tween_callback(old.queue_free)
+	_choice = null
+	_choice_info = null
+
+
+## Clicks go to the game (left click is a dash), never to these panels.
+func _ignore_mouse(c: Control) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for child in c.get_children():
+		if child is Control:
+			_ignore_mouse(child)
+
+
+## The run so far as a strip: finished stops by name, the next one highlighted, boss last.
+func _route_track(state: RunState) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	for i in Encounters.STOPS:
+		var next := i == state.stop + 1
+		var past := i <= state.stop
+		var text := "?"
+		var col := Color(0.4, 0.46, 0.58)
+		if i == Encounters.STOPS - 1:
+			text = "BOSS"
+			col = Encounters.INFO[Encounters.Kind.BOSS].color
+		elif past:
+			text = "DONE"
+			if i < state.history.size():
+				text = str(Encounters.INFO[state.history[i].kind].name).get_slice(" ", 0)
+				col = Encounters.INFO[state.history[i].kind].color
+		elif next:
+			text = "NEXT"
+			col = Color.WHITE
+		var p := PanelContainer.new()
+		p.add_theme_stylebox_override("panel", _box(Color(0.12, 0.17, 0.28) if next else Color(0.05, 0.07, 0.12), col * Color(1, 1, 1, 1.0 if next else 0.45), 2 if next else 1, 5, 6))
+		p.custom_minimum_size = Vector2(70, 0)
+		p.add_child(_label(text, 12, col, true))
+		row.add_child(p)
+	return row
 
 
 # --- Upgrade reward ----------------------------------------------------------------
@@ -210,6 +302,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 		row.add_child(b)
 		if first == null:
 			first = b
+	box.add_child(_mastery_row(player))
 	var skip := Button.new()
 	skip.text = "Skip  (+%d scrap)" % skip_scrap
 	skip.add_theme_font_size_override("font_size", 16)
@@ -253,7 +346,7 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 		row.add_child(b)
 	var repair_cost := 30
 	var can_repair := state.scrap >= repair_cost and player.health < player.max_health
-	var rb := _card("Hull patch", "Repair 35 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(200, 170), func() -> void:
+	var rb := _card("Hull patch", "Repair 35 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(180, 224), func() -> void:
 		state.scrap -= repair_cost
 		player.heal(35.0)
 		show_shop(state, player, offers, on_done), can_repair)
@@ -368,24 +461,3 @@ func show_end(won: bool, lines: Array[String], best_line: String, on_restart: Ca
 	again.grab_focus.call_deferred()
 	_auto = on_restart
 	_restart = on_restart
-
-
-## Draws the route lines behind the stop buttons.
-class MapView extends Control:
-	var state: RunState
-
-	func stop_pos(r: int, c: int) -> Vector2:
-		var rows: int = state.map.rows.size()
-		var count: int = state.map.rows[r].size()
-		var x := 60.0 + (custom_minimum_size.x - 120.0) * float(r) / float(rows - 1)
-		var y := custom_minimum_size.y * 0.5 if count == 1 else 50.0 + (custom_minimum_size.y - 100.0) * float(c) / float(count - 1)
-		return Vector2(x, y)
-
-	func _draw() -> void:
-		for r in state.map.rows.size() - 1:
-			for s: Dictionary in state.map.rows[r]:
-				for c: int in s.links:
-					var from_here: bool = r == state.row and s.col == state.col
-					var taken: bool = state.visited(r, s.col) and state.visited(r + 1, c)
-					var col := Color(0.6, 0.85, 1.0, 0.9) if from_here else (Color(0.9, 0.95, 1.0, 0.75) if taken else Color(0.5, 0.6, 0.8, 0.25))
-					draw_line(stop_pos(r, s.col), stop_pos(r + 1, c), col, 3.0 if from_here or taken else 2.0, true)

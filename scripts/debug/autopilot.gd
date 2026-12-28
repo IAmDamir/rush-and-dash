@@ -12,6 +12,11 @@ var _dense_shots: bool = "--dense-shots" in OS.get_cmdline_user_args()
 ## Sit still and only record (for testing what enemies and hazards do on their own).
 var _passive: bool = "--passive" in OS.get_cmdline_user_args()
 var shots_dir: String = ""
+var _dash_shots: bool = "--dash-shots" in OS.get_cmdline_user_args()
+var _dash_frames: Dictionary = {}
+var _dash_count: int = 0
+var _dash_tail: int = 0
+var _was_dashing: bool = false
 
 var _t: float = 0.0
 var _dash_held: bool = false
@@ -22,9 +27,17 @@ var _done: bool = false
 var _kills_by_type: Dictionary = {}
 var _tethered_time: float = 0.0
 var _screen_wait: float = 0.0
+var _orb: EncounterOrb
+var _orb_wait: float = 0.0
+var _orb_wait_shot: bool = false
 var _screen_shot_taken: bool = false
 var _screens_used: int = 0
+## --mirror: take The Mirror instead of a random boss orb.
+## --clash: meet its dashes head-on.
+var _seek_clash: bool = "--clash" in OS.get_cmdline_user_args()
+var _want_mirror: bool = "--mirror" in OS.get_cmdline_user_args()
 var _boss_time: float = 0.0
+var _watching_boss: bool = false
 
 # Smoothness: frame-to-frame change in the ship's on-screen motion (pixels).
 # Even motion gives ~0; uneven steps between physics ticks show up as large values.
@@ -62,6 +75,11 @@ func _ready() -> void:
 	Game.enemy_killed.connect(_on_kill)
 
 
+## Boss messages (copied powers, clashes) go to the log.
+func watch_boss(boss: Boss) -> void:
+	boss.announced.connect(func(text: String) -> void: print("BOSS_SAYS ", text))
+
+
 func _on_kill(enemy: Node3D, cause: StringName) -> void:
 	var e := enemy as Enemy
 	var key := "%s/%s" % [e.data.id if e != null and e.data != null else "?", cause]
@@ -69,6 +87,7 @@ func _on_kill(enemy: Node3D, cause: StringName) -> void:
 
 
 func _process(_delta: float) -> void:
+	_record_dash()
 	if _done or not is_instance_valid(player) or player.is_dead:
 		return
 	_frames += 1
@@ -161,7 +180,9 @@ func _drive() -> void:
 	Input.action_release("boost")
 	if target == null:
 		player.aim_override = Vector3.ZERO
+		_drive_to_orb()
 		return
+	_orb = null
 
 	var to := target.global_position - player.global_position
 	to.y = 0.0
@@ -169,10 +190,16 @@ func _drive() -> void:
 	var dir := to / maxf(dist, 0.001)
 	player.aim_override = target.global_position + target.linear_velocity * 0.12
 	var blocked := target.blocks_ram(dir)
+	for n in get_tree().get_nodes_in_group("boss"):
+		if not (n as Enemy).is_dead and dist > 9.0:
+			target = n as Enemy   # drones only when they are close
+	if target is Mirror:
+		_drive_mirror(target as Mirror)
+		return
 	if target is Dreadnought:
 		_drive_boss(target as Dreadnought)
 		return
-	# The full-strength part of the dash path, measured from our center (see the preview).
+	# The full-strength part of the dash path, measured from our center.
 	var length := player.predicted_dash_length()
 	var tip := player.hull_length * 0.5
 	var sweet_near := tip + length * player.dash_ramp_end + 0.5
@@ -211,6 +238,39 @@ func _drive() -> void:
 		_dash_held = true
 
 
+## Between stops: pick a random orb and dash through it.
+func _drive_to_orb() -> void:
+	var ready: Array[EncounterOrb] = []
+	for n in get_tree().get_nodes_in_group("encounter_orbs"):
+		if (n as EncounterOrb).is_ready():
+			ready.append(n)
+	if ready.is_empty() or ready.size() < get_tree().get_nodes_in_group("encounter_orbs").size():
+		return   # wait until all have appeared
+	if not is_instance_valid(_orb) or not _orb in ready:
+		_orb = ready[Game.run.rng.randi() % ready.size()]
+		for o in ready:
+			if _want_mirror and o.offer.kind == Encounters.Kind.MIRROR:
+				_orb = o
+		_orb_wait = 1.2 if shots_dir != "" else 0.3
+		_orb_wait_shot = shots_dir != ""
+	player.aim_override = _orb.global_position
+	_orb_wait -= get_physics_process_delta_time()
+	if _orb_wait_shot and _orb_wait < 0.3:
+		_orb_wait_shot = false
+		_screenshot("orbs_%02d" % (Game.run.stop + 1))
+	if _orb_wait > 0.0:
+		return
+	var to := _orb.global_position - player.global_position
+	to.y = 0.0
+	if to.length() < 5.0:
+		_press_move(-to.normalized())
+	elif to.length() > 11.0:
+		_press_move(to.normalized())
+	if to.length() >= 4.5 and to.length() < 12.0 and player.get_forward().dot(to.normalized()) > 0.97 and player.dash_energy >= 1.0 and not player.is_dashing:
+		Input.action_press("dash")
+		_dash_held = true
+
+
 func _screen_open() -> bool:
 	for s in get_tree().get_nodes_in_group("run_screens"):
 		if (s as RunScreens).is_open:
@@ -218,41 +278,86 @@ func _screen_open() -> bool:
 	return false
 
 
-## Boss: get behind the dreadnought, then dash at its engines.
+## Boss: line a weak point up in the sweet zone and dash through it; leave the lane when
+## it aims a charge.
 func _drive_boss(boss: Dreadnought) -> void:
-	var back := boss.global_basis.z
-	back.y = 0.0
-	back = back.normalized()
-	var engines := boss.global_position + back * (boss.hull_length * 0.5 + 0.5)
-	var to_me := player.global_position - boss.global_position
-	to_me.y = 0.0
-	var behind := back.dot(to_me.normalized()) > 0.5
-	var to_eng := engines - player.global_position
-	to_eng.y = 0.0
-	var dist := to_eng.length()
-	var move: Vector3
-	if behind:
-		player.aim_override = engines
-		var length := player.predicted_dash_length()
-		var tip := player.hull_length * 0.5
-		var near := tip + length * player.dash_ramp_end
-		var far := tip + length * player.dash_fade_start
-		move = to_eng.normalized() if dist > far else (-to_eng.normalized() if dist < near else Vector3.ZERO)
-		var facing := player.get_forward().dot(to_eng.normalized())
-		if dist >= near and dist <= far and facing > 0.97 and player.dash_energy >= 1.0 and not player.is_dashing:
+	var length := player.predicted_dash_length()
+	var tip := player.hull_length * 0.5
+	var near := tip + length * player.dash_ramp_end
+	var far := tip + length * player.dash_fade_start
+	var from_boss := player.global_position - boss.global_position
+	from_boss.y = 0.0
+	var best := -1
+	var best_d := INF
+	for i in boss.exposed_points():
+		var d := boss.point_position(i).distance_to(player.global_position)
+		if absf(d - (near + far) * 0.5) < best_d:
+			best_d = absf(d - (near + far) * 0.5)
+			best = i
+	var move := Vector3.ZERO
+	if best >= 0:
+		var to := boss.point_position(best) - player.global_position
+		to.y = 0.0
+		player.aim_override = boss.point_position(best)
+		var dist := to.length()
+		var dir := to.normalized()
+		move = dir if dist > far else (-dir if dist < near else Vector3(-dir.z, 0.0, dir.x) * 0.5 * _strafe_sign)
+		if dist >= near and dist <= far and player.get_forward().dot(dir) > 0.97 and player.dash_energy >= 1.0 and not player.is_dashing:
 			Input.action_press("dash")
 			_dash_held = true
 	else:
-		# Swing wide around the hull toward a point behind the engines.
-		var goal := engines + back * 8.0
-		var to_goal := goal - player.global_position
-		to_goal.y = 0.0
-		var away := player.global_position - boss.global_position
-		away.y = 0.0
-		var push := away.normalized() * clampf(1.0 - (away.length() - 11.0) / 4.0, 0.0, 1.5)
-		move = (to_goal.normalized() + push).normalized()
-		player.aim_override = player.global_position + move * 5.0
-	move = (move + _hazard_avoidance() * 1.5)
+		player.aim_override = boss.global_position
+		move = from_boss.normalized() if from_boss.length() < 11.0 else Vector3.ZERO
+	if boss.state == Dreadnought.State.AIM or boss.state == Dreadnought.State.CHARGE:
+		var f := -boss.global_basis.z
+		var off := from_boss - f * from_boss.dot(f)
+		if from_boss.dot(f) > 0.0 and off.length() < 7.0:
+			move = off.normalized() if off.length() > 0.3 else Vector3(-f.z, 0.0, f.x)
+	for z in boss.pending_zones:
+		move += _repel(z, 4.0) * 2.0
+	move += _hazard_avoidance() * 1.5
+	var flat := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	if flat.length() > Game.ARENA_RADIUS - 4.0:
+		move -= flat.normalized()
+	if move.length() > 0.1:
+		_press_move(move.normalized())
+
+
+## The Mirror: stay near its reach, step out of its lane, strike when it is winded.
+func _drive_mirror(m: Mirror) -> void:
+	if not _watching_boss:
+		_watching_boss = true
+		watch_boss(m)
+	var length := player.predicted_dash_length()
+	var tip := player.hull_length * 0.5
+	var near := tip + length * player.dash_ramp_end + 0.4
+	var far := tip + length * player.dash_fade_start
+	var to := m.global_position - player.global_position
+	to.y = 0.0
+	var dist := to.length()
+	var dir := to / maxf(dist, 0.001)
+	player.aim_override = m.global_position + m.linear_velocity * 0.1
+	var move := dir if dist > far else (-dir if dist < near else Vector3(-dir.z, 0.0, dir.x) * _strafe_sign)
+	if m.state == Mirror.State.AIM or m.state == Mirror.State.DASH:
+		var f := -m.global_basis.z
+		var off := -to + f * to.dot(f)
+		if off.length() < 3.6:
+			move = off.normalized() if off.length() > 0.3 else Vector3(-f.z, 0.0, f.x)
+			if _seek_clash:
+				move = Vector3.ZERO
+			elif m.state == Mirror.State.AIM and m._state_left < 0.12 and off.length() < 2.6 and player.dash_energy >= player.boost_cost:
+				_press_move(move)
+				Input.action_press("boost")
+				return
+	if _seek_clash and player.dash_energy >= 1.0 and not player.is_dashing and m.state == Mirror.State.AIM and m._state_left < 0.04:
+		Input.action_press("dash")
+		_dash_held = true
+		return
+	var open := m.state == Mirror.State.WINDED or m._barrier_up
+	var spare := player.dash_energy >= float(player.max_dash_charges) - 0.1 and m.state == Mirror.State.DUEL
+	if (open or spare) and dist >= near and dist <= far and player.get_forward().dot(dir) > 0.97 and player.dash_energy >= 1.0 and not player.is_dashing:
+		Input.action_press("dash")
+		_dash_held = true
 	var flat := Vector3(player.global_position.x, 0.0, player.global_position.z)
 	if flat.length() > Game.ARENA_RADIUS - 4.0:
 		move -= flat.normalized()
@@ -263,6 +368,8 @@ func _drive_boss(boss: Dreadnought) -> void:
 func _hazard_avoidance() -> Vector3:
 	var push := Vector3.ZERO
 	for n in get_tree().get_nodes_in_group("mines"):
+		if (n as Mine).friendly:
+			continue
 		push += _repel((n as Node3D).global_position, 4.0)
 	for n in get_tree().get_nodes_in_group("rocks"):
 		push += _repel((n as FloatingRock).global_position, (n as FloatingRock).radius + 2.5)
@@ -313,6 +420,23 @@ func _pick_target() -> Enemy:
 	return best
 
 
+## --dash-shots: every frame of the first few dashes. Kept in memory and saved at the end,
+## because writing files during the dash would stall it.
+func _record_dash() -> void:
+	if not _dash_shots or not is_instance_valid(player):
+		return
+	if player.is_dashing and not _was_dashing:
+		_dash_count += 1
+		_dash_tail = 12
+	_was_dashing = player.is_dashing
+	if not player.is_dashing:
+		_dash_tail -= 1
+	if _dash_count >= 1 and _dash_count <= 3 and _dash_tail > 0:
+		var key := "dash%d_%02d" % [_dash_count, _dash_frames.size()]
+		await RenderingServer.frame_post_draw
+		_dash_frames[key] = get_viewport().get_texture().get_image()
+
+
 func _screenshot(shot_name: String) -> void:
 	if shots_dir == "":
 		return
@@ -324,6 +448,8 @@ func _screenshot(shot_name: String) -> void:
 func _finish() -> void:
 	_done = true
 	await _screenshot("end")
+	for key: String in _dash_frames:
+		(_dash_frames[key] as Image).save_png(shots_dir.path_join(key + ".png"))
 	var summary := {
 		"seconds": snappedf(_t, 0.1),
 		"alive": not player.is_dead,
@@ -348,7 +474,7 @@ func _finish() -> void:
 		"boss_s": snappedf(_boss_time, 0.1),
 	}
 	if Game.run != null:
-		summary["run"] = {"won": Game.run.won, "stops_cleared": Game.run.stops_cleared, "row": Game.run.row,
+		summary["run"] = {"won": Game.run.won, "stops_cleared": Game.run.stops_cleared, "stops": Game.run.history.map(func(h: Dictionary) -> String: return ("*" if h.elite else "") + str(Encounters.INFO[h.kind].name)),
 			"scrap": Game.run.scrap, "scrap_earned": Game.run.scrap_earned, "time": Game.run.elapsed_text()}
 	print("AUTOPILOT_RESULT ", JSON.stringify(summary))
 	get_tree().quit()

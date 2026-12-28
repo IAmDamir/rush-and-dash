@@ -147,6 +147,62 @@ static func spawn_marker(from: Node, pos: Vector3, duration: float) -> void:
 	tw.chain().tween_callback(mi.queue_free)
 
 
+## A thin bright line between two points: lightning (jagged) or a laser.
+static func beam(from: Node, a: Vector3, b: Vector3, color: Color, duration: float = 0.15, jagged: bool = false) -> void:
+	var root := Node3D.new()
+	_add(from, root, Vector3.ZERO)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, 1.0)
+	var steps := 5 if jagged else 1
+	var prev := a
+	for i in steps:
+		var next := a.lerp(b, float(i + 1) / float(steps))
+		if jagged and i < steps - 1:
+			next += Vector3(randf_range(-0.7, 0.7), 0.0, randf_range(-0.7, 0.7))
+		var length := prev.distance_to(next)
+		if length > 0.02:
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.12, 0.12, length)
+			mi.mesh = bm
+			mi.material_override = mat
+			mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			root.add_child(mi)
+			mi.global_transform = Transform3D(Basis.looking_at(next - prev, Vector3.UP), (prev + next) * 0.5 + Vector3(0, 0.6, 0))
+		prev = next
+	var tw := root.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.tween_callback(root.queue_free)
+
+
+## Red ground disc that fills up over `duration`: something lands here when it is full.
+static func danger_zone(from: Node, pos: Vector3, radius: float, duration: float) -> void:
+	var root := Node3D.new()
+	_add(from, root, Vector3(pos.x, -0.4, pos.z))
+	var disc_mesh := CylinderMesh.new()
+	disc_mesh.top_radius = radius
+	disc_mesh.bottom_radius = radius
+	disc_mesh.height = 0.04
+	disc_mesh.radial_segments = 32
+	for k in 2:
+		var mi := MeshInstance3D.new()
+		mi.mesh = disc_mesh
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color(1.7, 0.35, 0.15, 0.22 if k == 0 else 0.4)
+		mi.material_override = mat
+		mi.position.y = 0.05 * k
+		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		root.add_child(mi)
+		if k == 1:
+			mi.scale = Vector3(0.05, 1.0, 0.05)
+			mi.create_tween().tween_property(mi, "scale", Vector3.ONE, duration)
+	root.create_tween().tween_callback(root.queue_free).set_delay(duration)
+
+
 ## A short burst of real light: lights nearby ships (OmniLight3D) and, through
 ## EnvLighting, the grid and the clouds below. `energy` ~1 small, ~6 big, ~10 huge.
 static func flash(from: Node, pos: Vector3, color: Color, energy: float, radius: float, duration: float) -> void:

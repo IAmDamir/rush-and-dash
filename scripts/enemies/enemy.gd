@@ -85,9 +85,42 @@ func can_fall() -> bool:
 	return true
 
 
-## Override: true if a dash that hits this ship stops dead instead of passing through.
-func stops_dash() -> bool:
+## Override: true for the boss. Dashes hit its weak points instead of its center.
+func is_huge() -> bool:
 	return false
+
+
+## Weak points (only huge ships have them): indexes that a dash can damage right now.
+func exposed_points() -> Array[int]:
+	return []
+
+
+func point_position(_i: int) -> Vector3:
+	return global_position
+
+
+func point_radius(_i: int) -> float:
+	return 1.0
+
+
+## The player's dash cut weak point `i`. Returns true if that destroyed it.
+func hit_point(_i: int, _amount: float) -> bool:
+	return false
+
+
+## Damage multiplier for dashes landing on a weak point right now.
+func dash_bonus() -> float:
+	return 1.0
+
+
+## Override: dash charge the player gets back when this ship dies.
+func dash_refund() -> float:
+	return 0.0
+
+
+## Override: how far from the center blasts and wingmen still touch the hull.
+func hit_radius() -> float:
+	return 0.8
 
 
 ## Override: visual/audio reaction when a ram is blocked.

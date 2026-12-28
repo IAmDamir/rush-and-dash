@@ -1,21 +1,18 @@
 class_name RunState
 extends RefCounted
-## One roguelite run: the sector map, where the player is on it, scrap, and stats.
-## Lives on the Game autoload; a new run makes a new RunState.
+## One roguelite run: which stop the player is at, the encounters offered next, scrap and
+## stats. Lives on the Game autoload; a new run makes a new RunState.
 
 const SAVE_PATH := "user://progress.cfg"
 
 var rng := RandomNumberGenerator.new()
-var map: SectorMap
-var row: int = -1          ## current row on the map (-1 = not launched yet)
-var col: int = 0
+var stop: int = -1                       ## current stop, 0-based (-1 = not launched yet)
+var history: Array[Dictionary] = []      ## encounters picked so far, in order
 var scrap: int = 0
 var scrap_earned: int = 0
 var stops_cleared: int = 0
 var start_msec: int = 0
 var won: bool = false
-var used_waves: Array[int] = []   ## wave indexes already fought this run
-var path: Array[Vector2i] = []    ## (row, col) of every stop visited, in order
 
 
 func _init(seed_value: int = 0) -> void:
@@ -23,35 +20,17 @@ func _init(seed_value: int = 0) -> void:
 		rng.seed = seed_value
 	else:
 		rng.randomize()
-	map = SectorMap.generate(rng)
 	start_msec = Time.get_ticks_msec()
 
 
-## Stops the player may pick next: the launch stop, or those linked from the current one.
-func next_choices() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	if row < 0:
-		out.append(map.stop(0, 0))
-		return out
-	if row + 1 >= map.stop_count():
-		return out
-	for c: int in map.stop(row, col).links:
-		out.append(map.stop(row + 1, c))
-	return out
+## Encounters to choose from for the next stop.
+func next_offers() -> Array[Dictionary]:
+	return Encounters.offers(stop + 1, history, rng)
 
 
-func move_to(stop: Dictionary) -> void:
-	row = stop.row
-	col = stop.col
-	path.append(Vector2i(row, col))
-
-
-func visited(r: int, c: int) -> bool:
-	return path.has(Vector2i(r, c))
-
-
-func current() -> Dictionary:
-	return map.stop(maxi(row, 0), col)
+func enter(encounter: Dictionary) -> void:
+	stop += 1
+	history.append(encounter)
 
 
 func add_scrap(amount: int) -> void:

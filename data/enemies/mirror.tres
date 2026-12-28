@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/mirror.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"mirror"
+display_name = "The Mirror"
+scene = ExtResource("2_scene")
+description = "A rival copy of your ship. It dashes by your rules: bait out its charges, then strike while it is winded."
+max_health = 2000.0
+mass = 6.0
+knockback_resistance = 3.0
+contact_damage = 8.0
+threat = 20
+overrides = {}

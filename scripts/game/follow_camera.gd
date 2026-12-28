@@ -10,7 +10,11 @@ extends Camera3D
 @export var max_shake_offset: float = 0.9
 @export var trauma_decay: float = 1.6
 
+## Extra shift of the view, to keep things around the player in frame. Eased in and out.
+var frame_offset: Vector3 = Vector3.ZERO
+
 var _trauma: float = 0.0
+var _frame: Vector3 = Vector3.ZERO
 var _lead: Vector3 = Vector3.ZERO
 var _focus: Vector3 = Vector3.ZERO
 var _noise_t: float = 0.0
@@ -58,6 +62,8 @@ func _process(_delta: float) -> void:
 		_lead = _lead.lerp(lead_target, 1.0 - exp(-3.0 * game_delta))
 		# Rendered (interpolated) position, not the 60 Hz physics position.
 		target = player.get_global_transform_interpolated().origin + _lead
+		_frame = _frame.lerp(frame_offset, 1.0 - exp(-3.0 * game_delta))
+		target += _frame
 	_focus = _focus.lerp(target, 1.0 - exp(-follow_sharpness * game_delta))
 	global_position = _focus + offset
 	look_at(_focus, Vector3.UP)

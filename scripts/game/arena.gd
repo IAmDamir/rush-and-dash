@@ -1,17 +1,22 @@
 class_name Arena
 extends Node3D
 ## The arena where a run is played: builds the sky, the player, camera, HUD and the
-## between-fight screens, and runs the sector route (fights, shop, repair, events, boss).
+## between-stop screens, and runs the sector: the player picks each encounter by
+## dashing through an orb (fights, shop, repair, events), with the boss at the end.
 ## With --start-wave=N it instead plays every wave in order, endlessly (for testing).
 
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
-const DEFAULT_WAVES: WaveSet = preload("res://data/waves/test_arena.tres")
+const DEFAULT_WAVES_PATH := "res://data/waves/test_arena.tres"   ## endless test mode only
 const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
 const STORM_SCENE: PackedScene = preload("res://scenes/hazards/storm_cell.tscn")
 const CLOUD_SHADER: Shader = preload("res://shaders/cloud_sea.gdshader")
-const DREADNOUGHT: EnemyData = preload("res://data/enemies/dreadnought.tres")
+## Loaded on use: preloading ship data here would close a load cycle (data -> ship -> arena).
+const BOSS_PATHS := {
+	Encounters.Kind.BOSS: "res://data/enemies/dreadnought.tres",
+	Encounters.Kind.MIRROR: "res://data/enemies/mirror.tres",
+}
 
-@export var wave_set: WaveSet = DEFAULT_WAVES
+@export var wave_set: WaveSet
 @export var spawn_warning_time: float = 0.8
 @export var wave_clear_heal: float = 10.0
 
@@ -24,9 +29,9 @@ var _restart_ready: bool = false
 var _env_lighting: EnvLighting
 var _screens: RunScreens
 var _endless: bool = false
-var _fight_waves: Array[int] = []
+var _fight_waves: Array[WaveData] = []
 var _fight_pos: int = 0
-var _fight_kind: int = SectorMap.Kind.FIGHT
+var _encounter: Dictionary = {}   ## the current stop: {kind, elite, reward}
 var _fight_scrap_start: int = 0
 
 
@@ -39,6 +44,10 @@ func _ready() -> void:
 	add_child(_player)
 	_player.global_position = Vector3.ZERO
 	_player.reset_physics_interpolation()
+	_player.type_started.connect(func(type: int) -> void:
+		_hud.show_message("%s PATH: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]]))
+	_player.type_mastered.connect(func(type: int) -> void:
+		_hud.show_message("%s MASTERY: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]]))
 
 	var cam := FollowCamera.new()
 	add_child(cam)
@@ -70,19 +79,20 @@ func _ready() -> void:
 		pilot.player = _player
 		add_child(pilot)
 	if _endless:
+		if wave_set == null:
+			wave_set = load(DEFAULT_WAVES_PATH)
 		_start_next_wave.call_deferred()
 	else:
 		Game.run = RunState.new(seed_value)
 		# Testing: start further along the route, with chosen upgrades.
 		if start_stop > 1:
-			Game.run.row = mini(start_stop, Game.run.map.stop_count()) - 2
-			Game.run.col = 0
-			Game.run.stops_cleared = Game.run.row + 1
+			Game.run.stop = mini(start_stop, Encounters.STOPS) - 2
+			Game.run.stops_cleared = Game.run.stop + 1
 		for id in test_upgrades:
 			if Upgrades.CATALOGUE.has(StringName(id)):
 				Upgrades.apply(_player, StringName(id))
 		_hud.set_run_info(Game.run)
-		_show_map.call_deferred()
+		_choose_next.call_deferred()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -96,117 +106,106 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- Run flow -------------------------------------------------------------------------
 
-func _show_map() -> void:
-	_hud.set_run_info(Game.run)
-	_screens.show_map(Game.run, _enter_stop)
-
-
-func _enter_stop(stop: Dictionary) -> void:
+## Orbs with the next encounters appear around the player; dashing through one picks it.
+func _choose_next() -> void:
 	var run := Game.run
-	run.move_to(stop)
+	_hud.show_next_stop(run)
+	var ring := EncounterRing.new()
+	ring.player = _player
+	ring.offers = run.next_offers()
+	ring.focus_changed.connect(func(offer: Dictionary) -> void: _screens.show_choice_info(offer, _player))
+	ring.picked.connect(_on_orb_picked)
+	_screens.show_choice(run)
+	_hud.show_hint(false)
+	add_child(ring)
+
+
+func _on_orb_picked(offer: Dictionary) -> void:
+	_screens.hide_choice()
+	_hud.show_hint(true)
+	# A beat for the orb's burst and the dash to finish.
+	await get_tree().create_timer(0.7, false).timeout
+	_enter_stop(offer)
+
+
+func _enter_stop(encounter: Dictionary) -> void:
+	var run := Game.run
+	run.enter(encounter)
+	_encounter = encounter
 	_hud.set_run_info(run)
-	var tier := _tier_for_row(run.row)
-	match stop.kind:
-		SectorMap.Kind.FIGHT:
-			_start_fight(_pick_waves(tier, 3 if run.row <= 1 else 4), SectorMap.Kind.FIGHT)
-		SectorMap.Kind.ELITE:
-			_start_fight(_pick_waves(mini(tier + 1, 3), 4), SectorMap.Kind.ELITE)
-		SectorMap.Kind.BOSS:
+	match int(encounter.kind):
+		Encounters.Kind.BOSS, Encounters.Kind.MIRROR:
 			_start_boss()
-		SectorMap.Kind.SHOP:
-			var offers := Upgrades.roll(3, _player.upgrades, 0.45, run.rng)
-			_screens.show_shop(run, _player, offers, _stop_done)
-		SectorMap.Kind.REPAIR:
+		Encounters.Kind.SHOP:
+			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
+		Encounters.Kind.REPAIR:
 			_screens.show_repair(_player, _stop_done)
-		SectorMap.Kind.EVENT:
+		Encounters.Kind.EVENT:
 			_run_event()
+		_:
+			_start_fight(Encounters.wave_count(run.stop, encounter.elite))
 
 
 func _stop_done(_result: Variant = null) -> void:
 	Game.run.stops_cleared += 1
 	_hud.set_run_info(Game.run)
-	_show_map()
+	_choose_next()
 
 
-func _tier_for_row(row: int) -> int:
-	if row <= 1:
-		return 1
-	return 2 if row <= 4 else 3
-
-
-## `count` waves of a tier, avoiding waves already fought this run when possible.
-func _pick_waves(tier: int, count: int) -> Array[int]:
+func _start_fight(wave_count: int) -> void:
 	var run := Game.run
-	var fresh: Array[int] = []
-	var all: Array[int] = []
-	for i in wave_set.waves.size():
-		if wave_set.waves[i].tier == tier:
-			all.append(i)
-			if not run.used_waves.has(i):
-				fresh.append(i)
-	var out: Array[int] = []
-	for k in count:
-		var pool := fresh if not fresh.is_empty() else all
-		var pick: int = pool[run.rng.randi() % pool.size()]
-		fresh.erase(pick)
-		out.append(pick)
-		run.used_waves.append(pick)
-	return out
-
-
-func _start_fight(waves: Array[int], kind: int) -> void:
-	_fight_waves = waves
+	_fight_waves = Encounters.build_waves(_encounter.kind, run.stop, _encounter.elite, wave_count, run.rng)
 	_fight_pos = 0
-	_fight_kind = kind
-	_fight_scrap_start = Game.run.scrap_earned
-	_start_wave(wave_set.waves[_fight_waves[0]], _fight_count_mult())
-
-
-## Fights grow along the route; elites bring extra ships on top.
-func _fight_count_mult() -> float:
-	var m := 1.0 + 0.12 * maxi(Game.run.row, 0) + 0.06 * _fight_pos
-	return m * (1.25 if _fight_kind == SectorMap.Kind.ELITE else 1.0)
+	_fight_scrap_start = run.scrap_earned
+	_start_wave(_fight_waves[0], 1.0)
 
 
 func _start_boss() -> void:
 	_fight_waves = []
 	_fight_pos = 0
-	_fight_kind = SectorMap.Kind.BOSS
 	_fight_scrap_start = Game.run.scrap_earned
 	for h in get_tree().get_nodes_in_group("hazards"):
 		h.call("remove")
 	Game.wave += 1
-	Game.wave_title = "Dreadnought"
+	Game.wave_title = Encounters.INFO[_encounter.kind].name
 	_wave_cleared_sent = false
 	Game.wave_started.emit(Game.wave)
 	_pending_groups = 1
 	# Opposite side of the arena from the player, far enough that the long hull starts clear.
 	var p := -_player.global_position.normalized() * 17.0 if _player.global_position.length() > 1.0 else Vector3(0, 0, -17)
-	var boss := await _spawn_enemy(DREADNOUGHT, p, 1.6)
+	var boss := await _spawn_enemy(load(BOSS_PATHS[_encounter.kind]), p, 1.6)
 	_pending_groups = 0
 	if boss != null:
-		_hud.bind_boss(boss as Dreadnought)
+		_hud.bind_boss(boss as Boss)
 	_check_wave_cleared()
 
 
 func _fight_won() -> void:
 	for h in get_tree().get_nodes_in_group("hazards"):
 		h.call("remove")
+	# Nothing left over may hurt the player while they choose where to go next.
+	for group: String in ["mines", "enemy_bullets"]:
+		for n: Node3D in get_tree().get_nodes_in_group(group):
+			Fx.burst(self, n.global_position, Color(1.0, 0.6, 0.3), 6, 5.0, 0.1)
+			n.queue_free()
 	var run := Game.run
-	if _fight_kind == SectorMap.Kind.BOSS:
+	if Encounters.is_boss(_encounter.kind):
 		run.won = true
 		run.stops_cleared += 1
 		await get_tree().create_timer(2.5, false).timeout
 		_end_run(true)
 		return
-	var elite := _fight_kind == SectorMap.Kind.ELITE
+	var elite: bool = _encounter.elite
+	var type: int = _encounter.reward
 	run.add_scrap(40 if elite else 20)
+	_player.refund_dash(float(_player.max_dash_charges))   # full tank for the orbs
 	var earned := run.scrap_earned - _fight_scrap_start
 	await get_tree().create_timer(1.2, false).timeout
 	if _player.is_dead:
 		return
-	var choices := Upgrades.roll(3, _player.upgrades, 0.65 if elite else 0.2, run.rng)
-	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Choose an upgrade" % earned,
+	var choices := Upgrades.roll(3, _player.upgrades, 0.75 if elite else 0.25, run.rng, type)
+	var kind_name := "%s UPGRADE" % Upgrades.TYPE_NAMES[type] if type >= 0 else "UPGRADE"
+	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Pick your %s" % [earned, kind_name],
 		choices, _player, 15, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(15)
@@ -253,7 +252,10 @@ func _resolve_event(choice: int, id: String) -> void:
 				_hud.show_message("Installed: " + str(Upgrades.info(pick[0]).name))
 			_stop_done()
 		"beacon":
-			_start_fight(_pick_waves(_tier_for_row(run.row), 1), SectorMap.Kind.ELITE)
+			# An ambush: a short elite fight with a random upgrade type as the prize.
+			_encounter = {"kind": Encounters.FIGHTS[run.rng.randi() % Encounters.FIGHTS.size()], "elite": true,
+				"reward": Upgrades.TYPES[run.rng.randi() % Upgrades.TYPES.size()]}
+			_start_fight(2)
 		_:
 			player.lose_hull(20.0)
 			if player.has_upgrade(&"fast_recharge") < int(Upgrades.info(&"fast_recharge").max):
@@ -271,7 +273,7 @@ func _end_run(won: bool) -> void:
 		var n := int(_player.upgrades[id])
 		names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
 	var lines: Array[String] = [
-		"Stops cleared: %d / %d" % [run.stops_cleared, run.map.stop_count()],
+		"Stops cleared: %d / %d" % [run.stops_cleared, Encounters.STOPS],
 		"Kills: %d   ·   Scrap earned: %d   ·   Time: %s" % [Game.kills, run.scrap_earned, run.elapsed_text()],
 		"Upgrades: " + (", ".join(names) if not names.is_empty() else "none"),
 	]
@@ -440,7 +442,7 @@ func _check_wave_cleared() -> void:
 		return
 	_wave_cleared_sent = true
 	Game.wave_cleared.emit(Game.wave)
-	_player.heal(wave_clear_heal)
+	_player.heal(wave_clear_heal + (8.0 if _player.mastered(Upgrades.Type.HULL) else 0.0))
 	for m in get_tree().get_nodes_in_group("mines"):
 		(m as Mine).fizzle()
 	if _endless:
@@ -450,7 +452,7 @@ func _check_wave_cleared() -> void:
 	_fight_pos += 1
 	if _fight_pos < _fight_waves.size():
 		await get_tree().create_timer(1.6, false).timeout
-		_start_wave(wave_set.waves[_fight_waves[_fight_pos]], _fight_count_mult())
+		_start_wave(_fight_waves[_fight_pos], 1.0)
 	else:
 		_fight_won()
 

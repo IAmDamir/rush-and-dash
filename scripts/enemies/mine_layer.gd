@@ -58,7 +58,9 @@ func _ai(delta: float) -> void:
 		_face(global_position + linear_velocity, 2.5)
 
 	_drop_timer -= delta
-	_mines.assign(_mines.filter(func(m: Mine) -> bool: return is_instance_valid(m) and not m.exploded))
+	for i in range(_mines.size() - 1, -1, -1):
+		if not is_instance_valid(_mines[i]) or _mines[i].exploded:
+			_mines.remove_at(i)
 	if _drop_timer <= 0.0:
 		_drop_timer = drop_interval
 		if _mines.size() < max_mines:

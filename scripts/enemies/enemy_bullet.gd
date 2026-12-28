@@ -11,6 +11,7 @@ static var _material: StandardMaterial3D = null
 
 
 func _ready() -> void:
+	add_to_group("enemy_bullets")
 	collision_layer = 1 << 3   # enemy_projectiles
 	collision_mask = 1 << 1    # player
 	monitorable = false

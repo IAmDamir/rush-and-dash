@@ -14,6 +14,8 @@ extends Node3D
 @export var enemy_damage: float = 45.0
 @export var blast_knockback: float = 15.0
 @export var lifetime: float = 25.0
+## Dropped by the player (Drop Charges): ignores the player, and any enemy sets it off.
+var friendly: bool = false
 
 ## Blast counter for automated playtests.
 static var blasts: int = 0
@@ -45,7 +47,7 @@ func _process(_delta: float) -> void:
 	_visual.rotation.y = _age * 0.6
 	var blink_rate := 14.0 if _fuse >= 0.0 else (2.0 if _age < arm_time else 3.5)
 	var on := fmod(_age * blink_rate, 1.0) < 0.5
-	_light.albedo_color = Color(1.0, 0.2, 0.1) * (4.0 if on else 0.6)
+	_light.albedo_color = (Color(0.2, 0.9, 1.0) if friendly else Color(1.0, 0.2, 0.1)) * (4.0 if on else 0.6)
 
 
 func _physics_process(delta: float) -> void:
@@ -63,7 +65,7 @@ func _physics_process(delta: float) -> void:
 	if _age < arm_time:
 		return
 	var player := Game.player as Player
-	if is_instance_valid(player) and not player.is_dead:
+	if is_instance_valid(player) and not player.is_dead and not friendly:
 		if _flat_dist(player.global_position) < player_trigger_radius:
 			_fuse = fuse_time
 			return
@@ -71,8 +73,8 @@ func _physics_process(delta: float) -> void:
 		var e := n as Enemy
 		if e == null:
 			continue
-		var dangerous := e.is_launched() or (e.is_dead and e.is_wreck())
-		if dangerous and _flat_dist(e.global_position) < ship_trigger_radius:
+		var dangerous := (friendly and not e.is_dead) or e.is_launched() or (e.is_dead and e.is_wreck())
+		if dangerous and _flat_dist(e.global_position) < ship_trigger_radius + e.hit_radius() - 0.8:
 			explode()
 			return
 
@@ -102,7 +104,7 @@ func explode() -> void:
 	Game.hitstop(0.04)
 
 	var player := Game.player as Player
-	if is_instance_valid(player) and not player.is_dead:
+	if is_instance_valid(player) and not player.is_dead and not friendly:
 		var d := _flat_dist(player.global_position)
 		if d < blast_radius:
 			var away := player.global_position - pos
@@ -114,7 +116,7 @@ func explode() -> void:
 		var e := n as Enemy
 		if e == null or e.is_dead:
 			continue
-		var d := _flat_dist(e.global_position)
+		var d := maxf(_flat_dist(e.global_position) - e.hit_radius() + 0.8, 0.0)
 		if d < blast_radius:
 			var away := e.global_position - pos
 			away.y = 0.0

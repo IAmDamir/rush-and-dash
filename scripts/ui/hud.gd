@@ -10,8 +10,11 @@ var _kills_label: Label
 var _wave_label: Label
 var _chain_label: Label
 var _banner: Label
+var _hint: Label
+var _ups: VBoxContainer
 var _scrap_label: Label
-var _upgrades_label: Label
+var _upgrade_lines: Dictionary = {}   ## Upgrades.Type -> Label
+var _focus_tint: ColorRect
 var _boss_box: VBoxContainer
 var _boss_bar: ProgressBar
 var _boss_label: Label
@@ -26,6 +29,13 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+
+	# Violet tint while a Reflex upgrade slows time.
+	_focus_tint = ColorRect.new()
+	_focus_tint.color = Color(0.45, 0.25, 0.9, 0.0)
+	_focus_tint.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_focus_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_focus_tint)
 
 	# Top left: hull and dash charges.
 	var left := VBoxContainer.new()
@@ -68,13 +78,21 @@ func _ready() -> void:
 	_scrap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_scrap_label)
 
-	# Bottom left: upgrades taken this run.
-	_upgrades_label = _make_label("", 15, Color(0.75, 0.85, 0.95, 0.85))
-	_place(_upgrades_label, Control.PRESET_BOTTOM_LEFT, 24, -170, 420, -56)
-	_upgrades_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	root.add_child(_upgrades_label)
+	# Bottom left: upgrades taken this run, one line per type.
+	var ups := VBoxContainer.new()
+	_ups = ups
+	_place(ups, Control.PRESET_BOTTOM_LEFT, 24, -170, 700, -56)
+	ups.alignment = BoxContainer.ALIGNMENT_END
+	ups.add_theme_constant_override("separation", 2)
+	ups.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ups)
+	for t: int in Upgrades.TYPES:
+		var l := _make_label("", 15, Upgrades.TYPE_COLORS[t] * Color(1, 1, 1, 0.85))
+		l.visible = false
+		ups.add_child(l)
+		_upgrade_lines[t] = l
 
-	# Top center: boss engines.
+	# Top center: boss health and what to do.
 	_boss_box = VBoxContainer.new()
 	_place(_boss_box, Control.PRESET_CENTER_TOP, -260, 16, 260, 70)
 	_boss_box.visible = false
@@ -91,7 +109,7 @@ func _ready() -> void:
 	# Center: short messages (e.g. an upgrade installed by an event).
 	_message = _make_label("", 26, Color(1.0, 0.85, 0.5))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_message, Control.PRESET_CENTER, -400, 60, 400, 100)
+	_place(_message, Control.PRESET_CENTER, -500, 190, 500, 230)
 	_message.modulate.a = 0.0
 	root.add_child(_message)
 
@@ -110,10 +128,10 @@ func _ready() -> void:
 	root.add_child(_banner)
 
 	# Bottom: controls hint.
-	var hint := _make_label("WASD move  ·  Mouse aim  ·  Space / Left click dash (hits hardest in the bright zone)  ·  Shift thrusters (½ charge)  ·  Your sides take damage", 16, Color(0.8, 0.85, 0.95, 0.7))
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(hint, Control.PRESET_CENTER_BOTTOM, -500, -44, 500, -16)
-	root.add_child(hint)
+	_hint = _make_label("WASD move  ·  Mouse aim  ·  Space / Left click dash (strongest mid-dash)  ·  Shift thrusters (1/3 charge)  ·  Your sides take damage", 16, Color(0.8, 0.85, 0.95, 0.7))
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place(_hint, Control.PRESET_CENTER_BOTTOM, -500, -44, 500, -16)
+	root.add_child(_hint)
 
 	Game.enemy_killed.connect(_on_enemy_killed)
 	Game.wave_started.connect(_on_wave_started)
@@ -125,6 +143,8 @@ func bind_player(player: Player) -> void:
 	player.health_changed.connect(_on_health_changed)
 	player.dash_changed.connect(_on_dash_changed)
 	player.chain_changed.connect(_on_chain_changed)
+	player.dash_denied.connect(_pulse_dash.bind(Color(2.2, 0.5, 0.4), 0.3))
+	player.dash_refunded.connect(_pulse_dash.bind(Color(1.6, 2.0, 2.0), 0.2))
 	_on_health_changed(player.health, player.max_health)
 	_on_dash_changed(player.dash_energy, player.max_dash_charges)
 
@@ -186,6 +206,13 @@ func _on_dash_changed(energy: float, max_charges: int) -> void:
 		_dash_pips[i].modulate = Color.WHITE if fill >= 1.0 else Color(1, 1, 1, 0.55)
 
 
+## Tints the dash row for a moment: red when out of charges, bright on a refund.
+func _pulse_dash(color: Color, duration: float) -> void:
+	_dash_box.modulate = color
+	var tw := create_tween()
+	tw.tween_property(_dash_box, "modulate", Color.WHITE, duration)
+
+
 func _on_chain_changed(chain: int) -> void:
 	if chain < 2:
 		var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
@@ -203,6 +230,9 @@ func _on_enemy_killed(_enemy: Node3D, _cause: StringName) -> void:
 
 
 func _on_wave_cleared(wave: int) -> void:
+	if Game.run != null and Encounters.is_boss(Game.run.history[-1].kind):
+		_show_banner("%s DEFEATED" % Encounters.INFO[Game.run.history[-1].kind].name, Color(1.0, 0.85, 0.5))
+		return
 	_show_banner("WAVE CLEARED" if Game.run != null else "WAVE %d CLEARED" % wave, Color(0.6, 1.0, 0.8))
 
 
@@ -217,8 +247,22 @@ func _on_wave_started(wave: int) -> void:
 
 
 ## Route position and scrap for the current run.
+## While the player picks an orb: which stop they are choosing.
+func show_next_stop(run: RunState) -> void:
+	set_run_info(run)
+	_wave_label.text = "NEXT: STOP %d / %d" % [run.stop + 2, Encounters.STOPS]
+
+
+## Off while the encounter info panel takes the bottom of the screen: the upgrade list
+## moves up out of its way.
+func show_hint(on: bool) -> void:
+	_hint.visible = on
+	_ups.offset_bottom = -56.0 if on else -130.0
+	_ups.offset_top = _ups.offset_bottom - 114.0
+
+
 func set_run_info(run: RunState) -> void:
-	var stop := "STOP %d / %d" % [maxi(run.row + 1, 1), run.map.stop_count()]
+	var stop := "STOP %d / %d" % [maxi(run.stop + 1, 1), Encounters.STOPS]
 	if stop != _stop_text:
 		_stop_text = stop
 		_fight_text = ""
@@ -234,16 +278,21 @@ func set_fight_progress(wave_index: int, wave_count: int) -> void:
 	_wave_label.text = _stop_text + _fight_text
 
 
-func bind_boss(boss: Dreadnought) -> void:
+func bind_boss(boss: Boss) -> void:
 	_boss_box.visible = true
 	_boss_bar.max_value = boss.max_health
-	_boss_bar.value = boss.health
-	_boss_label.text = "DREADNOUGHT  ·  ENGINES %d / 4  ·  RAM THEM FROM BEHIND" % boss.engines_alive()
-	boss.engines_changed.connect(func(alive: int, total: int) -> void:
+	var refresh := func() -> void:
 		_boss_bar.value = boss.health
-		_boss_label.text = "DREADNOUGHT  ·  ENGINES %d / %d" % [alive, total])
+		_boss_label.text = boss.status_text()
+	refresh.call()
+	boss.status_changed.connect(refresh)
+	boss.announced.connect(show_message)
 	boss.died.connect(func(_e: Enemy) -> void: _boss_box.visible = false)
-	boss.tree_exited.connect(func() -> void: _boss_box.visible = false)
+
+
+func _process(delta: float) -> void:
+	var on := Game.is_focused() and not get_tree().paused
+	_focus_tint.color.a = move_toward(_focus_tint.color.a, 0.16 if on else 0.0, delta / maxf(Engine.time_scale, 0.05) * 1.2)
 
 
 func show_message(text: String) -> void:
@@ -255,14 +304,17 @@ func show_message(text: String) -> void:
 
 
 func _refresh_upgrades() -> void:
-	if _player == null or _player.upgrades.is_empty():
-		_upgrades_label.text = ""
+	if _player == null:
 		return
-	var lines: Array[String] = []
-	for id: StringName in _player.upgrades:
-		var n := int(_player.upgrades[id])
-		lines.append(str(Upgrades.info(id).name) + ("" if n == 1 else "  x%d" % n))
-	_upgrades_label.text = "\n".join(lines)
+	for t: int in Upgrades.TYPES:
+		var names: Array[String] = []
+		for id: StringName in _player.upgrades:
+			if Upgrades.type_of(id) == t:
+				var n := int(_player.upgrades[id])
+				names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
+		var l := _upgrade_lines[t] as Label
+		l.visible = not names.is_empty()
+		l.text = "%s%s   %s" % [Upgrades.TYPE_NAMES[t], " MASTERY" if _player.mastered(t) else "", ", ".join(names)]
 
 
 func _show_banner(text: String, color: Color) -> void:

@@ -42,8 +42,9 @@ func _physics_process(delta: float) -> void:
 			continue
 		var d := e.global_position - global_position
 		d.y = 0.0
-		if d.length() < HIT_RADIUS + 0.6:
+		if d.length() < HIT_RADIUS + e.hit_radius() - 0.2:
 			_cooldowns[e.get_instance_id()] = COOLDOWN
-			e.take_ram(DAMAGE, d.normalized() * 6.0)
-			Fx.number(self, e.global_position, DAMAGE, Color(0.6, 0.9, 1.0))
-			Fx.burst(self, global_position + d * 0.5, Color(0.6, 0.9, 1.0), 8, 8.0, 0.1)
+			var dmg := DAMAGE * player.arsenal_multiplier()
+			e.take_ram(dmg, d.normalized() * 6.0)
+			Fx.number(self, e.global_position, dmg, Color(0.6, 0.9, 1.0))
+			Fx.burst(self, global_position + d.limit_length(1.0), Color(0.6, 0.9, 1.0), 8, 8.0, 0.1)
