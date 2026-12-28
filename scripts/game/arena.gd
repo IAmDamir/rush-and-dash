@@ -278,7 +278,10 @@ func _end_run(won: bool) -> void:
 		"Upgrades: " + (", ".join(names) if not names.is_empty() else "none"),
 	]
 	var best_line := "Best: %d stops  ·  %d kills  ·  Sectors cleared: %d of %d runs" % [best.best_stops, best.best_kills, best.wins, best.runs]
-	_screens.show_end(won, lines, best_line, Game.restart)
+	var subtitle := ""
+	if won:
+		subtitle = "The Mirror is shattered." if _encounter.kind == Encounters.Kind.MIRROR else "The Dreadnought is down."
+	_screens.show_end(won, subtitle, lines, best_line, Game.restart)
 
 
 # --- Waves -------------------------------------------------------------------------
@@ -464,7 +467,7 @@ func _on_player_died() -> void:
 		_end_run(false)
 	else:
 		var lines: Array[String] = ["Reached wave %d  ·  %d kills" % [Game.wave, Game.kills]]
-		_screens.show_end(false, lines, "", Game.restart)
+		_screens.show_end(false, "", lines, "", Game.restart)
 
 
 # --- World -------------------------------------------------------------------------

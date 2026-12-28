@@ -55,5 +55,6 @@ func record_result(kills: int) -> Dictionary:
 	cfg.set_value("best", "kills", best_kills)
 	cfg.set_value("best", "wins", wins)
 	cfg.set_value("best", "runs", runs)
-	cfg.save(SAVE_PATH)
+	if not "--autopilot" in OS.get_cmdline_user_args():   # bot runs must not count as the player's
+		cfg.save(SAVE_PATH)
 	return {"best_stops": best_stops, "best_kills": best_kills, "wins": wins, "runs": runs}

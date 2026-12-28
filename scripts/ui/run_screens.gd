@@ -445,8 +445,8 @@ func show_event(event: Dictionary, on_done: Callable) -> void:
 
 # --- Run end ---------------------------------------------------------------------
 
-func show_end(won: bool, lines: Array[String], best_line: String, on_restart: Callable) -> void:
-	var box := _open("SECTOR CLEARED" if won else "HULL DESTROYED", "The dreadnought is down." if won else "")
+func show_end(won: bool, subtitle: String, lines: Array[String], best_line: String, on_restart: Callable) -> void:
+	var box := _open("SECTOR CLEARED" if won else "HULL DESTROYED", subtitle)
 	(box.get_child(0) as Label).add_theme_color_override("font_color", Color(0.6, 1.0, 0.75) if won else Color(1.0, 0.45, 0.35))
 	for l in lines:
 		box.add_child(_label(l, 20, TEXT, true))
