@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/enemy_bullet.gd" id="1_bullet"]
+
+[node name="EnemyBullet" type="Area3D"]
+collision_layer = 8
+collision_mask = 2
+monitorable = false
+script = ExtResource("1_bullet")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]

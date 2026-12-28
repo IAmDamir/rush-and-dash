@@ -1,0 +1,191 @@
+class_name Fx
+extends RefCounted
+## One-shot visual effects. Every effect frees itself when done.
+
+static var _debris_mesh: BoxMesh = null
+
+## Active light flashes, read by EnvLighting to light the grid and the cloud sea.
+## Each: {pos: Vector3, color: Color, energy: float, radius: float, t0: float, dur: float}
+static var flashes: Array[Dictionary] = []
+const MAX_FLASHES := 8
+const MAX_FLASH_LIGHTS := 10
+static var _live_lights: int = 0
+
+
+static func _world(from: Node) -> Node:
+	var scene := from.get_tree().current_scene
+	return scene if scene != null else from.get_tree().root
+
+
+## Adds an effect node to the world. Effects are static or tweened every rendered
+## frame, so they opt out of physics interpolation (otherwise they would lag or slide in).
+static func _add(from: Node, node: Node3D, pos: Variant = null) -> void:
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var world := _world(from)
+	if pos != null:
+		# Place the node before it enters the tree, so nothing (particles above all)
+		# ever runs a frame at the world origin.
+		var at: Vector3 = pos
+		if world is Node3D:
+			at = (world as Node3D).global_transform.affine_inverse() * at
+		node.position = at
+	world.add_child(node)
+
+
+## Burst of glowing debris cubes.
+static func burst(from: Node, pos: Vector3, color: Color, amount: int = 24, speed: float = 12.0, size: float = 0.22) -> void:
+	if _debris_mesh == null:
+		_debris_mesh = BoxMesh.new()
+		_debris_mesh.size = Vector3.ONE
+	var p := CPUParticles3D.new()
+	p.mesh = _debris_mesh
+	p.material_override = ShipMeshes.make_glow_material(color, 2.0)
+	p.amount = amount
+	p.lifetime = 0.6
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.direction = Vector3(0, 0.3, 0)
+	p.spread = 180.0
+	p.flatness = 0.6
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = speed * 0.4
+	p.initial_velocity_max = speed
+	p.damping_min = speed * 1.2
+	p.damping_max = speed * 1.8
+	p.angular_velocity_min = -360.0
+	p.angular_velocity_max = 360.0
+	p.scale_amount_min = size * 0.5
+	p.scale_amount_max = size * 1.4
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 1.0))
+	curve.add_point(Vector2(1.0, 0.0))
+	p.scale_amount_curve = curve
+	p.emitting = false   # CPUParticles3D starts emitting by default; wait until placed
+	_add(from, p, pos)
+	p.restart()
+	p.finished.connect(p.queue_free)
+
+
+## Expanding flat ring, e.g. at a ram impact.
+static func ring(from: Node, pos: Vector3, color: Color, max_radius: float = 3.0, duration: float = 0.3) -> void:
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.85
+	torus.outer_radius = 1.0
+	torus.rings = 24
+	torus.ring_segments = 4
+	mi.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, 0.9)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add(from, mi, pos + Vector3(0, 0.1, 0))
+	mi.scale = Vector3(0.3, 0.2, 0.3)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(max_radius, 0.2, max_radius), duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+## Floating damage number.
+static func number(from: Node, pos: Vector3, value: float, color: Color = Color.WHITE, big: bool = false) -> void:
+	var label := Label3D.new()
+	label.text = str(roundi(value))
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.font_size = 96 if big else 64
+	label.outline_size = 18
+	label.pixel_size = 0.01
+	label.modulate = color
+	label.outline_modulate = Color(0, 0, 0, 0.8)
+	_add(from, label, pos + Vector3(randf_range(-0.4, 0.4), 1.5, 0))
+	var tw := label.create_tween().set_parallel(true)
+	tw.tween_property(label, "global_position:y", label.global_position.y + 1.6, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(label, "modulate:a", 0.0, 0.35).set_delay(0.35)
+	tw.tween_property(label, "outline_modulate:a", 0.0, 0.35).set_delay(0.35)
+	tw.chain().tween_callback(label.queue_free)
+
+
+## Translucent copy of a mesh that fades out: used for the dash trail.
+static func afterimage(from: Node, mesh: Mesh, xform: Transform3D, color: Color, duration: float = 0.25) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(color.r, color.g, color.b, 0.45)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add(from, mi, xform.origin)
+	mi.global_transform = xform
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.tween_callback(mi.queue_free)
+
+
+## Expanding ring on the ground to warn where an enemy is about to appear.
+static func spawn_marker(from: Node, pos: Vector3, duration: float) -> void:
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.9
+	torus.outer_radius = 1.0
+	torus.rings = 24
+	torus.ring_segments = 4
+	mi.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.6, 0.5, 0.25, 0.0)
+	mi.material_override = mat
+	_add(from, mi, pos)
+	mi.scale = Vector3(2.5, 0.2, 2.5)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(1.2, 0.2, 1.2), duration)
+	tw.tween_property(mat, "albedo_color:a", 0.9, duration * 0.5)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+## A short burst of real light: lights nearby ships (OmniLight3D) and, through
+## EnvLighting, the grid and the clouds below. `energy` ~1 small, ~6 big, ~10 huge.
+static func flash(from: Node, pos: Vector3, color: Color, energy: float, radius: float, duration: float) -> void:
+	flashes.append({"pos": pos, "color": color, "energy": energy, "radius": radius, "t0": Game.time, "dur": duration})
+	if flashes.size() > MAX_FLASHES:
+		flashes.pop_front()
+	if _live_lights >= MAX_FLASH_LIGHTS:
+		return
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = energy
+	light.omni_range = radius
+	light.omni_attenuation = 1.2
+	light.shadow_enabled = false
+	light.light_specular = 0.6
+	_add(from, light, pos + Vector3(0.0, 1.6, 0.0))
+	_live_lights += 1
+	light.tree_exited.connect(func() -> void: _live_lights -= 1)
+	var tw := light.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(light.queue_free)
+
+
+## Pushes ships near an explosion away from it (no damage): blasts move the world.
+static func shockwave(from: Node, pos: Vector3, radius: float, strength: float, exclude: Node = null) -> void:
+	for n in from.get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e == exclude or e.is_dead:
+			continue
+		var d := e.global_position - pos
+		d.y = 0.0
+		var l := d.length()
+		if l < 0.01 or l > radius:
+			continue
+		e.apply_central_impulse(d / l * strength * (1.0 - l / radius) * e.mass / e.knockback_resistance)
+	var player := Game.player as Player
+	if is_instance_valid(player):
+		var d := player.global_position - pos
+		d.y = 0.0
+		var l := d.length()
+		if l > 0.01 and l < radius:
+			player.apply_push(d / l * strength * 0.6 * (1.0 - l / radius))

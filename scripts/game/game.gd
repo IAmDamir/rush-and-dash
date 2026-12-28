@@ -1,0 +1,85 @@
+extends Node
+## Global game state and "game feel" services (hitstop, slow motion, screen shake).
+## Autoloaded as `Game`.
+
+signal enemy_killed(enemy: Node3D, cause: StringName)
+signal player_died
+signal wave_started(wave: int)
+signal wave_cleared(wave: int)
+
+const ARENA_RADIUS: float = 28.0
+
+var player: Node3D = null
+var camera: Camera3D = null
+var kills: int = 0
+var wave: int = 0
+var wave_title: String = ""
+## Game-time clock in seconds: slows with hitstop and slow motion.
+var time: float = 0.0
+## The current roguelite run (null in the endless test mode).
+var run: RunState = null
+## Crash damage of launched ships (raised by the Heavy Prow upgrade).
+var launch_damage_multiplier: float = 1.0
+
+var _hitstop_until_ms: int = 0
+var _slowmo_until_ms: int = 0
+
+
+## Overall game speed. Only changed by automated playtests (--speed=N) to run faster.
+var base_time_scale: float = 1.0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--speed="):
+			base_time_scale = clampf(float(arg.get_slice("=", 1)), 0.1, 8.0)
+			Engine.max_physics_steps_per_frame = 24
+
+
+func _process(delta: float) -> void:
+	time += delta
+	var now := Time.get_ticks_msec()
+	if now < _hitstop_until_ms:
+		Engine.time_scale = 0.05 * base_time_scale
+	elif now < _slowmo_until_ms:
+		Engine.time_scale = 0.35 * base_time_scale
+	else:
+		Engine.time_scale = base_time_scale
+
+
+## Freezes the game for a few frames on impact. Duration is in real seconds.
+func hitstop(duration: float) -> void:
+	_hitstop_until_ms = maxi(_hitstop_until_ms, Time.get_ticks_msec() + int(duration * 1000.0))
+
+
+## Short slow motion, used for big moments such as long kill chains.
+func slowmo(duration: float) -> void:
+	_slowmo_until_ms = maxi(_slowmo_until_ms, Time.get_ticks_msec() + int(duration * 1000.0))
+
+
+func shake(amount: float) -> void:
+	if is_instance_valid(camera) and camera.has_method("add_trauma"):
+		camera.add_trauma(amount)
+
+
+func report_kill(enemy: Node3D, cause: StringName) -> void:
+	kills += 1
+	enemy_killed.emit(enemy, cause)
+
+
+func reset_run() -> void:
+	kills = 0
+	wave = 0
+	run = null
+	launch_damage_multiplier = 1.0
+	Fx.flashes.clear()
+	_hitstop_until_ms = 0
+	_slowmo_until_ms = 0
+	Engine.time_scale = base_time_scale
+
+
+func restart() -> void:
+	reset_run()
+	get_tree().paused = false
+	get_tree().reload_current_scene()

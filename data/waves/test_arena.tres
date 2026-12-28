@@ -1,0 +1,367 @@
+[gd_resource type="Resource" script_class="WaveSet" load_steps=58 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/wave_set.gd" id="1_set"]
+[ext_resource type="Script" path="res://scripts/data/wave_data.gd" id="2_wave"]
+[ext_resource type="Script" path="res://scripts/data/spawn_group.gd" id="3_group"]
+[ext_resource type="Resource" path="res://data/enemies/drone.tres" id="e0_drone"]
+[ext_resource type="Resource" path="res://data/enemies/gunboat.tres" id="e1_gunboat"]
+[ext_resource type="Resource" path="res://data/enemies/heavy_cruiser.tres" id="e2_heavy_cruiser"]
+[ext_resource type="Resource" path="res://data/enemies/mine_layer.tres" id="e3_mine_layer"]
+[ext_resource type="Resource" path="res://data/enemies/shield_frigate.tres" id="e4_shield_frigate"]
+[ext_resource type="Resource" path="res://data/enemies/tether_ship.tres" id="e5_tether_ship"]
+
+[sub_resource type="Resource" id="g0_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 3
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="w0"]
+script = ExtResource("2_wave")
+title = "Gunboats"
+tier = 1
+groups = Array[ExtResource("3_group")]([SubResource("g0_0")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g1_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g1_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 5
+formation = 1
+delay = 1.5
+
+[sub_resource type="Resource" id="w1"]
+script = ExtResource("2_wave")
+title = "First swarm"
+tier = 1
+groups = Array[ExtResource("3_group")]([SubResource("g1_0"), SubResource("g1_1")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g2_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 4
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="w2"]
+script = ExtResource("2_wave")
+title = "Debris field"
+tier = 1
+groups = Array[ExtResource("3_group")]([SubResource("g2_0")])
+rocks = 5
+storms = 0
+
+[sub_resource type="Resource" id="g3_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g3_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 2
+delay = 3.0
+
+[sub_resource type="Resource" id="g3_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 4
+formation = 1
+delay = 5.0
+
+[sub_resource type="Resource" id="w3"]
+script = ExtResource("2_wave")
+title = "Pincer"
+tier = 1
+groups = Array[ExtResource("3_group")]([SubResource("g3_0"), SubResource("g3_1"), SubResource("g3_2")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g4_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e4_shield_frigate")
+count = 1
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g4_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 0
+delay = 0.5
+
+[sub_resource type="Resource" id="w4"]
+script = ExtResource("2_wave")
+title = "Shields up"
+tier = 2
+groups = Array[ExtResource("3_group")]([SubResource("g4_0"), SubResource("g4_1")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g5_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e3_mine_layer")
+count = 1
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g5_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 3
+formation = 0
+delay = 2.0
+
+[sub_resource type="Resource" id="w5"]
+script = ExtResource("2_wave")
+title = "Minefield"
+tier = 2
+groups = Array[ExtResource("3_group")]([SubResource("g5_0"), SubResource("g5_1")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g6_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e5_tether_ship")
+count = 2
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g6_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 0
+delay = 1.0
+
+[sub_resource type="Resource" id="g6_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 5
+formation = 1
+delay = 3.0
+
+[sub_resource type="Resource" id="w6"]
+script = ExtResource("2_wave")
+title = "Hooked"
+tier = 2
+groups = Array[ExtResource("3_group")]([SubResource("g6_0"), SubResource("g6_1"), SubResource("g6_2")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g7_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e4_shield_frigate")
+count = 1
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g7_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 6
+formation = 1
+delay = 0.5
+
+[sub_resource type="Resource" id="g7_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 5
+formation = 1
+delay = 6.0
+
+[sub_resource type="Resource" id="w7"]
+script = ExtResource("2_wave")
+title = "Swarm and shield"
+tier = 2
+groups = Array[ExtResource("3_group")]([SubResource("g7_0"), SubResource("g7_1"), SubResource("g7_2")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g8_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e5_tether_ship")
+count = 1
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g8_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 3
+formation = 0
+delay = 1.0
+
+[sub_resource type="Resource" id="w8"]
+script = ExtResource("2_wave")
+title = "Rocks and hooks"
+tier = 2
+groups = Array[ExtResource("3_group")]([SubResource("g8_0"), SubResource("g8_1")])
+rocks = 4
+storms = 0
+
+[sub_resource type="Resource" id="g9_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e2_heavy_cruiser")
+count = 1
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g9_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 6
+formation = 1
+delay = 2.0
+
+[sub_resource type="Resource" id="w9"]
+script = ExtResource("2_wave")
+title = "Heavy metal"
+tier = 3
+groups = Array[ExtResource("3_group")]([SubResource("g9_0"), SubResource("g9_1")])
+rocks = 3
+storms = 0
+
+[sub_resource type="Resource" id="g10_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 3
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g10_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e5_tether_ship")
+count = 1
+formation = 2
+delay = 1.0
+
+[sub_resource type="Resource" id="g10_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e3_mine_layer")
+count = 1
+formation = 2
+delay = 3.0
+
+[sub_resource type="Resource" id="w10"]
+script = ExtResource("2_wave")
+title = "Storm front"
+tier = 3
+groups = Array[ExtResource("3_group")]([SubResource("g10_0"), SubResource("g10_1"), SubResource("g10_2")])
+rocks = 0
+storms = 1
+
+[sub_resource type="Resource" id="g11_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e3_mine_layer")
+count = 2
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g11_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 6
+formation = 1
+delay = 2.0
+
+[sub_resource type="Resource" id="g11_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 2
+formation = 0
+delay = 4.0
+
+[sub_resource type="Resource" id="w11"]
+script = ExtResource("2_wave")
+title = "Bowling alley"
+tier = 3
+groups = Array[ExtResource("3_group")]([SubResource("g11_0"), SubResource("g11_1"), SubResource("g11_2")])
+rocks = 4
+storms = 0
+
+[sub_resource type="Resource" id="g12_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e4_shield_frigate")
+count = 2
+formation = 2
+delay = 0.0
+
+[sub_resource type="Resource" id="g12_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e1_gunboat")
+count = 3
+formation = 0
+delay = 1.0
+
+[sub_resource type="Resource" id="g12_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e5_tether_ship")
+count = 1
+formation = 2
+delay = 4.0
+
+[sub_resource type="Resource" id="g12_3"]
+script = ExtResource("3_group")
+enemy = ExtResource("e3_mine_layer")
+count = 1
+formation = 2
+delay = 6.0
+
+[sub_resource type="Resource" id="w12"]
+script = ExtResource("2_wave")
+title = "Phalanx"
+tier = 3
+groups = Array[ExtResource("3_group")]([SubResource("g12_0"), SubResource("g12_1"), SubResource("g12_2"), SubResource("g12_3")])
+rocks = 0
+storms = 0
+
+[sub_resource type="Resource" id="g13_0"]
+script = ExtResource("3_group")
+enemy = ExtResource("e2_heavy_cruiser")
+count = 1
+formation = 0
+delay = 0.0
+
+[sub_resource type="Resource" id="g13_1"]
+script = ExtResource("3_group")
+enemy = ExtResource("e4_shield_frigate")
+count = 2
+formation = 2
+delay = 1.0
+
+[sub_resource type="Resource" id="g13_2"]
+script = ExtResource("3_group")
+enemy = ExtResource("e0_drone")
+count = 8
+formation = 1
+delay = 3.0
+
+[sub_resource type="Resource" id="w13"]
+script = ExtResource("2_wave")
+title = "Dreadnought escort"
+tier = 3
+groups = Array[ExtResource("3_group")]([SubResource("g13_0"), SubResource("g13_1"), SubResource("g13_2")])
+rocks = 2
+storms = 1
+
+[resource]
+script = ExtResource("1_set")
+waves = Array[ExtResource("2_wave")]([SubResource("w0"), SubResource("w1"), SubResource("w2"), SubResource("w3"), SubResource("w4"), SubResource("w5"), SubResource("w6"), SubResource("w7"), SubResource("w8"), SubResource("w9"), SubResource("w10"), SubResource("w11"), SubResource("w12"), SubResource("w13")])
+loop_from = 9
+loop_count_bonus = 0.25

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/heavy_cruiser.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"heavy_cruiser"
+display_name = "Heavy Cruiser"
+scene = ExtResource("2_scene")
+description = "Huge, slow and barely moves when hit. Ring volleys. Ram its engines, or smash other ships into it."
+max_health = 180.0
+mass = 10.0
+knockback_resistance = 4.0
+contact_damage = 20.0
+threat = 5
+overrides = {}

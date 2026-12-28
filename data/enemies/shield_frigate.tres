@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/shield_frigate.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"shield_frigate"
+display_name = "Shield Frigate"
+scene = ExtResource("2_scene")
+description = "Front shield blocks rams. Flank it, or knock another ship into it."
+max_health = 120.0
+mass = 4.0
+knockback_resistance = 1.6
+contact_damage = 14.0
+threat = 3
+overrides = {}

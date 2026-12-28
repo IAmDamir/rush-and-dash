@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/mine_layer.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"mine_layer"
+display_name = "Mine Layer"
+scene = ExtResource("2_scene")
+description = "Avoids you and drops mines. Knock ships into the mines."
+max_health = 60.0
+mass = 3.0
+knockback_resistance = 1.2
+contact_damage = 10.0
+threat = 2
+overrides = {}

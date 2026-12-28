@@ -1,0 +1,579 @@
+class_name Arena
+extends Node3D
+## The arena where a run is played: builds the sky, the player, camera, HUD and the
+## between-fight screens, and runs the sector route (fights, shop, repair, events, boss).
+## With --start-wave=N it instead plays every wave in order, endlessly (for testing).
+
+const PLAYER_SCENE: PackedScene = preload("res://scenes/player.tscn")
+const DEFAULT_WAVES: WaveSet = preload("res://data/waves/test_arena.tres")
+const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
+const STORM_SCENE: PackedScene = preload("res://scenes/hazards/storm_cell.tscn")
+const CLOUD_SHADER: Shader = preload("res://shaders/cloud_sea.gdshader")
+const DREADNOUGHT: EnemyData = preload("res://data/enemies/dreadnought.tres")
+
+@export var wave_set: WaveSet = DEFAULT_WAVES
+@export var spawn_warning_time: float = 0.8
+@export var wave_clear_heal: float = 10.0
+
+var _player: Player
+var _hud: Hud
+var _alive: int = 0
+var _pending_groups: int = 0
+var _wave_cleared_sent: bool = false
+var _restart_ready: bool = false
+var _env_lighting: EnvLighting
+var _screens: RunScreens
+var _endless: bool = false
+var _fight_waves: Array[int] = []
+var _fight_pos: int = 0
+var _fight_kind: int = SectorMap.Kind.FIGHT
+var _fight_scrap_start: int = 0
+
+
+func _ready() -> void:
+	Game.reset_run()
+	_build_environment()
+	_build_arena_edge()
+
+	_player = PLAYER_SCENE.instantiate()
+	add_child(_player)
+	_player.global_position = Vector3.ZERO
+	_player.reset_physics_interpolation()
+
+	var cam := FollowCamera.new()
+	add_child(cam)
+	cam.make_current()
+
+	_hud = Hud.new()
+	add_child(_hud)
+	_hud.bind_player(_player)
+	_screens = RunScreens.new()
+	add_child(_screens)
+
+	Game.enemy_killed.connect(_on_enemy_killed)
+	Game.player_died.connect(_on_player_died)
+	var seed_value := 0
+	var start_stop := 1
+	var test_upgrades: PackedStringArray = []
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--start-wave="):
+			_endless = true
+			Game.wave = maxi(int(arg.get_slice("=", 1)) - 1, 0)
+		elif arg.begins_with("--seed="):
+			seed_value = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--start-stop="):
+			start_stop = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--upgrades="):
+			test_upgrades = arg.get_slice("=", 1).split(",", false)
+	if "--autopilot" in OS.get_cmdline_user_args():
+		var pilot := Autopilot.new()
+		pilot.player = _player
+		add_child(pilot)
+	if _endless:
+		_start_next_wave.call_deferred()
+	else:
+		Game.run = RunState.new(seed_value)
+		# Testing: start further along the route, with chosen upgrades.
+		if start_stop > 1:
+			Game.run.row = mini(start_stop, Game.run.map.stop_count()) - 2
+			Game.run.col = 0
+			Game.run.stops_cleared = Game.run.row + 1
+		for id in test_upgrades:
+			if Upgrades.CATALOGUE.has(StringName(id)):
+				Upgrades.apply(_player, StringName(id))
+		_hud.set_run_info(Game.run)
+		_show_map.call_deferred()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _screens.is_open:
+		return
+	if not _restart_ready:
+		return
+	if event.is_action_pressed("restart"):
+		Game.restart()
+
+
+# --- Run flow -------------------------------------------------------------------------
+
+func _show_map() -> void:
+	_hud.set_run_info(Game.run)
+	_screens.show_map(Game.run, _enter_stop)
+
+
+func _enter_stop(stop: Dictionary) -> void:
+	var run := Game.run
+	run.move_to(stop)
+	_hud.set_run_info(run)
+	var tier := _tier_for_row(run.row)
+	match stop.kind:
+		SectorMap.Kind.FIGHT:
+			_start_fight(_pick_waves(tier, 3 if run.row <= 1 else 4), SectorMap.Kind.FIGHT)
+		SectorMap.Kind.ELITE:
+			_start_fight(_pick_waves(mini(tier + 1, 3), 4), SectorMap.Kind.ELITE)
+		SectorMap.Kind.BOSS:
+			_start_boss()
+		SectorMap.Kind.SHOP:
+			var offers := Upgrades.roll(3, _player.upgrades, 0.45, run.rng)
+			_screens.show_shop(run, _player, offers, _stop_done)
+		SectorMap.Kind.REPAIR:
+			_screens.show_repair(_player, _stop_done)
+		SectorMap.Kind.EVENT:
+			_run_event()
+
+
+func _stop_done(_result: Variant = null) -> void:
+	Game.run.stops_cleared += 1
+	_hud.set_run_info(Game.run)
+	_show_map()
+
+
+func _tier_for_row(row: int) -> int:
+	if row <= 1:
+		return 1
+	return 2 if row <= 4 else 3
+
+
+## `count` waves of a tier, avoiding waves already fought this run when possible.
+func _pick_waves(tier: int, count: int) -> Array[int]:
+	var run := Game.run
+	var fresh: Array[int] = []
+	var all: Array[int] = []
+	for i in wave_set.waves.size():
+		if wave_set.waves[i].tier == tier:
+			all.append(i)
+			if not run.used_waves.has(i):
+				fresh.append(i)
+	var out: Array[int] = []
+	for k in count:
+		var pool := fresh if not fresh.is_empty() else all
+		var pick: int = pool[run.rng.randi() % pool.size()]
+		fresh.erase(pick)
+		out.append(pick)
+		run.used_waves.append(pick)
+	return out
+
+
+func _start_fight(waves: Array[int], kind: int) -> void:
+	_fight_waves = waves
+	_fight_pos = 0
+	_fight_kind = kind
+	_fight_scrap_start = Game.run.scrap_earned
+	_start_wave(wave_set.waves[_fight_waves[0]], _fight_count_mult())
+
+
+## Fights grow along the route; elites bring extra ships on top.
+func _fight_count_mult() -> float:
+	var m := 1.0 + 0.12 * maxi(Game.run.row, 0) + 0.06 * _fight_pos
+	return m * (1.25 if _fight_kind == SectorMap.Kind.ELITE else 1.0)
+
+
+func _start_boss() -> void:
+	_fight_waves = []
+	_fight_pos = 0
+	_fight_kind = SectorMap.Kind.BOSS
+	_fight_scrap_start = Game.run.scrap_earned
+	for h in get_tree().get_nodes_in_group("hazards"):
+		h.call("remove")
+	Game.wave += 1
+	Game.wave_title = "Dreadnought"
+	_wave_cleared_sent = false
+	Game.wave_started.emit(Game.wave)
+	_pending_groups = 1
+	# Opposite side of the arena from the player, far enough that the long hull starts clear.
+	var p := -_player.global_position.normalized() * 17.0 if _player.global_position.length() > 1.0 else Vector3(0, 0, -17)
+	var boss := await _spawn_enemy(DREADNOUGHT, p, 1.6)
+	_pending_groups = 0
+	if boss != null:
+		_hud.bind_boss(boss as Dreadnought)
+	_check_wave_cleared()
+
+
+func _fight_won() -> void:
+	for h in get_tree().get_nodes_in_group("hazards"):
+		h.call("remove")
+	var run := Game.run
+	if _fight_kind == SectorMap.Kind.BOSS:
+		run.won = true
+		run.stops_cleared += 1
+		await get_tree().create_timer(2.5, false).timeout
+		_end_run(true)
+		return
+	var elite := _fight_kind == SectorMap.Kind.ELITE
+	run.add_scrap(40 if elite else 20)
+	var earned := run.scrap_earned - _fight_scrap_start
+	await get_tree().create_timer(1.2, false).timeout
+	if _player.is_dead:
+		return
+	var choices := Upgrades.roll(3, _player.upgrades, 0.65 if elite else 0.2, run.rng)
+	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Choose an upgrade" % earned,
+		choices, _player, 15, func(id: StringName) -> void:
+			if id == &"":
+				run.add_scrap(15)
+			_stop_done())
+
+
+func _run_event() -> void:
+	var run := Game.run
+	var events := ["derelict", "tinkerer", "beacon", "ion_storm"]
+	var id: String = events[run.rng.randi() % events.size()]
+	var ev: Dictionary
+	match id:
+		"derelict":
+			ev = {"title": "DERELICT FREIGHTER", "text": "A gutted freighter drifts in the clouds, its cargo bay still sealed. Cutting it open will be messy.",
+				"options": [{"label": "Cut it open", "desc": "+45 scrap. Take 15 hull damage."}, {"label": "Fly on", "desc": "Nothing happens."}]}
+		"tinkerer":
+			ev = {"title": "BLACK-MARKET TINKERER", "text": "A tinkerer in a patched-up skiff offers to bolt something experimental onto your hull. No refunds.",
+				"options": [{"label": "Pay 40 scrap", "desc": "Get a random rare upgrade.", "enabled": run.scrap >= 40}, {"label": "Decline", "desc": "Nothing happens."}]}
+		"beacon":
+			ev = {"title": "DISTRESS BEACON", "text": "A beacon pings from a cloud bank. Could be survivors with something to trade. Could be bait.",
+				"options": [{"label": "Answer it", "desc": "Fight an ambush. Win a rare upgrade pick."}, {"label": "Ignore it", "desc": "Nothing happens."}]}
+		_:
+			ev = {"title": "ION STORM", "text": "A charged storm front blocks the route. Riding through it would scorch the hull, but the charge could tune your capacitors.",
+				"options": [{"label": "Ride it out", "desc": "Take 20 hull damage. Gain Fast Recharge."}, {"label": "Go around", "desc": "Nothing happens."}]}
+	_screens.show_event(ev, _resolve_event.bind(id))
+
+
+func _resolve_event(choice: int, id: String) -> void:
+	var run := Game.run
+	var player := _player
+	if choice != 0:
+		_stop_done()
+		return
+	match id:
+		"derelict":
+			run.add_scrap(45)
+			player.lose_hull(15.0)
+			_stop_done()
+		"tinkerer":
+			run.scrap -= 40
+			var pick := Upgrades.roll(1, player.upgrades, 1.0, run.rng)
+			if not pick.is_empty():
+				Upgrades.apply(player, pick[0])
+				_hud.show_message("Installed: " + str(Upgrades.info(pick[0]).name))
+			_stop_done()
+		"beacon":
+			_start_fight(_pick_waves(_tier_for_row(run.row), 1), SectorMap.Kind.ELITE)
+		_:
+			player.lose_hull(20.0)
+			if player.has_upgrade(&"fast_recharge") < int(Upgrades.info(&"fast_recharge").max):
+				Upgrades.apply(player, &"fast_recharge")
+			else:
+				run.add_scrap(30)
+			_stop_done()
+
+
+func _end_run(won: bool) -> void:
+	var run := Game.run
+	var best := run.record_result(Game.kills)
+	var names: Array[String] = []
+	for id: StringName in _player.upgrades:
+		var n := int(_player.upgrades[id])
+		names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
+	var lines: Array[String] = [
+		"Stops cleared: %d / %d" % [run.stops_cleared, run.map.stop_count()],
+		"Kills: %d   ·   Scrap earned: %d   ·   Time: %s" % [Game.kills, run.scrap_earned, run.elapsed_text()],
+		"Upgrades: " + (", ".join(names) if not names.is_empty() else "none"),
+	]
+	var best_line := "Best: %d stops  ·  %d kills  ·  Sectors cleared: %d of %d runs" % [best.best_stops, best.best_kills, best.wins, best.runs]
+	_screens.show_end(won, lines, best_line, Game.restart)
+
+
+# --- Waves -------------------------------------------------------------------------
+
+## Endless test mode (--start-wave=N): every wave in order, looping.
+func _start_next_wave() -> void:
+	if _player.is_dead:
+		return
+	var index := Game.wave
+	_start_wave(wave_set.get_wave(index), wave_set.count_multiplier(index))
+
+
+func _start_wave(wave: WaveData, count_mult: float) -> void:
+	if _player.is_dead:
+		return
+	Game.wave += 1
+	_wave_cleared_sent = false
+	Game.wave_title = wave.title
+	Game.wave_started.emit(Game.wave)
+	_hud.set_fight_progress(_fight_pos + 1, _fight_waves.size())
+	_set_up_hazards(wave)
+	_pending_groups = wave.groups.size()
+	for group in wave.groups:
+		_spawn_group(group, count_mult)
+
+
+func _spawn_group(group: SpawnGroup, count_mult: float) -> void:
+	if group.delay > 0.0:
+		await get_tree().create_timer(group.delay, false).timeout
+	if _player.is_dead:
+		return
+	var points := _formation_points(group.formation, ceili(group.count * count_mult))
+	for p in points:
+		_spawn_enemy(group.enemy, p)
+		await get_tree().create_timer(0.08, false).timeout
+	_pending_groups -= 1
+	_check_wave_cleared()
+
+
+func _formation_points(formation: SpawnGroup.Formation, count: int) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	match formation:
+		SpawnGroup.Formation.CLUSTER:
+			var center := _pick_spawn_point()
+			for i in count:
+				var a := TAU * float(i) / float(count) + randf() * 0.3
+				var r := 1.2 + 0.9 * float(i % 3)
+				points.append(_clamp_to_arena(center + Vector3(cos(a) * r, 0.0, sin(a) * r)))
+		SpawnGroup.Formation.EDGE:
+			# Spread around the rim, starting on the side away from the player.
+			var away := -_player.global_position
+			var base := atan2(away.z, away.x) if away.length() > 1.0 else randf() * TAU
+			for i in count:
+				var a := base + (float(i) - float(count - 1) * 0.5) * 0.7
+				var r := Game.ARENA_RADIUS * 0.82
+				points.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
+		_:
+			for i in count:
+				points.append(_pick_spawn_point())
+	return points
+
+
+func _clamp_to_arena(p: Vector3) -> Vector3:
+	var limit := Game.ARENA_RADIUS * 0.85
+	return p.limit_length(limit)
+
+
+func _pick_spawn_point() -> Vector3:
+	var best := Vector3.ZERO
+	for attempt in 12:
+		var angle := randf() * TAU
+		var r := randf_range(Game.ARENA_RADIUS * 0.45, Game.ARENA_RADIUS * 0.8)
+		var p := Vector3(cos(angle) * r, 0.0, sin(angle) * r)
+		best = p
+		if p.distance_to(_player.global_position) > 12.0:
+			break
+	return best
+
+
+func _spawn_enemy(enemy_data: EnemyData, pos: Vector3, warning: float = -1.0) -> Enemy:
+	_alive += 1
+	var t := spawn_warning_time if warning < 0.0 else warning
+	Fx.spawn_marker(self, pos, t)
+	await get_tree().create_timer(t, false).timeout
+	if _player.is_dead:
+		return null
+	return spawn_enemy_now(enemy_data, pos, false)
+
+
+## Spawns a ship immediately (e.g. drones launched by the boss). `count_it` adds it to
+## the ships the wave waits for (already done by _spawn_enemy).
+func spawn_enemy_now(enemy_data: EnemyData, pos: Vector3, count_it: bool = true) -> Enemy:
+	if count_it:
+		_alive += 1
+	var enemy: Enemy = enemy_data.scene.instantiate()
+	enemy.data = enemy_data
+	add_child(enemy)
+	enemy.global_position = pos
+	# Face the player so ships don't spawn showing their backs.
+	var to_player := _player.global_position - pos
+	enemy.rotation.y = atan2(-to_player.x, -to_player.z)
+	enemy.reset_physics_interpolation()
+	return enemy
+
+
+# --- Hazards ------------------------------------------------------------------------
+
+func _set_up_hazards(wave: WaveData) -> void:
+	for h in get_tree().get_nodes_in_group("hazards"):
+		h.call("remove")
+	var placed: Array[Vector3] = []
+	for i in wave.rocks:
+		var p := _hazard_point(placed, 6.0, Game.ARENA_RADIUS * 0.8)
+		placed.append(p)
+		var rock: FloatingRock = ROCK_SCENE.instantiate()
+		rock.radius = randf_range(1.2, 2.2)
+		add_child(rock)
+		rock.global_position = p
+		rock.reset_physics_interpolation()
+	for i in wave.storms:
+		var p := _hazard_point(placed, 9.0, Game.ARENA_RADIUS * 0.55)
+		placed.append(p)
+		var storm: StormCell = STORM_SCENE.instantiate()
+		add_child(storm)
+		storm.global_position = p
+
+
+## A point away from the player and from already placed hazards.
+func _hazard_point(placed: Array[Vector3], spacing: float, max_r: float) -> Vector3:
+	var best := Vector3.ZERO
+	for attempt in 30:
+		var a := randf() * TAU
+		var r := sqrt(randf()) * max_r
+		var p := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		best = p
+		if p.distance_to(_player.global_position) < 8.0:
+			continue
+		var ok := true
+		for q in placed:
+			if p.distance_to(q) < spacing:
+				ok = false
+				break
+		if ok:
+			return p
+	return best
+
+
+func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
+	_alive -= 1
+	if Game.run != null:
+		var e := enemy as Enemy
+		var threat := e.data.threat if e != null and e.data != null else 1
+		var scrap := ceili(threat * 2 * (1.25 if _player.has_upgrade(&"salvager") > 0 else 1.0))
+		Game.run.add_scrap(scrap)
+		_hud.set_run_info(Game.run)
+	_check_wave_cleared()
+
+
+func _check_wave_cleared() -> void:
+	if _alive > 0 or _pending_groups > 0 or _player.is_dead or _wave_cleared_sent:
+		return
+	_wave_cleared_sent = true
+	Game.wave_cleared.emit(Game.wave)
+	_player.heal(wave_clear_heal)
+	for m in get_tree().get_nodes_in_group("mines"):
+		(m as Mine).fizzle()
+	if _endless:
+		await get_tree().create_timer(1.6, false).timeout
+		_start_next_wave()
+		return
+	_fight_pos += 1
+	if _fight_pos < _fight_waves.size():
+		await get_tree().create_timer(1.6, false).timeout
+		_start_wave(wave_set.waves[_fight_waves[_fight_pos]], _fight_count_mult())
+	else:
+		_fight_won()
+
+
+func _on_player_died() -> void:
+	await get_tree().create_timer(1.4, true, false, true).timeout
+	_restart_ready = true
+	if Game.run != null:
+		_end_run(false)
+	else:
+		var lines: Array[String] = ["Reached wave %d  ·  %d kills" % [Game.wave, Game.kills]]
+		_screens.show_end(false, lines, "", Game.restart)
+
+
+# --- World -------------------------------------------------------------------------
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.10, 0.12, 0.24)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.55, 0.75)
+	env.ambient_light_energy = 0.6
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.8
+	env.glow_bloom = 0.1
+	env.glow_hdr_threshold = 1.0
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.88, 0.75)
+	sun.light_energy = 1.3
+	sun.rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+	sun.shadow_enabled = false
+	add_child(sun)
+
+	var clouds := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(500, 500)
+	clouds.mesh = plane
+	var mat := ShaderMaterial.new()
+	mat.shader = CLOUD_SHADER
+	mat.set_shader_parameter("arena_radius", Game.ARENA_RADIUS)
+	clouds.material_override = mat
+	clouds.position = Vector3(0.0, -12.0, 0.0)
+	add_child(clouds)
+	_env_lighting = EnvLighting.new()
+	add_child(_env_lighting)
+	_env_lighting.materials.append(mat)
+
+
+func _build_arena_edge() -> void:
+	# Glowing boundary ring: beyond it ships fall into the clouds.
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = Game.ARENA_RADIUS - 0.12
+	torus.outer_radius = Game.ARENA_RADIUS + 0.12
+	torus.rings = 128
+	torus.ring_segments = 4
+	ring.mesh = torus
+	ring.scale = Vector3(1.0, 0.3, 1.0)
+	ring.position = Vector3(0.0, -0.6, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.5, 0.9, 1.4, 0.55)
+	ring.material_override = mat
+	add_child(ring)
+
+	# Marker buoys around the edge for a sense of scale and motion.
+	var buoy_mesh := CylinderMesh.new()
+	buoy_mesh.top_radius = 0.18
+	buoy_mesh.bottom_radius = 0.3
+	buoy_mesh.height = 0.6
+	buoy_mesh.radial_segments = 6
+	var buoy_mat := ShipMeshes.make_glow_material(Color(0.45, 0.85, 1.0), 2.0)
+	var count := 36
+	for i in count:
+		var a := TAU * float(i) / float(count)
+		var b := MeshInstance3D.new()
+		b.mesh = buoy_mesh
+		b.material_override = buoy_mat
+		b.position = Vector3(cos(a) * Game.ARENA_RADIUS, -0.5, sin(a) * Game.ARENA_RADIUS)
+		add_child(b)
+
+	# Faint grid under the play area so movement reads clearly.
+	var grid := MeshInstance3D.new()
+	var gplane := PlaneMesh.new()
+	gplane.size = Vector2(Game.ARENA_RADIUS * 2.0, Game.ARENA_RADIUS * 2.0)
+	grid.mesh = gplane
+	grid.position = Vector3(0.0, -1.0, 0.0)
+	var gmat := ShaderMaterial.new()
+	var gshader := Shader.new()
+	gshader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform float radius = 28.0;
+uniform vec4 flash_pos[9];
+uniform vec4 flash_col[9];
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 g = abs(fract(wp.xz / 4.0 - 0.5) - 0.5) / fwidth(wp.xz / 4.0);
+	float line = 1.0 - min(min(g.x, g.y), 1.0);
+	float d = length(wp.xz);
+	float fade = smoothstep(radius, radius - 6.0, d);
+	vec3 glow = vec3(0.0);
+	for (int i = 0; i < 9; i++) {
+		float r = flash_pos[i].w;
+		if (r <= 0.0) continue;
+		float fall = 1.0 - smoothstep(0.0, r, distance(wp.xz, flash_pos[i].xz));
+		glow += flash_col[i].rgb * fall * fall;
+	}
+	// Flashes make the grid lines flare and wash the floor faintly.
+	ALBEDO = vec3(0.35, 0.6, 0.9) * line * fade * 0.35 + glow * (line * 3.0 + 0.25) * fade;
+	ALPHA = 1.0;
+}
+"""
+	gmat.shader = gshader
+	gmat.set_shader_parameter("radius", Game.ARENA_RADIUS)
+	grid.material_override = gmat
+	add_child(grid)
+	_env_lighting.materials.append(gmat)

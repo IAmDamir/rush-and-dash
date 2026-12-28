@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/dreadnought.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"dreadnought"
+display_name = "Dreadnought"
+scene = ExtResource("2_scene")
+description = "Sector boss. Armored hull deflects rams; destroy its four engines from behind."
+max_health = 480.0
+mass = 60.0
+knockback_resistance = 25.0
+contact_damage = 2.0
+threat = 20
+overrides = {}
