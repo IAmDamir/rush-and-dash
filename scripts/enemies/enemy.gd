@@ -9,7 +9,7 @@ signal died(enemy: Enemy)
 
 @export var max_health: float = 50.0
 @export var knockback_resistance: float = 1.0   ## divides knockback; heavy ships use > 1
-@export var collision_damage_per_speed: float = 1.8
+@export var collision_damage_per_speed: float = 1.3   ## a crash hurts, but less than a dash
 @export var launch_control_lock: float = 0.6     ## seconds without AI control after a hit
 @export var hit_color: Color = Color(1.0, 0.5, 0.25)
 @export var contact_damage: float = 12.0        ## damage to the player on side/rear contact
@@ -27,6 +27,16 @@ var is_dead: bool = false
 
 ## At or below this share of its hull a ship is crippled: slow, smoking, one small hit
 ## from death. A perfect dash leaves most basic ships in this state.
+## Veterans turn up from sector 2 on. Each kind has its own answer to a dash:
+##  anchored - cannot be thrown, and ships thrown at it just bounce off. Use rocks, or stagger it
+##  jinking  - jets out of the lane of a dash that comes from far away, then needs time to recover
+##  volatile - its wreck explodes and hurts everyone near, you too: mind where you throw it
+const JINK_FROM := 5.4         ## a dash that starts closer than this always connects
+const JINK_WAIT := 4.5
+const VOLATILE_BLAST := 3.8
+const VOLATILE_PLAYER := 11.0
+const VOLATILE_SHIPS := 24.0
+const LIMPET_TIME := 0.9
 const CRIPPLED_AT := 0.3
 ## Damage share that gets through while a Shield Frigate covers the ship.
 const COVER := 0.5
@@ -56,6 +66,18 @@ var _last_knock_speed: float = 0.0
 var _control_lock_left: float = 0.0
 var _hull_material: StandardMaterial3D
 var _visual: Node3D
+## The special state shown on the ship and around it, see StateLook.
+var look: StringName = &""
+var veteran: StringName = &""       ## "", anchored, jinking or volatile
+var _jink_wait: float = 0.0
+var _dash_seen: int = -1
+var _limpet: float = 0.0            ## damage of a Limpet Charge on this ship (0 = none)
+var _limpet_left: float = 0.0
+var _limpet_node: Node3D = null
+var _lock: LockMark = null
+var _lock_until: float = -1.0      ## Game.time
+var _pulled_until: float = -1.0
+var _burning_until: float = -1.0
 
 
 func _ready() -> void:
@@ -84,6 +106,8 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	_visual = $Visual
 	_build_visual()
+	if veteran != &"":
+		ShipMeshes.build_veteran(_visual, veteran, hit_radius() + 0.35)
 	_spawn_in()
 
 
@@ -140,12 +164,28 @@ func dash_bonus() -> float:
 	return 1.0
 
 
+## Damage multiplier for one weak point. By default all share dash_bonus().
+func point_bonus(_i: int) -> float:
+	return dash_bonus()
+
+
+## Override: true if a dash along `dir` that reaches point `i` is stopped there. `lateral` is how
+## far off the dash's center line the point lies.
+func guards_point(_i: int, _dir: Vector3, _lateral: float) -> bool:
+	return false
+
+
+## Override: what happens to a player whose dash was stopped by a guarded point.
+func on_guarded(_player: Player, _dir: Vector3) -> void:
+	pass
+
+
 ## Override: dash charge the player gets back when this ship dies.
 func dash_refund() -> float:
 	return 0.0
 
 
-## Override: how far from the center blasts and wingmen still touch the hull.
+## Override: how far from the center blasts and drones still touch the hull.
 func hit_radius() -> float:
 	return 0.8
 
@@ -157,6 +197,11 @@ func on_shield_hit(_contact: Vector3, _was_dash: bool) -> void:
 
 func _physics_process(delta: float) -> void:
 	_process_ricochet(delta)
+	_update_look()
+	if _limpet > 0.0:
+		_limpet_left -= delta
+		if _limpet_left <= 0.0:
+			_set_off_limpet()
 	if is_dead:
 		_process_wreck(delta)
 		return
@@ -166,6 +211,8 @@ func _physics_process(delta: float) -> void:
 	if flat.length() > Game.ARENA_RADIUS + 1.0 and can_fall():
 		_fall_off_edge()
 		return
+	if veteran == &"jinking":
+		_watch_for_dash(delta)
 	if _control_lock_left <= 0.0:
 		_ai(delta)
 	if is_crippled():
@@ -173,6 +220,155 @@ func _physics_process(delta: float) -> void:
 		if _smoke_wait <= 0.0:
 			_smoke_wait = 0.22
 			Fx.burst(self, global_position, Color(1.0, 0.45, 0.15), 3, 3.5, 0.16)
+
+
+## The one special state this ship shows right now, the most important one first.
+func _current_look() -> StringName:
+	if is_dead:
+		if veteran == &"volatile":
+			return &"volatile"
+		return &"armed" if blast_on_explode > 0.0 or _limpet > 0.0 else &"thrown"
+	if _limpet > 0.0:
+		return &"armed"
+	if is_locked():
+		return &"locked"
+	if Game.time < _burning_until:
+		return &"burning"
+	if is_crippled():
+		return &"crippled"
+	if Game.time < _pulled_until:
+		return &"pulled"
+	if _ricochet_crashes > 0:
+		return &"thrown"
+	if is_enraged():
+		return &"enraged"
+	if is_covered():
+		return &"covered"
+	if Game.is_focused():
+		return &"slowed"
+	if veteran == &"jinking" and _jink_wait > 0.0:
+		return &""   # spent: now it can be caught
+	return veteran
+
+
+func _update_look() -> void:
+	if is_locked() == (_lock == null):
+		_update_lock_mark()
+	var now := _current_look()
+	if now != look:
+		look = now
+		StateLook.apply(_visual, now)
+
+
+## Override: true while the ship acts on another ship's order.
+func is_enraged() -> bool:
+	return false
+
+
+## Jinking ships dodge a dash that starts far away. Up close they have no time to.
+func _watch_for_dash(delta: float) -> void:
+	_jink_wait -= delta
+	var player := Game.player as Player
+	if not is_instance_valid(player) or not player.is_dashing or int(player.stats.dashes) == _dash_seen:
+		return
+	_dash_seen = int(player.stats.dashes)
+	if _jink_wait > 0.0 or _control_lock_left > 0.0:
+		return
+	var dir := player.get_forward()
+	var rel := global_position - player.global_position
+	rel.y = 0.0
+	var ahead := rel.dot(dir)
+	var side := rel - dir * ahead
+	if ahead < JINK_FROM or ahead > 15.0 or side.length() > 2.8:
+		return
+	_jink_wait = JINK_WAIT
+	_control_lock_left = 0.28
+	var out := side.normalized() if side.length() > 0.15 else Vector3(-dir.z, 0.0, dir.x) * (1.0 if randf() < 0.5 else -1.0)
+	linear_velocity = out * 23.0
+	player.stats["jinks"] = int(player.stats.get("jinks", 0)) + 1
+	var tint := StateLook.tint(&"jinking")
+	Fx.burst(self, global_position - out * 1.2, tint, 12, 10.0, 0.13)
+	Fx.flash(self, global_position, tint, 3.0, 7.0, 0.25)
+	Fx.warp(global_position, 3.5, 1.0, 0.3)
+
+
+## Limpet Charge: a bomb this ship carries until it crashes or time runs out.
+func plant_charge(damage: float) -> void:
+	if is_dead or _limpet > 0.0:
+		return
+	_limpet = damage
+	_limpet_left = LIMPET_TIME
+	_limpet_node = Node3D.new()
+	_limpet_node.position.y = 1.0
+	_visual.add_child(_limpet_node)
+	ShipMeshes.build_mine(_limpet_node, 0.38)
+	Fx.flash(self, global_position, StateLook.tint(&"armed"), 3.0, 6.0, 0.2)
+
+
+func _set_off_limpet() -> void:
+	var damage := _limpet
+	_limpet = 0.0
+	if is_instance_valid(_limpet_node):
+		_limpet_node.queue_free()
+	var player := Game.player as Player
+	if is_instance_valid(player) and damage > 0.0:
+		player.limpet_blast(self, damage)
+
+
+## Heavy Prow: no control for a while, whatever kind of ship it is.
+func stagger(duration: float) -> void:
+	if is_dead:
+		return
+	_control_lock_left = maxf(_control_lock_left, duration)
+	Fx.ring(self, global_position, Color(1.0, 0.9, 0.5), hit_radius() + 1.6, 0.3)
+
+
+func uncover() -> void:
+	_covered_until = -1.0
+
+
+func is_anchored() -> bool:
+	return veteran == &"anchored" and not is_dead
+
+
+func set_pulled() -> void:
+	_pulled_until = Game.time + 0.15
+
+
+func set_burning() -> void:
+	_burning_until = Game.time + 0.5
+
+
+## Target Lock: the player's next dash on this ship counts as perfect wherever it lands.
+func lock_on() -> void:
+	_lock_until = Game.time + Upgrades.LOCK_TIME
+	Fx.ring(self, global_position, StateLook.tint(&"locked"), hit_radius() + 2.2, 0.25)
+	Fx.flash(self, global_position, StateLook.tint(&"locked"), 3.5, 7.0, 0.3)
+	Fx.warp(global_position, hit_radius() + 3.0, 0.9, 0.35)
+
+
+func is_locked() -> bool:
+	return not is_dead and Game.time < _lock_until
+
+
+## Spends the mark. Returns false if there was none.
+func use_lock() -> bool:
+	if not is_locked():
+		return false
+	_lock_until = -1.0
+	var player := Game.player as Player
+	if is_instance_valid(player):
+		player.stats["locks_used"] = int(player.stats.get("locks_used", 0)) + 1
+	Fx.ring(self, global_position, StateLook.tint(&"locked"), hit_radius() + 3.5, 0.3)
+	return true
+
+
+func _update_lock_mark() -> void:
+	if _lock != null:
+		_lock.queue_free()
+		_lock = null
+	else:
+		_lock = LockMark.put_on(self)
 
 
 ## Tiny ships die to anything, so only real hulls count as crippled.
@@ -247,6 +443,13 @@ func is_wreck() -> bool:
 func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	if is_dead:
 		return false
+	if veteran == &"anchored":
+		# It takes the hit and stays where it is, still in control.
+		apply_central_impulse(knockback * mass / knockback_resistance * 0.08)
+		_last_knock_speed = 0.0
+		_control_lock_left = maxf(_control_lock_left, 0.12)
+		Fx.ring(self, global_position, StateLook.tint(&"anchored"), hit_radius() + 1.0, 0.2)
+		return take_damage(damage, cause)
 	apply_central_impulse(knockback * mass / knockback_resistance)
 	_last_knock_speed = knockback.length() / knockback_resistance
 	apply_torque_impulse(Vector3.UP * randf_range(-1.0, 1.0) * knockback.length() * 0.3 * mass)
@@ -259,7 +462,7 @@ func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> 
 ## on until `crashes` is used up. Works on a ship that was just destroyed too: its wreck
 ## flies on. Returns false if there is nothing to hit.
 func ricochet(crashes: int, from: Enemy = null) -> bool:
-	if crashes <= 0 or not can_fall() or (is_dead and not is_wreck()):
+	if crashes <= 0 or veteran == &"anchored" or not can_fall() or (is_dead and not is_wreck()):
 		return false
 	var best: Enemy = null
 	var best_d := RICOCHET_RANGE
@@ -359,6 +562,7 @@ func _break_armor_layer(plates: Array) -> void:
 		var xform := p.global_transform
 		p.get_parent().remove_child(p)
 		get_tree().current_scene.add_child(p)
+		StateLook.apply(p, &"")
 		p.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		p.global_transform = xform
 		var out := xform.origin - global_position
@@ -379,11 +583,16 @@ func _on_body_entered(body: Node) -> void:
 		if not is_dead:
 			(body as Player).receive_contact(self)
 		return
+	if _limpet > 0.0 and _limpet_left < LIMPET_TIME - 0.06 and (body is FloatingRock or body is Enemy):
+		_set_off_limpet.call_deferred()
 	if body is FloatingRock:
 		_hit_rock(body as FloatingRock)
 		return
 	var other := body as Enemy
 	if other == null or other.is_dead:
+		return
+	if other.is_anchored() and (is_wreck() or is_launched()):
+		_bounce_off_anchor(other)
 		return
 	if is_dead:
 		if _wreck_left > 0.0:
@@ -410,13 +619,34 @@ func _on_body_entered(body: Node) -> void:
 	Fx.number(self, contact, other.shown_damage(dmg), Color(1.0, 0.85, 0.4))
 	Game.shake(0.2)
 	Game.hitstop(0.03)
-	# Pass the launch on so collisions can chain like billiards.
-	other._launched_left = maxf(other._launched_left, 0.6)
-	other._control_lock_left = maxf(other._control_lock_left, launch_control_lock)
+	# Only a hard crash passes the launch on. A bump just shakes the other ship for a moment.
+	if thrown or rel_speed > 16.0:
+		other._launched_left = maxf(other._launched_left, 0.6)
+		other._control_lock_left = maxf(other._control_lock_left, launch_control_lock)
+	else:
+		other._control_lock_left = maxf(other._control_lock_left, 0.15)
 	other.take_damage(dmg, &"collision")
 	if thrown:
 		_pass_ricochet(other)
 	take_damage(own, &"collision")
+
+
+## An anchored ship does not budge: what is thrown at it takes the crash alone.
+func _bounce_off_anchor(anchor: Enemy) -> void:
+	var tint := StateLook.tint(&"anchored")
+	var contact := (global_position + anchor.global_position) * 0.5
+	Fx.ring(self, contact, tint, 2.6, 0.22)
+	Fx.burst(self, contact, tint, 10, 9.0, 0.12)
+	Fx.flash(self, contact, tint, 3.0, 6.0, 0.2)
+	var speed := linear_velocity.length()
+	_ricochet_target = null
+	_ricochet_crashes = 0
+	if is_dead:
+		_wreck_left = 0.0
+		_explode()
+	elif speed > 5.0:
+		_launched_left = 0.0
+		take_damage(speed * collision_damage_per_speed, &"collision")
 
 
 func die(cause: StringName) -> void:
@@ -440,10 +670,36 @@ func _explode() -> void:
 	Fx.ring(self, global_position, hit_color, 4.5, 0.35)
 	Fx.flash(self, global_position, Color(1.0, 0.6, 0.3), 7.0, 11.0, 0.45)
 	Fx.shockwave(self, global_position, 5.0, 6.0, self)
+	if veteran == &"volatile":
+		_volatile_blast()
+	if _limpet > 0.0:
+		_set_off_limpet()
 	var player := Game.player as Player
 	if blast_on_explode > 0.0 and is_instance_valid(player):
 		player.chain_blast.call_deferred(global_position, blast_radius, blast_on_explode)
 	queue_free()
+
+
+func _volatile_blast() -> void:
+	var tint := StateLook.tint(&"volatile")
+	Fx.ring(self, global_position, tint, VOLATILE_BLAST, 0.35)
+	Fx.burst(self, global_position, tint, 26, 14.0, 0.26)
+	Fx.flash(self, global_position, tint, 8.0, 12.0, 0.4)
+	Fx.warp(global_position, VOLATILE_BLAST * 1.6, 1.7, 0.4)
+	Game.shake(0.3)
+	var player := Game.player as Player
+	if is_instance_valid(player) and not player.is_dead:
+		var off := player.global_position - global_position
+		off.y = 0.0
+		if off.length() < VOLATILE_BLAST and not player.is_invulnerable():
+			player.take_damage(VOLATILE_PLAYER, player.global_position)
+			player.apply_push(off.normalized() * 12.0)
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e == self or e.is_dead or e.global_position.distance_to(global_position) > VOLATILE_BLAST + e.hit_radius():
+			continue
+		Fx.number(self, e.global_position, e.shown_damage(VOLATILE_SHIPS), tint)
+		e.take_damage.call_deferred(VOLATILE_SHIPS, &"volatile")
 
 
 ## A ship killed at speed keeps flying as a burning wreck for a moment.
@@ -496,7 +752,7 @@ func _wreck_hit(other: Enemy) -> void:
 	_wreck_left = 0.0
 	var rel_speed := (linear_velocity - other.linear_velocity).length()
 	_count_crash(other)
-	var dmg := maxf(rel_speed * collision_damage_per_speed * 1.5, 25.0)
+	var dmg := maxf(rel_speed * collision_damage_per_speed * 1.2, 18.0)
 	if _ricochet_crashes > 0:
 		dmg = maxf(dmg, float(Upgrades.DAMAGE[&"ricochet"]))
 	var contact := (global_position + other.global_position) * 0.5

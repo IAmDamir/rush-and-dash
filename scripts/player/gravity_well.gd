@@ -17,9 +17,8 @@ static func open(from: Node, at: Vector3) -> void:
 	var w := GravityWell.new()
 	from.get_tree().current_scene.add_child(w)
 	w.global_position = Vector3(at.x, 0.0, at.z)
-	var player := Game.player as Player
-	if is_instance_valid(player) and player.has_combo(&"event_horizon"):
-		player.drop_mine(at)
+	Fx.warp(w.global_position, RADIUS, -2.2, LIFETIME)   # the floor and the clouds sink in too
+	Fx.flash(w, w.global_position, Color(0.7, 0.4, 1.0), 4.0, RADIUS, LIFETIME)
 
 
 func _ready() -> void:
@@ -66,4 +65,5 @@ func _physics_process(delta: float) -> void:
 		to.y = 0.0
 		var d := to.length()
 		if d > 1.0 and d < RADIUS:
+			e.set_pulled()
 			e.apply_central_force(to / d * PULL * e.mass / sqrt(e.knockback_resistance))

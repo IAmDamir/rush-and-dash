@@ -9,7 +9,7 @@ const TABLE := [
 	{
 		"name": "CLOUD SEA", "color": Color(0.6, 0.82, 1.0), "hazard": Hazard.JET,
 		"arrive": "", "hazard_name": "JET STREAM",
-		"hazard_desc": "Jet stream: the wind lane carries ships along. Knock them into it and they fly off the edge",
+		"hazard_desc": "Jet stream: dash along the wind lane to turn the wind and blow ships off the edge",
 		"look": {
 			"background": Color(0.10, 0.12, 0.24), "ambient": Color(0.55, 0.55, 0.75), "sun": Color(1.0, 0.88, 0.75),
 			"deep": Color(0.10, 0.12, 0.25), "mid": Color(0.38, 0.36, 0.58), "light": Color(0.95, 0.78, 0.70),
@@ -20,7 +20,7 @@ const TABLE := [
 	{
 		"name": "EMBER REACH", "color": Color(1.0, 0.62, 0.35), "hazard": Hazard.VENTS,
 		"arrive": "Smoke over burning ground", "hazard_name": "FIRE VENTS",
-		"hazard_desc": "Fire vents: they glow, then erupt. The fire burns ships as well as you",
+		"hazard_desc": "Fire vents: they glow, then erupt. Dash through one to roll its fire ahead of you",
 		"look": {
 			"background": Color(0.09, 0.05, 0.05), "ambient": Color(0.72, 0.58, 0.55), "sun": Color(1.0, 0.76, 0.58),
 			"deep": Color(0.10, 0.045, 0.04), "mid": Color(0.27, 0.15, 0.13), "light": Color(0.52, 0.34, 0.27),
@@ -31,7 +31,7 @@ const TABLE := [
 	{
 		"name": "THE LOOM", "color": Color(0.45, 0.95, 0.8), "hazard": Hazard.FENCES,
 		"arrive": "Something has strung the dark with wire", "hazard_name": "ARC FENCES",
-		"hazard_desc": "Arc fences: beams between pylons switch on and off. A dash passes through, thrown ships burn",
+		"hazard_desc": "Arc fences: dash through the beam to cut it, or into a pylon to swing it around",
 		"look": {
 			"background": Color(0.02, 0.05, 0.07), "ambient": Color(0.5, 0.62, 0.7), "sun": Color(0.82, 0.95, 1.0),
 			"deep": Color(0.01, 0.035, 0.055), "mid": Color(0.04, 0.15, 0.17), "light": Color(0.22, 0.45, 0.42),

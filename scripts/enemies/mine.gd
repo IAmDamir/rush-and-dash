@@ -14,13 +14,20 @@ extends Node3D
 @export var enemy_damage: float = 45.0
 @export var blast_knockback: float = 15.0
 @export var lifetime: float = 25.0
-## Dropped by the player (Drop Charges): ignores the player, and any enemy sets it off.
+## Kicked by the player's dash: ignores the player from then on, and any enemy sets it off.
 var friendly: bool = false
 
 ## Blast counter for automated playtests.
 static var blasts: int = 0
 
+## Kicked by a dash: how fast it flies off, how quickly it slows, when it goes off by itself.
+const KICK_SPEED := 74.0
+const KICK_DRAG := 3.0
+const KICK_FUSE := 0.5
+
 var exploded: bool = false
+var _kick := Vector3.ZERO
+var _trail_wait: float = 0.0
 var _age: float = 0.0
 var _fuse: float = -1.0
 var _light: StandardMaterial3D
@@ -54,6 +61,9 @@ func _physics_process(delta: float) -> void:
 	if exploded:
 		return
 	_age += delta
+	if is_kicked():
+		_fly(delta)
+		return
 	if _fuse >= 0.0:
 		_fuse -= delta
 		if _fuse <= 0.0:
@@ -85,10 +95,56 @@ func _flat_dist(p: Vector3) -> float:
 
 ## Set off by another mine's blast.
 func chain_trigger(delay: float) -> void:
-	if exploded or _fuse >= 0.0:
+	if exploded or _fuse >= 0.0 or is_kicked():
 		return
 	_fuse = delay
 
+
+func is_kicked() -> bool:
+	return _kick != Vector3.ZERO
+
+
+## A dash through the mine sends it flying ahead. It goes off at the first
+## ship it meets, or when it runs out of speed.
+func kick(dir: Vector3) -> void:
+	_kick = dir * KICK_SPEED
+	_fuse = KICK_FUSE
+	friendly = true
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	reset_physics_interpolation()
+	add_to_group("glows")
+	StateLook.apply(_visual, &"kicked")
+	Fx.ring(self, global_position, StateLook.tint(&"kicked"), 3.0, 0.2)
+	Fx.burst(self, global_position, StateLook.tint(&"kicked"), 12, 12.0, 0.14)
+	Fx.flash(self, global_position, StateLook.tint(&"kicked"), 4.0, 7.0, 0.25)
+	Fx.warp(global_position, 3.5, 1.2, 0.3)
+	Game.hitstop(0.03)
+	Game.shake(0.2)
+
+
+## Light thrown on the floor and the clouds, see EnvLighting.
+func glow() -> Dictionary:
+	return {"radius": 4.5, "color": StateLook.tint(&"kicked"), "energy": 0.4}
+
+
+func _fly(delta: float) -> void:
+	global_position += _kick * delta
+	_kick *= exp(-KICK_DRAG * delta)
+	_fuse -= delta
+	_trail_wait -= delta
+	if _trail_wait <= 0.0:
+		_trail_wait = 0.05
+		Fx.burst(self, global_position, StateLook.tint(&"kicked"), 4, 4.0, 0.12)
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e.is_dead:
+			continue
+		var d := _flat_dist(e.global_position)
+		if d < ship_trigger_radius + e.hit_radius() - 0.8:
+			explode()
+			return
+	if _fuse <= 0.0 or global_position.length() > Game.ARENA_RADIUS + 1.0:
+		explode()
 
 func explode() -> void:
 	if exploded:
@@ -99,6 +155,7 @@ func explode() -> void:
 	Fx.ring(self, pos, Color(1.0, 0.5, 0.2), blast_radius, 0.35)
 	Fx.burst(self, pos, Color(1.0, 0.55, 0.2), 30, 16.0, 0.28)
 	Fx.burst(self, pos, Color(1.0, 0.9, 0.5), 14, 9.0, 0.2)
+	Fx.warp(pos, blast_radius * 1.6, 1.8, 0.45)
 	Fx.flash(self, pos, Color(1.0, 0.5, 0.2), 10.0, blast_radius * 3.0, 0.5)
 	Game.shake(0.4)
 	Game.hitstop(0.04)

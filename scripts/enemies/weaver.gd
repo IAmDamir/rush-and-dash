@@ -1,8 +1,10 @@
 class_name Weaver
 extends Boss
 ## Last boss: three ships strung together with burning beams, sharing one hull bar.
-##  - WEAVE: the triangle drifts after the player and turns. The links shield the ships, so
-##    dashing across a beam to cut it comes first. A cut gives back part of the dash charge.
+##  - WEAVE: the triangle drifts after the player and turns. A ship joined to a beam cannot be
+##    hurt, so dashing across the beams to cut them comes first. Each cut makes it turn faster
+##    and gives back part of the dash charge. A ship that has been hit once is sealed again
+##    until the next time its beams are cut: no free damage. Loose ships shoot back.
 ##  - TIGHTEN: the triangle closes in on the player. The way out is a dash through a beam,
 ##    which is also how the links get cut.
 ##  - THREADS (from 66%): beams are strung across the whole arena, after a clear warning.
@@ -32,8 +34,6 @@ enum State { ARRIVE, WEAVE, TIGHTEN, THREADS, ROW, DYING }
 @export var row_time: float = 4.2
 @export var row_multiplier: float = 1.25
 @export var all_three_bonus: float = 1.0     ## extra share of the damage when one dash hits all
-@export var linked_multiplier: float = 0.35   ## with no link cut; each cut adds `cut_step`
-@export var cut_step: float = 0.2
 @export var other_damage_multiplier: float = 0.6
 @export var fire_interval: float = 1.2
 
@@ -45,6 +45,7 @@ var row_axis: Vector3 = Vector3.RIGHT
 var row_center: Vector3 = Vector3.ZERO
 
 var _pos: Array[Vector3] = []
+var _spent: Array[bool] = [false, false, false]   ## hit since its beams were cut
 var _relink: Array[float] = [0.0, 0.0, 0.0]   ## seconds until a cut link is back (0 = linked)
 var _threads: Array[EnergyBeam] = []
 var _center: Vector3 = Vector3.ZERO
@@ -141,9 +142,18 @@ func hit_radius() -> float:
 
 
 func exposed_points() -> Array[int]:
+	var out: Array[int] = []
 	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return []
-	return [0, 1, 2]
+		return out
+	for i in SHIPS:
+		if is_free(i):
+			out.append(i)
+	return out
+
+
+## No beam holds ship `i`, and it was not hit yet.
+func is_free(i: int) -> bool:
+	return not _spent[i] and (state == State.ROW or (_relink[i] > 0.0 and _relink[(i + SHIPS - 1) % SHIPS] > 0.0))
 
 
 func point_position(i: int) -> Vector3:
@@ -165,7 +175,7 @@ func links_left() -> int:
 func dash_bonus() -> float:
 	if state == State.ROW:
 		return row_multiplier
-	return linked_multiplier + cut_step * float(SHIPS - links_left())
+	return 1.0
 
 
 func status_text() -> String:
@@ -176,6 +186,8 @@ func status_text() -> String:
 			return "LINKS CUT  ·  HIT ALL THREE IN ONE DASH"
 		State.TIGHTEN:
 			return "IT TIGHTENS  ·  DASH OUT THROUGH A BEAM"
+	if not exposed_points().is_empty():
+		return "A SHIP IS LOOSE  ·  HIT IT, OR CUT THE LAST BEAM"
 	return "DASH ACROSS THE BEAMS  ·  LINKS LEFT: %d" % links_left()
 
 
@@ -193,6 +205,7 @@ func hit_point(i: int, amount: float) -> bool:
 	_dash_hits += 1
 	_dash_damage += amount
 	_flash_ship(i)
+	_seal(i)
 	if state == State.ROW and _dash_hits == SHIPS:
 		var extra := _dash_damage * all_three_bonus
 		amount += extra
@@ -201,10 +214,16 @@ func hit_point(i: int, amount: float) -> bool:
 		Fx.flash(self, row_center, Color(1.0, 0.8, 0.6), 8.0, 15.0, 0.4)
 		Game.shake(0.6)
 		Game.hitstop(0.09)
-		# One big chance per line-up: they reconnect right after it.
-		_state_left = minf(_state_left, 0.45)
 		announced.emit("ALL THREE: +%d%% DAMAGE" % roundi(all_three_bonus * 100.0))
 	return _lose(amount)
+
+
+## One hit for each cut: the ship closes up until its beams are cut again.
+func _seal(i: int) -> void:
+	_spent[i] = true
+	Fx.ring(self, _pos[i], THREAD, 2.6, 0.3)
+	if state == State.ROW and not false in _spent:
+		_state_left = minf(_state_left, 0.45)
 
 
 func _lose(amount: float) -> bool:
@@ -221,14 +240,14 @@ func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") ->
 
 
 func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
-	if amount <= 0.0 or exposed_points().is_empty():
+	if amount <= 0.0 or is_dead or state == State.ARRIVE or state == State.DYING:
 		return false
 	_flash_ship(_nearest_ship())
 	return _lose(shown_damage(amount))
 
 
 func shown_damage(amount: float) -> float:
-	return amount * other_damage_multiplier * minf(dash_bonus(), 1.0)
+	return amount * other_damage_multiplier * (1.0 if state == State.ROW else (0.5 if not exposed_points().is_empty() else 0.15))
 
 
 func _flash_ship(i: int) -> void:
@@ -285,9 +304,11 @@ func _ai(delta: float) -> void:
 		State.THREADS:
 			_run_threads(player)
 		State.ROW:
-			row_axis = row_axis.rotated(Vector3.UP, 0.12 * _spin * delta)
+			row_axis = row_axis.rotated(Vector3.UP, (0.02 + 0.13 * phase) * _spin * delta)
 			if _state_left <= 0.0:
 				_reconnect(player)
+			else:
+				_shoot_back(delta, player)
 	_place(delta)
 	_hurt_player(player)
 	global_position = _pos[_nearest_ship()]
@@ -304,7 +325,7 @@ func _weave(delta: float, player: Player) -> void:
 	to.y = 0.0
 	_center += to.limit_length(1.0) * follow_speed * (1.0 + 0.15 * phase) * delta
 	_center = _center.limit_length(Game.ARENA_RADIUS - 8.0)
-	_angle += (0.35 + 0.12 * phase) * _spin * delta
+	_angle += (0.35 + 0.12 * phase) * (1.0 + 0.4 * float(SHIPS - links_left())) * _spin * delta
 	_radius = move_toward(_radius, WIDE, 7.0 * delta)
 	_fire_wait -= delta
 	if _fire_wait <= 0.0:
@@ -324,6 +345,21 @@ func _weave(delta: float, player: Player) -> void:
 	else:
 		_enter(State.TIGHTEN, 0.8 + 1.5)
 		Fx.ring(self, _center, THREAD, WIDE, 0.6)
+
+
+## In the row, the ships that have not been hit yet take turns firing at the player.
+func _shoot_back(delta: float, player: Player) -> void:
+	_fire_wait -= delta
+	if _fire_wait > 0.0 or not false in _spent:
+		return
+	_fire_wait = 0.78 - 0.08 * phase
+	for k in SHIPS:
+		_fire_ship = (_fire_ship + 1) % SHIPS
+		if not _spent[_fire_ship]:
+			break
+	var aim := player.global_position + player.velocity.limit_length(13.0) * 0.25 - _pos[_fire_ship]
+	for side: float in [-7.0, 7.0]:
+		_fire_bullet(_pos[_fire_ship], aim.rotated(Vector3.UP, deg_to_rad(side)))
 
 
 ## 0.8 s of warning (the beams swell and the ships stop), then the triangle closes.
@@ -416,6 +452,8 @@ func _update_links(delta: float) -> void:
 		if _relink[i] > 0.0 and state != State.ROW and state != State.ARRIVE:
 			_relink[i] = maxf(_relink[i] - delta, 0.0)
 			if _relink[i] <= 0.0:
+				_spent[i] = false
+				_spent[(i + 1) % SHIPS] = false
 				status_changed.emit()
 		if state == State.ARRIVE:
 			links[i].mode = EnergyBeam.Mode.WARN
@@ -438,7 +476,9 @@ func _line_up(player: Player) -> void:
 	row_axis = to.rotated(Vector3.UP, deg_to_rad(randf_range(30.0, 60.0)) * (1.0 if randf() < 0.5 else -1.0))
 	# Room for a run-up at both ends.
 	row_center = _center.limit_length(Game.ARENA_RADIUS - 13.0)
-	_enter(State.ROW, row_time)
+	_spent = [false, false, false]
+	_fire_wait = 0.7
+	_enter(State.ROW, row_time - 0.5 * (phase - 1))
 	announced.emit("LINKS CUT: HIT ALL THREE IN ONE DASH")
 	Fx.ring(self, row_center, Color(0.6, 1.0, 1.0), 7.0, 0.5)
 
@@ -447,6 +487,7 @@ func _line_up(player: Player) -> void:
 func _reconnect(player: Player) -> void:
 	for i in SHIPS:
 		_relink[i] = 0.0
+		_spent[i] = false
 	_center = row_center
 	_angle = atan2(row_axis.z, row_axis.x)
 	_radius = ROW_SPACING
@@ -538,9 +579,10 @@ func _process(delta: float) -> void:
 	var pulse := 0.5 + 0.5 * sin(_age * 7.0)
 	for i in SHIPS:
 		_hoops[i].rotate_z(delta * (9.0 if state == State.TIGHTEN else 3.0))
-		_rings[i].visible = row
+		var open := not state == State.DYING and is_free(i)
+		_rings[i].visible = open
 		_rings[i].scale = Vector3.ONE * lerpf(0.94, 1.12, pulse)
-		var glow := 0.5 if row else (3.4 if state == State.TIGHTEN or state == State.THREADS else 1.7)
+		var glow := 0.5 if open else (3.4 if state == State.TIGHTEN or state == State.THREADS else 1.7)
 		_cores[i].albedo_color = THREAD * glow
 	_guide.visible = row
 	if row:

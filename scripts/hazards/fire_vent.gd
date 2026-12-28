@@ -1,7 +1,8 @@
 class_name FireVent
 extends Node3D
 ## Sector 2 hazard: a crack that glows, then erupts. The place never changes during a fight,
-## so it can be learned and used: ships over it burn too.
+## so it can be learned and used: ships over it burn too, and a dash through it rolls its fire
+## on ahead and leaves the vent empty for a while.
 
 enum Phase { REST, WARN, BURN }
 
@@ -10,11 +11,13 @@ const WARN_TIME := 1.1
 const BURN_TIME := 1.0
 const PLAYER_DAMAGE := 15.0
 const SHIP_DAMAGE := 42.0
+const EMPTY_TIME := 7.0      ## seconds without fire after a dash took it
 
 var rest_time: float = 3.6
 var phase: Phase = Phase.REST
 var _left: float = 2.0
 var _hit: Dictionary = {}
+var _empty_left: float = 0.0
 var _crack_mat: StandardMaterial3D
 var _rim_mat: StandardMaterial3D
 var _flames: Array[MeshInstance3D] = []
@@ -25,6 +28,7 @@ var _removing: bool = false
 func _ready() -> void:
 	add_to_group("sector_hazards")
 	add_to_group("vents")
+	add_to_group("dashables")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_left = randf_range(1.5, 1.5 + rest_time)
 	_crack_mat = _mat(Color(1.0, 0.35, 0.08, 0.3))
@@ -74,6 +78,33 @@ func _mat(color: Color) -> StandardMaterial3D:
 	return m
 
 
+## The player's dash is here: it takes the fire along.
+func on_dash(player: Player, dir: Vector3) -> void:
+	if _removing or _empty_left > 0.0 or not player.dash_touches(global_position, RADIUS - 0.9):
+		return
+	_empty_left = EMPTY_TIME
+	phase = Phase.REST
+	_left = EMPTY_TIME + randf_range(0.3, 1.5)
+	player.stats["fire_waves"] = int(player.stats.get("fire_waves", 0)) + 1
+	FireWave.roll(self, global_position, dir)
+	Fx.burst(self, global_position, Color(1.0, 0.6, 0.2), 20, 13.0, 0.24)
+	Fx.ring(self, global_position, Color(1.0, 0.6, 0.25), RADIUS + 1.5, 0.3)
+	Fx.flash(self, global_position, Color(1.0, 0.5, 0.2), 7.0, 11.0, 0.4)
+	Fx.warp(global_position, 6.0, 1.6, 0.4)
+	Game.shake(0.25)
+
+
+## The Furnace makes it erupt now. An empty vent stays quiet.
+func stoke() -> void:
+	if phase == Phase.REST and has_fire():
+		phase = Phase.WARN
+		_left = WARN_TIME
+
+
+func has_fire() -> bool:
+	return _empty_left <= 0.0 and not _removing
+
+
 ## About to burn or burning (for the bot).
 func is_dangerous() -> bool:
 	return phase != Phase.REST and not _removing
@@ -81,7 +112,7 @@ func is_dangerous() -> bool:
 
 func _process(delta: float) -> void:
 	_age += delta
-	var heat := 0.55 + 0.08 * sin(_age * 2.0)
+	var heat := (0.55 + 0.08 * sin(_age * 2.0)) * (0.3 + 0.7 * smoothstep(1.5, 0.0, _empty_left))
 	if phase == Phase.WARN:
 		heat = lerpf(0.8, 2.0, 1.0 - _left / WARN_TIME) * (0.8 + 0.2 * sin(_age * 34.0))
 	elif phase == Phase.BURN:
@@ -101,6 +132,7 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if _removing:
 		return
+	_empty_left = maxf(_empty_left - delta, 0.0)
 	_left -= delta
 	if _left <= 0.0:
 		match phase:
@@ -127,7 +159,7 @@ func _burn() -> void:
 		player.take_damage(PLAYER_DAMAGE, player.global_position)
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
-		if e == null or e.is_dead or _hit.has(e.get_instance_id()) or not _covers(e.global_position, 0.4):
+		if e == null or e.is_dead or e.is_huge() or _hit.has(e.get_instance_id()) or not _covers(e.global_position, 0.4):
 			continue
 		_hit[e.get_instance_id()] = true
 		var off := e.global_position - global_position

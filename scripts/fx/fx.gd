@@ -8,6 +8,11 @@ static var _debris_mesh: BoxMesh = null
 ## Each: {pos: Vector3, color: Color, energy: float, radius: float, t0: float, dur: float}
 static var flashes: Array[Dictionary] = []
 const MAX_FLASHES := 8
+
+## Bends in the floor grid and the clouds, read by EnvLighting.
+## Each: {pos: Vector3, radius: float, strength: float, t0: float, dur: float}
+static var warps: Array[Dictionary] = []
+const MAX_WARPS := 4
 const MAX_FLASH_LIGHTS := 10
 static var _live_lights: int = 0
 
@@ -226,8 +231,17 @@ static func flash(from: Node, pos: Vector3, color: Color, energy: float, radius:
 	tw.tween_callback(light.queue_free)
 
 
+## Bends the floor and the clouds. `strength` above 0 sends a wave outward to `radius`;
+## below 0 pulls everything toward `pos` for `duration`.
+static func warp(pos: Vector3, radius: float, strength: float, duration: float) -> void:
+	warps.append({"pos": pos, "radius": radius, "strength": strength, "t0": Game.time, "dur": duration})
+	if warps.size() > MAX_WARPS:
+		warps.pop_front()
+
+
 ## Pushes ships near an explosion away from it (no damage): blasts move the world.
 static func shockwave(from: Node, pos: Vector3, radius: float, strength: float, exclude: Node = null) -> void:
+	warp(pos, radius * 1.3, clampf(strength * 0.14, 0.6, 2.4), 0.45)
 	for n in from.get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e == exclude or e.is_dead:

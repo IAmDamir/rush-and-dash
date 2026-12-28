@@ -146,6 +146,30 @@ func _build_model(color: Color) -> void:
 				_model.add_child(holder)
 				ShipMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
 				_bar(Vector3(1.24, 0.07, 0.07), Vector3(sin(turn + PI / 3.0), 0.0, cos(turn + PI / 3.0)) * 0.36, rad_to_deg(turn + PI / 3.0), color)
+		Encounters.Kind.FURNACE:
+			ShipMeshes.build_furnace(_model, Furnace.RING, Furnace.PLATES, Furnace.PLATE_HALF)
+			_model.scale = Vector3.ONE * 0.27
+		Encounters.Kind.LODESTONE:
+			ShipMeshes.build_lodestone(_model, Lodestone.CORE_RADIUS)
+			for i in 5:
+				var turn := TAU * float(i) / 5.0
+				var holder := Node3D.new()
+				holder.position = Vector3(cos(turn), 0.0, sin(turn)) * 3.6
+				_model.add_child(holder)
+				ShipMeshes.build_rock(holder, 0.85)
+			_model.scale = Vector3.ONE * 0.26
+		Encounters.Kind.WYRM:
+			for i in 5:
+				var part := Node3D.new()
+				var t := 0.95 * float(i)
+				part.position = Vector3(1.5 * cos(t) - 0.2, 0.0, 1.5 * sin(t) - 0.6) * 1.9
+				part.rotation.y = -t
+				_model.add_child(part)
+				if i == 0:
+					ShipMeshes.build_wyrm_head(part)
+				else:
+					ShipMeshes.build_wyrm_car(part, i == 4)
+			_model.scale = Vector3.ONE * 0.26
 		Encounters.Kind.STORM:
 			# A lightning bolt lying in the view plane.
 			_bar(Vector3(0.2, 0.2, 0.9), Vector3(0.1, 0, -0.38), -34.0, color)

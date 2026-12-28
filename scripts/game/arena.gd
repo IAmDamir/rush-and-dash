@@ -16,6 +16,9 @@ const BOSS_PATHS := {
 	Encounters.Kind.BOSS: "res://data/enemies/dreadnought.tres",
 	Encounters.Kind.MIRROR: "res://data/enemies/mirror.tres",
 	Encounters.Kind.WEAVER: "res://data/enemies/weaver.tres",
+	Encounters.Kind.FURNACE: "res://data/enemies/furnace.tres",
+	Encounters.Kind.WYRM: "res://data/enemies/wyrm.tres",
+	Encounters.Kind.LODESTONE: "res://data/enemies/lodestone.tres",
 }
 
 @export var wave_set: WaveSet
@@ -62,11 +65,9 @@ func _ready() -> void:
 	_player.global_position = Vector3.ZERO
 	_player.reset_physics_interpolation()
 	_player.type_started.connect(func(type: int) -> void:
-		_hud.show_message("%s PATH: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]]))
+		_hud.show_message("MAIN PATH %s: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]]))
 	_player.type_mastered.connect(func(type: int) -> void:
 		_hud.show_message("%s MASTERY: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]]))
-	_player.combo_made.connect(func(combo: StringName) -> void:
-		_hud.show_message("COMBO  %s: %s" % [Upgrades.COMBOS[combo].name, Upgrades.describe_combo(combo)]))
 
 	var cam := FollowCamera.new()
 	add_child(cam)
@@ -158,7 +159,7 @@ func _enter_stop(encounter: Dictionary) -> void:
 	Game.set_threat(Encounters.threat_level(run.stop))
 	_hud.set_run_info(run)
 	match int(encounter.kind):
-		Encounters.Kind.BOSS, Encounters.Kind.MIRROR, Encounters.Kind.WEAVER:
+		var kind when Encounters.is_boss(kind):
 			_start_boss()
 		Encounters.Kind.SHOP:
 			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
@@ -190,6 +191,7 @@ func _start_boss() -> void:
 	_fight_pos = 0
 	_fight_scrap_start = Game.run.scrap_earned
 	_remove_hazards()
+	_set_up_sector_hazard()
 	Game.wave += 1
 	Game.wave_title = Encounters.INFO[_encounter.kind].name
 	_wave_cleared_sent = false
@@ -226,7 +228,8 @@ func _fight_won() -> void:
 	var elite: bool = _encounter.elite
 	var type: int = _encounter.reward
 	run.add_scrap(25 if elite else 12)
-	_player.heal(fight_heal + (6.0 if _player.mastered(Upgrades.Type.HULL) else 0.0))
+	_player.heal(fight_heal + (6.0 if _player.mastered(Upgrades.Type.HULL) else 0.0)
+		+ (4.0 if _player.has_upgrade(&"reinforced_hull") >= 2 else 0.0))
 	_player.refund_dash(float(_player.max_dash_charges))   # full tank for the orbs
 	var earned := run.scrap_earned - _fight_scrap_start
 	await get_tree().create_timer(1.2, false).timeout
@@ -321,7 +324,7 @@ func _resolve_event(choice: int, id: String) -> void:
 			_start_fight(2)
 		_:
 			player.lose_hull(20.0)
-			if player.has_upgrade(&"fast_recharge") < int(Upgrades.info(&"fast_recharge").max):
+			if player.has_upgrade(&"fast_recharge") == 0:
 				Upgrades.apply(player, &"fast_recharge")
 			else:
 				run.add_scrap(20)
@@ -334,7 +337,7 @@ func _end_run(won: bool) -> void:
 	var names: Array[String] = []
 	for id: StringName in _player.upgrades:
 		var n := int(_player.upgrades[id])
-		names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
+		names.append(Upgrades.name_of(id, n))
 	var lines: Array[String] = [
 		"Reached sector %d of %d, %s  ·  Stops cleared: %d / %d" % [run.sector() + 1, Encounters.SECTORS, Sectors.info(run.sector()).name, run.stops_cleared, Encounters.TOTAL],
 		"Kills: %d   ·   Scrap earned: %d   ·   Time: %s" % [Game.kills, run.scrap_earned, run.elapsed_text()],
@@ -343,7 +346,7 @@ func _end_run(won: bool) -> void:
 	var best_line := "Best: %d stops  ·  %d kills  ·  Runs won: %d of %d" % [best.best_stops, best.best_kills, best.wins, best.runs]
 	var subtitle := ""
 	if won:
-		subtitle = "The Weaver is unstrung. All three sectors are clear."
+		subtitle = ("The Lodestone is broken." if _encounter.kind == Encounters.Kind.LODESTONE else "The Weaver is unstrung.") + " All three sectors are clear."
 	_screens.show_end(won, subtitle, lines, best_line, Game.restart)
 
 
@@ -443,6 +446,11 @@ func spawn_enemy_now(enemy_data: EnemyData, pos: Vector3, count_it: bool = true)
 	enemy.data = enemy_data
 	if enemy is Boss and Game.run != null:
 		enemy.health_multiplier = Encounters.BOSS_HULL[Game.run.sector()]
+	elif Game.run != null and not enemy is Boss:
+		enemy.veteran = Encounters.roll_veteran(enemy_data.id, Game.run.stop)
+		if enemy.veteran != &"" and not Game.run.met.has(enemy.veteran):
+			Game.run.met[enemy.veteran] = true
+			_hud.show_message(Encounters.VETERAN_DESC[enemy.veteran])
 	add_child(enemy)
 	enemy.global_position = pos
 	# Face the player so ships don't spawn showing their backs.
@@ -686,19 +694,36 @@ shader_type spatial;
 render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
 uniform float radius = 28.0;
 uniform vec3 line_color = vec3(0.35, 0.6, 0.9);
-uniform vec4 flash_pos[9];
-uniform vec4 flash_col[9];
+uniform vec4 flash_pos[13];
+uniform vec4 flash_col[13];
+uniform int light_count = 0;
+// Bends in the floor and the clouds: center xz, radius, strength. Above 0 is a wave crest at
+// that radius, below 0 a pull toward the center. See EnvLighting.
+uniform vec4 warp[5];
+uniform int warp_count = 0;
 varying vec3 wp;
+vec2 bend(vec2 p, float reach) {
+	for (int i = 0; i < warp_count; i++) {
+		float s = warp[i].w;
+		vec2 d = p - warp[i].xy;
+		float l = length(d) + 0.001;
+		float r = warp[i].z * reach;
+		float x = (l - r) / (1.7 * reach);
+		float amount = s > 0.0 ? s * exp(-x * x) : s * (1.0 - smoothstep(0.0, r, l)) * min(l, 1.0);
+		p -= d / l * amount * reach;
+	}
+	return p;
+}
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 g = abs(fract(wp.xz / 4.0 - 0.5) - 0.5) / fwidth(wp.xz / 4.0);
+	vec2 cell = bend(wp.xz, 1.0) / 4.0;
+	vec2 g = abs(fract(cell - 0.5) - 0.5) / fwidth(cell);
 	float line = 1.0 - min(min(g.x, g.y), 1.0);
 	float d = length(wp.xz);
 	float fade = smoothstep(radius, radius - 6.0, d);
 	vec3 glow = vec3(0.0);
-	for (int i = 0; i < 9; i++) {
+	for (int i = 0; i < light_count; i++) {
 		float r = flash_pos[i].w;
-		if (r <= 0.0) continue;
 		float fall = 1.0 - smoothstep(0.0, r, distance(wp.xz, flash_pos[i].xz));
 		glow += flash_col[i].rgb * fall * fall;
 	}

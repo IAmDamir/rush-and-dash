@@ -609,6 +609,205 @@ static func build_spindle(parent: Node3D, length: float, width: float, hull: Col
 	return {"hull_mat": hull_mat, "core_mat": core_mat, "hoop": hoop}
 
 
+## The Furnace: a ribbed drum with a burning core, smokestacks and a fan, inside a ring of
+## curved armor plates. "armor" is the part that turns.
+static func build_furnace(parent: Node3D, ring: float, plates: int, half: float) -> Dictionary:
+	var hull_mat := make_material(Color(0.4, 0.34, 0.33))
+	var dark := make_material(Color(0.2, 0.17, 0.18))
+	var core_mat := make_glow_material(Color(1.0, 0.5, 0.18), 1.6)
+	var drum := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = 1.75
+	dm.bottom_radius = 2.05
+	dm.height = 0.9
+	dm.radial_segments = 12
+	drum.mesh = dm
+	drum.position.y = -0.35
+	drum.material_override = hull_mat
+	parent.add_child(drum)
+	for i in 6:
+		var a := TAU * float(i) / 6.0
+		var out := Vector3(cos(a), 0.0, sin(a))
+		var rib := _box(parent, Vector3(0.95, 0.75, 0.34), out * 1.55 + Vector3(0.0, 0.05, 0.0), dark)
+		rib.rotation.y = -a
+		if i % 2 == 0:
+			var stack := MeshInstance3D.new()
+			var sm := CylinderMesh.new()
+			sm.top_radius = 0.24
+			sm.bottom_radius = 0.3
+			sm.height = 1.1
+			sm.radial_segments = 8
+			stack.mesh = sm
+			stack.position = Vector3(cos(a + 0.52), 0.25, sin(a + 0.52)) * 1.6 + Vector3(0.0, 0.2, 0.0)
+			stack.material_override = hull_mat
+			parent.add_child(stack)
+	var core := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.1
+	sphere.height = 2.0
+	sphere.radial_segments = 18
+	sphere.rings = 9
+	core.mesh = sphere
+	core.position.y = 0.2
+	core.material_override = core_mat
+	parent.add_child(core)
+	var fan := Node3D.new()
+	fan.position.y = 1.15
+	parent.add_child(fan)
+	for i in 3:
+		var blade := _box(fan, Vector3(1.9, 0.08, 0.2), Vector3.ZERO, dark)
+		blade.rotation.y = PI * float(i) / 3.0
+	var armor := Node3D.new()
+	parent.add_child(armor)
+	var plate_nodes: Array[Node3D] = []
+	var plate_mats: Array[StandardMaterial3D] = []
+	for i in plates:
+		var plate := Node3D.new()
+		armor.add_child(plate)
+		var mat := make_material(Color(0.72, 0.68, 0.66))
+		var trim := make_glow_material(Color(1.0, 0.5, 0.2), 1.2)
+		var middle := TAU * float(i) / float(plates)
+		var steps := 6
+		for k in steps:
+			var a := middle + lerpf(-half, half, (float(k) + 0.5) / float(steps))
+			var out := Vector3(cos(a), 0.0, sin(a))
+			var length := 2.0 * half * ring / float(steps) * 1.12
+			var slab := _box(plate, Vector3(0.6, 1.15, length), out * ring, mat)
+			slab.rotation.y = -a
+		# Bright ends mark where the gaps begin.
+		for end: float in [-1.0, 1.0]:
+			var a := middle + half * end
+			var cap := _box(plate, Vector3(0.8, 0.3, 0.16), Vector3(cos(a), 0.2, sin(a)) * ring, trim)
+			cap.position.y = 0.5
+			cap.rotation.y = -a
+		plate_nodes.append(plate)
+		plate_mats.append(mat)
+	return {"hull_mat": hull_mat, "core_mat": core_mat, "core": core, "fan": fan, "armor": armor,
+		"plates": plate_nodes, "plate_mats": plate_mats}
+
+
+## The Wyrm's engine: a split armored prow with two horns over a burning boiler. Faces -Z.
+static func build_wyrm_head(parent: Node3D) -> Dictionary:
+	var hull_mat := make_material(Color(0.55, 0.47, 0.42))
+	var dark := make_material(Color(0.22, 0.18, 0.18))
+	var core_mat := make_glow_material(Color(1.0, 0.5, 0.18), 2.0)
+	_box(parent, Vector3(1.7, 0.95, 2.1), Vector3(0.0, 0.0, 0.55), hull_mat)
+	_box(parent, Vector3(1.15, 0.35, 1.4), Vector3(0.0, 0.62, 0.75), dark)
+	for side: float in [-1.0, 1.0]:
+		# Two jaws with fire between them.
+		var jaw := MeshInstance3D.new()
+		jaw.mesh = wedge_mesh(2.7, 0.95, 0.8, 0.8)
+		jaw.position = Vector3(side * 0.62, 0.0, -1.2)
+		jaw.rotation.y = side * 0.14
+		jaw.material_override = hull_mat
+		parent.add_child(jaw)
+		var horn := _box(parent, Vector3(0.22, 0.22, 1.7), Vector3(side * 1.15, 0.45, 0.35), dark)
+		horn.rotation.y = side * -0.42
+		_box(parent, Vector3(0.3, 0.3, 0.3), Vector3(side * 0.5, 0.55, -0.55), core_mat)
+	_box(parent, Vector3(0.34, 0.5, 1.5), Vector3(0.0, 0.1, -1.0), core_mat)
+	_box(parent, Vector3(0.7, 0.14, 0.7), Vector3(0.0, 0.84, 0.75), core_mat)
+	return {"hull_mat": hull_mat, "core_mat": core_mat}
+
+
+## One car of the Wyrm's train: ribs and side fins around a glowing boiler. The last has a tail.
+static func build_wyrm_car(parent: Node3D, last: bool) -> Dictionary:
+	var hull_mat := make_material(Color(0.62, 0.56, 0.52))
+	var dark := make_material(Color(0.24, 0.2, 0.2))
+	var core_mat := make_glow_material(Color(1.0, 0.48, 0.16), 1.4)
+	_box(parent, Vector3(1.35, 0.8, 1.75), Vector3.ZERO, hull_mat)
+	_box(parent, Vector3(0.75, 0.16, 1.05), Vector3(0.0, 0.44, 0.0), core_mat)
+	_box(parent, Vector3(0.4, 0.35, 0.8), Vector3(0.0, 0.0, -1.1), dark)
+	for side: float in [-1.0, 1.0]:
+		for k in 2:
+			var fin := _box(parent, Vector3(0.75, 0.16, 0.3), Vector3(side * 0.95, 0.1, -0.35 + 0.75 * k), dark)
+			fin.rotation.y = side * -0.5
+	if last:
+		var tail := MeshInstance3D.new()
+		tail.mesh = wedge_mesh(1.8, 1.1, 0.5, 0.8)
+		tail.rotation.y = PI
+		tail.position.z = 1.5
+		tail.material_override = hull_mat
+		parent.add_child(tail)
+	return {"hull_mat": hull_mat, "core_mat": core_mat}
+
+
+## The Lodestone: a dark drum with a glowing core between the two arms of a horseshoe magnet,
+## one red, one blue. "poles" is the part that turns.
+static func build_lodestone(parent: Node3D, radius: float) -> Dictionary:
+	var hull_mat := make_material(Color(0.4, 0.4, 0.48))
+	var dark := make_material(Color(0.18, 0.18, 0.24))
+	var core_mat := make_glow_material(Color(0.62, 0.5, 1.0), 1.7)
+	var drum := MeshInstance3D.new()
+	var dm := CylinderMesh.new()
+	dm.top_radius = radius * 0.68
+	dm.bottom_radius = radius * 0.9
+	dm.height = 0.9
+	dm.radial_segments = 8
+	drum.mesh = dm
+	drum.position.y = -0.3
+	drum.material_override = dark
+	parent.add_child(drum)
+	var core := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = radius * 0.42
+	ball.height = radius * 0.84
+	ball.radial_segments = 14
+	ball.rings = 7
+	core.mesh = ball
+	core.position.y = 0.35
+	core.material_override = core_mat
+	parent.add_child(core)
+	var poles := Node3D.new()
+	parent.add_child(poles)
+	var tip := make_material(Color(0.9, 0.9, 0.94))
+	for side: float in [-1.0, 1.0]:
+		var paint := make_material(Color(0.85, 0.2, 0.24) if side < 0.0 else Color(0.22, 0.4, 0.95))
+		# Half of the bend, then a straight arm ending in a pale pole.
+		for k in 4:
+			var a := PI * 0.5 + side * (float(k) + 0.5) / 4.0 * PI * 0.5
+			var slab := _box(poles, Vector3(0.72, 0.8, radius * 0.5), Vector3(cos(a), 0.12, sin(a)) * radius * Vector3(1.0, 1.0, 1.0), paint if k > 0 else hull_mat)
+			slab.position.y = 0.2
+			slab.rotation.y = -a
+		_box(poles, Vector3(0.72, 0.8, radius * 0.75), Vector3(-side * radius, 0.2, -radius * 0.36), paint)
+		_box(poles, Vector3(0.8, 0.88, 0.55), Vector3(-side * radius, 0.2, -radius * 0.86), tip)
+	return {"hull_mat": hull_mat, "core_mat": core_mat, "poles": poles}
+
+
+## What marks a veteran ship on its hull: clamps, side jets or glowing fuel cells.
+static func build_veteran(parent: Node3D, kind: StringName, radius: float) -> void:
+	match kind:
+		&"anchored":
+			var steel := make_material(Color(0.3, 0.34, 0.46))
+			var tip := make_glow_material(Color(0.45, 0.6, 1.0), 1.7)
+			for i in 4:
+				var a := TAU * (float(i) + 0.5) / 4.0
+				var out := Vector3(cos(a), 0.0, sin(a))
+				var claw := _box(parent, Vector3(radius * 0.75, 0.42, 0.42), out * radius * 0.95, steel)
+				claw.rotation.y = -a
+				var end := _box(parent, Vector3(0.24, 0.75, 0.6), out * radius * 1.35, tip)
+				end.rotation.y = -a
+		&"jinking":
+			var pod := make_material(Color(0.24, 0.36, 0.34))
+			var jet := make_glow_material(Color(0.4, 1.0, 0.75), 1.9)
+			for side: float in [-1.0, 1.0]:
+				_box(parent, Vector3(0.6, 0.35, radius * 0.9), Vector3(side * radius, 0.1, 0.0), pod)
+				_box(parent, Vector3(0.18, 0.26, radius * 0.7), Vector3(side * (radius + 0.36), 0.1, 0.0), jet)
+		&"volatile":
+			var cell := make_glow_material(Color(1.0, 0.25, 0.12), 1.9)
+			for i in 3:
+				var a := TAU * float(i) / 3.0 + 0.5
+				var mi := MeshInstance3D.new()
+				var ball := SphereMesh.new()
+				ball.radius = 0.4
+				ball.height = 0.8
+				ball.radial_segments = 10
+				ball.rings = 5
+				mi.mesh = ball
+				mi.material_override = cell
+				mi.position = Vector3(cos(a), 0.0, sin(a)) * radius * 0.75 + Vector3(0.0, 0.45, 0.0)
+				parent.add_child(mi)
+
+
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()

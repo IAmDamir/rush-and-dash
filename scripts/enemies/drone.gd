@@ -18,6 +18,7 @@ var _state_time: float = 0.0
 var _orbit_sign: float = 1.0
 var _dive_dir: Vector3 = Vector3.FORWARD
 var _eye: MeshInstance3D
+var _called: bool = false
 
 
 func _ready() -> void:
@@ -27,12 +28,18 @@ func _ready() -> void:
 	shape.radius = size
 	$CollisionShape3D.shape = shape
 	linear_damp = 2.0
+	separation_radius += 0.45 * Game.threat   # later packs fly looser: no more free sweeps
 	_orbit_sign = 1.0 if randf() < 0.5 else -1.0
 	_enter(State.ORBIT)
 
 
 func dash_refund() -> float:
-	return 0.25
+	return 0.15
+
+
+## Called in by another ship: shows until its dive is over.
+func is_enraged() -> bool:
+	return _called and _state != State.RECOVER
 
 
 func _build_visual() -> void:
@@ -55,6 +62,7 @@ func _enter(state: State) -> void:
 			_state_time = dive_time
 		State.RECOVER:
 			_state_time = 0.6
+			_called = false
 			_eye.scale = Vector3.ONE
 
 
@@ -100,6 +108,7 @@ func rally(wait: float) -> void:
 		_enter(State.ORBIT)
 	if _state == State.ORBIT:
 		_note_team("drone_called")
+		_called = true
 		_state_time = minf(_state_time, wait)
 
 

@@ -7,6 +7,7 @@ var type: int = Upgrades.Type.DASH
 var have: int = 0
 var pips: bool = true
 var icon_size: float = 22.0
+var main: bool = false    ## the main path is underlined
 
 
 static func make(badge_type: int, count: int, show_pips: bool = true, icon: float = 22.0) -> TypeBadge:
@@ -51,6 +52,8 @@ func _draw() -> void:
 		Upgrades.Type.HULL:   # a shield
 			draw_colored_polygon(PackedVector2Array([Vector2(s * 0.12, y + s * 0.12), Vector2(s * 0.88, y + s * 0.12),
 				Vector2(s * 0.84, y + s * 0.56), Vector2(s * 0.5, y + s * 0.96), Vector2(s * 0.16, y + s * 0.56)]), col)
+	if main:
+		draw_rect(Rect2(0.0, y + s * 1.12, size.x, maxf(s * 0.12, 2.0)), col)
 	if not pips:
 		return
 	var side := s * 0.4

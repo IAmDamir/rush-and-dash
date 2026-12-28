@@ -14,10 +14,28 @@ uniform vec3 vein_color : source_color = vec3(0.0);
 uniform vec3 thread_color : source_color = vec3(0.0);
 uniform float arena_radius = 28.0;
 // Light flashes from explosions and the player (see EnvLighting): xyz + radius, rgb.
-uniform vec4 flash_pos[9];
-uniform vec4 flash_col[9];
+uniform vec4 flash_pos[13];
+uniform vec4 flash_col[13];
+uniform int light_count = 0;
+// Bends in the floor and the clouds: center xz, radius, strength. Above 0 is a wave crest at
+// that radius, below 0 a pull toward the center. See EnvLighting.
+uniform vec4 warp[5];
+uniform int warp_count = 0;
 
 varying vec3 world_pos;
+
+vec2 bend(vec2 p, float reach) {
+	for (int i = 0; i < warp_count; i++) {
+		float s = warp[i].w;
+		vec2 d = p - warp[i].xy;
+		float l = length(d) + 0.001;
+		float r = warp[i].z * reach;
+		float x = (l - r) / (1.7 * reach);
+		float amount = s > 0.0 ? s * exp(-x * x) : s * (1.0 - smoothstep(0.0, r, l)) * min(l, 1.0);
+		p -= d / l * amount * reach;
+	}
+	return p;
+}
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -49,7 +67,13 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 p = world_pos.xz * scale + offset;
+	// The clouds are far below and the camera looks down at an angle. Light and bends are
+	// measured where this pixel crosses the ships' plane, so they sit right under the ship
+	// that causes them.
+	vec3 cam = CAMERA_POSITION_WORLD;
+	vec2 under = mix(cam.xz, world_pos.xz, cam.y / max(cam.y - world_pos.y, 0.01));
+	vec2 ground = world_pos.xz + (bend(under, 1.3) - under) * 1.6;
+	vec2 p = ground * scale + offset;
 	float n = fbm(p + fbm(p * 0.7 + TIME * 0.01));
 	float clouds = smoothstep(0.35, 0.75, n);
 	vec3 col = mix(deep_color, mid_color, smoothstep(0.2, 0.6, n));
@@ -61,7 +85,7 @@ void fragment() {
 		col += vein_color * crack * (0.42 + 0.2 * sin(TIME * 0.7 + p.x * 3.0));
 	}
 	if (thread_color.g > 0.01) {
-		vec2 q = world_pos.xz + offset / scale;
+		vec2 q = ground + offset / scale;
 		float web = 0.0;
 		for (int i = 0; i < 3; i++) {
 			float a = 0.4 + float(i) * 1.0472;
@@ -77,11 +101,10 @@ void fragment() {
 	col *= mix(0.65, 1.0, rim);
 	// Flashes above light the cloud tops; the clouds are far below, so the light spreads wide.
 	vec3 glow = vec3(0.0);
-	for (int i = 0; i < 9; i++) {
+	for (int i = 0; i < light_count; i++) {
 		float r = flash_pos[i].w;
-		if (r <= 0.0) continue;
-		float fd = distance(world_pos.xz, flash_pos[i].xz);
-		float fall = 1.0 - smoothstep(0.0, r * 1.8, fd);
+		float fd = distance(under, flash_pos[i].xz);
+		float fall = 1.0 - smoothstep(0.0, r * 1.4, fd);
 		glow += flash_col[i].rgb * fall * fall;
 	}
 	col += glow * (0.5 + clouds * 1.2);

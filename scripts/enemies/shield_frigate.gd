@@ -27,7 +27,7 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tsc
 @export var bullet_damage: float = 10.0
 
 @export var cover_radius: float = 6.5
-@export var shield_break_damage: float = 20.0  ## smaller hits (arcs, wingmen) don't drop the shield
+@export var shield_break_damage: float = 20.0  ## smaller hits (blasts, broadsides) don't drop the shield
 
 var _cover_ring: MeshInstance3D
 var _cover_wait: float = 0.0

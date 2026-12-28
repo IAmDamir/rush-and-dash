@@ -35,7 +35,7 @@ const LOCK_TIME := 0.24           ## the lane stops turning this long before the
 @export var guard_multiplier: float = 0.7    ## hits while it is ready for you
 @export var fading_multiplier: float = 1.5   ## hits during the weak part of its dash
 @export var winded_multiplier: float = 2.0
-@export var other_damage_multiplier: float = 0.5   ## missiles, blasts, wingmen, arcs
+@export var other_damage_multiplier: float = 0.5   ## shots, blasts, drones
 @export var echo_delay: float = 0.6
 @export var barrier_time: float = 9.0
 
@@ -142,7 +142,7 @@ func blocks_ram(_ram_dir: Vector3) -> bool:
 	return is_clashing() or _barrier_up
 
 
-## Asked right before the player's own ram lands (never for missiles, blasts or wingmen).
+## Asked right before the player's own ram lands (never for shots, blasts or drones).
 func ram_damage_multiplier(_ram_dir: Vector3) -> float:
 	_own_ram = true
 	match state:

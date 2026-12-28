@@ -20,6 +20,9 @@ var _was_dashing: bool = false
 
 var _t: float = 0.0
 var _dash_held: bool = false
+## Arsenal thruster play is opt-in: the bot does it clumsily, which skews balance runs.
+var _plain: bool = not "--thrust-setups" in OS.get_cmdline_user_args()
+var _close_in: float = 0.0   ## seconds spent looking for a thrust past the target
 var _strafe_sign: float = 1.0
 var _next_shot: int = 0
 var _min_health: float = INF
@@ -215,12 +218,23 @@ func _drive() -> void:
 	if target is Weaver:
 		_drive_weaver(target as Weaver)
 		return
+	if target is Furnace:
+		_drive_furnace(target as Furnace)
+		return
+	if target is Lodestone:
+		_drive_lodestone(target as Lodestone)
+		return
+	if target is Wyrm:
+		_drive_wyrm(target as Wyrm)
+		return
 	if target is Dreadnought:
 		_drive_boss(target as Dreadnought)
 		return
 	if target.is_crippled() and not blocked and dist < 12.0:
 		# One bump with the prow finishes it: save the charge.
 		_press_move((dir + _hazard_avoidance() * 1.5).normalized())
+		return
+	if _use_arsenal(target, to, dist, dir, blocked):
 		return
 	# The full-strength part of the dash path, measured from our center.
 	var length := player.predicted_dash_length()
@@ -259,6 +273,45 @@ func _drive() -> void:
 	if not blocked and facing > 0.97 and (in_sweet or impatient) and player.dash_energy >= 1.0 and not player.is_dashing:
 		Input.action_press("dash")
 		_dash_held = true
+
+
+## With Arsenal upgrades: thrust past a ship first, then dash it; kick mines that point at one.
+## Returns true if it used this frame.
+func _use_arsenal(target: Enemy, to: Vector3, dist: float, dir: Vector3, blocked: bool) -> bool:
+	if _plain or not player.has_drive(Upgrades.Type.ARSENAL) or player.is_dashing:
+		return false
+	if player.is_boosting:
+		return true   # a dash now would cut the thrust short
+	if not blocked and target.is_locked() and player.dash_energy >= 1.0:
+		var reach := player.predicted_dash_length() + player.hull_length * 0.5
+		if dist < reach and player.get_forward().dot(dir) > 0.97:
+			Input.action_press("dash")
+			_dash_held = true
+		elif dist >= reach:
+			_press_move(dir)
+		else:
+			_press_move((Vector3(-dir.z, 0.0, dir.x) * _strafe_sign + _hazard_avoidance() * 1.5).normalized())
+		return true
+	# A thrust that slips past: beside the ship, not into it, and beyond it.
+	# The pass pays 1/4 charge back, so 0.9 charges still leave a full dash.
+	var sets_up := player.has_upgrade(&"target_lock") > 0 or player.mastered(Upgrades.Type.ARSENAL)
+	if player.dash_energy < 0.9 or target.is_locked() or target is Drone or blocked or not sets_up:
+		_close_in = 0.0
+		return false
+	_close_in += get_physics_process_delta_time()
+	for i in 8:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var along := to.dot(way)
+		var aside := (to - way * along).length() - target.hit_radius()
+		if along > 0.8 and along < 5.2 and aside > 1.5 and aside < 3.2:
+			_press_move(way)
+			Input.action_press("boost")
+			_close_in = 0.0
+			return true
+	if _close_in > 0.8 or dist > 9.0:
+		return false   # no way past: dash it the plain way
+	_press_move(((dir if dist > 6.2 else -dir if dist < 4.6 else Vector3(-dir.z, 0.0, dir.x) * _strafe_sign) + _hazard_avoidance() * 1.5).normalized())
+	return true
 
 
 ## Between stops: pick a random orb and dash through it.
@@ -449,6 +502,152 @@ func _drive_weaver(w: Weaver) -> void:
 		_press_move(move.normalized())
 
 
+## The Furnace: circle at dash range until a gap comes around, or punch a plate; keep out of
+## the lanes the gaps burn.
+func _drive_furnace(f: Furnace) -> void:
+	if _watched != f:
+		_watched = f
+		watch_boss(f)
+	var length := player.predicted_dash_length()
+	var tip := player.hull_length * 0.5
+	var near := tip + length * player.dash_ramp_end + 0.4
+	var far := tip + length * player.dash_fade_start
+	var rel := player.global_position - f.global_position
+	rel.y = 0.0
+	var dist := rel.length()
+	var out := rel / maxf(dist, 0.001)
+	player.aim_override = f.global_position
+	var move := -out if dist > far - 0.5 else (out if dist < near + 1.5 else Vector3(-out.z, 0.0, out.x) * _strafe_sign * 0.6)
+	var jets := f.state == Furnace.State.STOKE or f.state == Furnace.State.FLARE
+	if jets:
+		for i in Furnace.PLATES:
+			var g := f.gap_dir(i)
+			var along := rel.dot(g)
+			var off := rel - g * along
+			if along > 0.0 and off.length() < 3.4:
+				# Behind the jet is the safe side: the armor turns away from there.
+				var side := Vector3(-g.z, 0.0, g.x) * -signf(f._spin)
+				move += side * 2.0 + out * 0.4
+	if f.state == Furnace.State.INHALE and f._state_left < 0.6 and dist < 10.0:
+		move = out
+	for z in f.pending_zones:
+		move += _repel(z, 4.2) * 2.5
+	move += _hazard_avoidance() * 1.5
+	var plate := f.plate_at(rel)
+	_close_in = 0.0 if plate < 0 else _close_in + get_physics_process_delta_time()
+	if dist >= near and dist <= far and player.get_forward().dot(-out) > 0.975 and player.dash_energy >= 1.0 and not player.is_dashing \
+			and (plate < 0 or _close_in > 0.7 or player.dash_energy >= player.max_dash_charges):
+		Input.action_press("dash")
+		_dash_held = true
+	_stay_inside(move)
+
+
+## The Lodestone: dash rocks that stand between us and it, or the core through a gap; leave the
+## lanes of rocks it throws.
+func _drive_lodestone(b: Lodestone) -> void:
+	if _watched != b:
+		_watched = b
+		watch_boss(b)
+	var length := player.predicted_dash_length()
+	var tip := player.hull_length * 0.5
+	var near := tip + length * player.dash_ramp_end
+	var far := tip + length * player.dash_fade_start + 1.0
+	var at := player.global_position
+	var to := b.global_position - at
+	to.y = 0.0
+	var dist := to.length()
+	var dir := to / maxf(dist, 0.001)
+	player.aim_override = b.global_position
+	var ready := player.dash_energy >= 1.0 and not player.is_dashing
+	var move := dir if dist > far - 0.5 else (-dir if dist < near + 3.0 else Vector3(-dir.z, 0.0, dir.x) * _strafe_sign * 0.6)
+	for n in get_tree().get_nodes_in_group("rocks"):
+		var rock := n as FloatingRock
+		var rel := rock.global_position - at
+		rel.y = 0.0
+		if rock.hostile:
+			var fly := rock.linear_velocity.normalized()
+			var off := -rel - fly * (-rel).dot(fly)
+			if rel.dot(fly) < 0.0 and off.length() < 4.0:
+				if ready and rel.length() < 8.0 and randf() < 0.5:
+					player.aim_override = rock.global_position
+					if player.get_forward().dot(rel.normalized()) > 0.96:
+						Input.action_press("dash")
+						_dash_held = true
+				move += (off.normalized() if off.length() > 0.2 else Vector3(-fly.z, 0.0, fly.x)) * 3.0
+		elif rel.length() < rock.radius + 3.2:
+			move -= rel.normalized() * 1.5
+	if ready and dist < far + 1.5 and dist > near and player.get_forward().dot(dir) > 0.975:
+		Input.action_press("dash")
+		_dash_held = true
+	_stay_inside(move)
+
+
+## The Wyrm: find the dash that cuts through the most cars, leave the lane it marks.
+func _drive_wyrm(w: Wyrm) -> void:
+	if _watched != w:
+		_watched = w
+		watch_boss(w)
+	var length := player.predicted_dash_length()
+	var tip := player.hull_length * 0.5
+	var near := tip + length * player.dash_ramp_end
+	var far := tip + length * player.dash_fade_start
+	var at := player.global_position
+	var points := w.exposed_points()
+	var best := Vector3.INF
+	var best_n := 0.0
+	var closest := Vector3.INF
+	for i in points:
+		var p := w.point_position(i)
+		if closest == Vector3.INF or p.distance_to(at) < closest.distance_to(at):
+			closest = p
+		var to := p - at
+		to.y = 0.0
+		if to.length() < near or to.length() > far:
+			continue
+		var head := w.point_position(Wyrm.HEAD) - at
+		head.y = 0.0
+		var side := (head - to.normalized() * head.dot(to.normalized())).length()
+		if head.dot(to) > 0.0 and w.guards_point(Wyrm.HEAD, to.normalized(), side):
+			continue   # it bites
+		var n := 0.0
+		for j in points:
+			var r := w.point_position(j) - at
+			r.y = 0.0
+			var ahead := r.dot(to.normalized())
+			if ahead > near and ahead < far and (r - to.normalized() * ahead).length() < 1.7:
+				n += 0.5 if j == Wyrm.HEAD and w.cars_left() > 0 else 1.0
+		if n > best_n:
+			best_n = n
+			best = p
+	if closest == Vector3.INF:
+		player.aim_override = w.global_position
+		return
+	var gap := at - closest
+	gap.y = 0.0
+	var move := gap.normalized() if gap.length() < near + 0.5 else (-gap.normalized() if gap.length() > far - 1.0 else Vector3(-gap.z, 0.0, gap.x).normalized() * _strafe_sign * 0.5)
+	if w.state == Wyrm.State.AIM or w.state == Wyrm.State.RUN:
+		var ahead := (at - w.global_position).dot(w.run_dir)
+		var off := at - w.global_position - w.run_dir * ahead
+		off.y = 0.0
+		if ahead > -2.0 and off.length() < 4.2:
+			move = off.normalized() if off.length() > 0.3 else Vector3(-w.run_dir.z, 0.0, w.run_dir.x)
+	player.aim_override = best if best != Vector3.INF else closest
+	var full := player.dash_energy >= float(player.max_dash_charges) - 0.1
+	var good := best_n >= 2.0 or full or w.state in [Wyrm.State.COIL, Wyrm.State.COOL, Wyrm.State.STRETCH]
+	if best != Vector3.INF and good and player.get_forward().dot((best - at).normalized()) > 0.97 and player.dash_energy >= 1.0 and not player.is_dashing:
+		Input.action_press("dash")
+		_dash_held = true
+	_stay_inside(move + _hazard_avoidance() * 1.5)
+
+
+func _stay_inside(move: Vector3) -> void:
+	var flat := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	if flat.length() > Game.ARENA_RADIUS - 4.0:
+		move -= flat.normalized() * 1.5
+	if move.length() > 0.1:
+		_press_move(move.normalized())
+
+
 func _hazard_avoidance() -> Vector3:
 	var push := Vector3.ZERO
 	for n in get_tree().get_nodes_in_group("mines"):
@@ -576,6 +775,7 @@ func _finish() -> void:
 		"upgrades": player.upgrades,
 		"screens": _screens_used,
 		"boss_s": snappedf(_boss_time, 0.1),
+		"boss_left": snappedf(_watched.health / _watched.max_health, 0.01) if is_instance_valid(_watched) else 0.0,
 	}
 	if Game.run != null:
 		summary["run"] = {"won": Game.run.won, "stops_cleared": Game.run.stops_cleared, "sector": Game.run.sector() + 1, "stops": Game.run.history.map(func(h: Dictionary) -> String: return ("*" if h.elite else "") + str(Encounters.INFO[h.kind].name)),

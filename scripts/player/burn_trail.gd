@@ -56,6 +56,7 @@ func _physics_process(delta: float) -> void:
 			var d := e.global_position - (p.pos as Vector3)
 			d.y = 0.0
 			if d.length() < RADIUS + e.hit_radius() - 0.2:
+				e.set_burning()
 				e.take_damage(float(Upgrades.DAMAGE[&"burn_trail"]) * TICK, &"fire")
 				Fx.burst(self, e.global_position, Color(1.0, 0.55, 0.2), 4, 5.0, 0.1)
 				break

@@ -1,7 +1,8 @@
 class_name StormCell
 extends Node3D
 ## Drifting storm. Its wind swirls ships around the center, and lightning strikes
-## random spots inside it after a visible warning, hurting whatever is underneath.
+## random spots inside it after a visible warning, hurting whatever is underneath. A dash through
+## a marked spot takes the bolt along: it comes down on the next ship the player dashes.
 
 @export var radius: float = 7.0
 @export var drift_speed: float = 1.2
@@ -15,6 +16,7 @@ extends Node3D
 ## Positions of pending strikes, for the autopilot to avoid.
 var pending_strikes: Array[Vector3] = []
 
+var _marks: Array[Dictionary] = []   ## {pos, ring, taken}
 var _drift: Vector3 = Vector3.ZERO
 var _strike_timer: float = 1.0
 var _disc: MeshInstance3D
@@ -26,6 +28,7 @@ var _removing: bool = false
 func _ready() -> void:
 	add_to_group("hazards")
 	add_to_group("storms")
+	add_to_group("dashables")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var a := randf() * TAU
 	_drift = Vector3(cos(a), 0.0, sin(a)) * drift_speed
@@ -107,15 +110,31 @@ func _start_strike() -> void:
 	var target := global_position + Vector3(cos(a) * r, 0.0, sin(a) * r)
 	target.y = 0.0
 	pending_strikes.append(target)
-	_warning(target)
+	var mark := {"pos": target, "ring": _warning(target), "taken": false}
+	_marks.append(mark)
 	await get_tree().create_timer(warning_time, false).timeout
 	pending_strikes.erase(target)
-	if _removing or not is_inside_tree():
+	_marks.erase(mark)
+	if mark.taken or _removing or not is_inside_tree():
 		return
 	_strike(target)
 
 
-func _warning(at: Vector3) -> void:
+func on_dash(player: Player, _dir: Vector3) -> void:
+	if _removing:
+		return
+	for m in _marks:
+		if m.taken or not player.dash_touches(m.pos, strike_radius * 0.5):
+			continue
+		m.taken = true
+		pending_strikes.erase(m.pos)
+		if is_instance_valid(m.ring):
+			(m.ring as Node).queue_free()
+		Fx.beam(self, m.pos, player.global_position, Color(0.8, 0.85, 1.0), 0.2, true)
+		player.take_bolt()
+
+
+func _warning(at: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var tm := TorusMesh.new()
 	tm.inner_radius = 0.9
@@ -136,47 +155,52 @@ func _warning(at: Vector3) -> void:
 	tw.tween_property(mi, "scale", Vector3(strike_radius, 0.2, strike_radius), warning_time)
 	tw.tween_property(mat, "albedo_color:a", 0.95, warning_time)
 	tw.chain().tween_callback(mi.queue_free)
+	return mi
 
 
 func _strike(at: Vector3) -> void:
-	# Bolt: a tall bright column that fades quickly.
-	var bolt := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.35, 30.0, 0.35)
-	bolt.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(3.0, 3.0, 4.0, 1.0)
-	bolt.material_override = mat
-	bolt.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	get_tree().current_scene.add_child(bolt)
-	bolt.global_position = at + Vector3(0, 15.0, 0)
-	var tw := bolt.create_tween()
-	tw.tween_property(mat, "albedo_color:a", 0.0, 0.18)
-	tw.tween_callback(bolt.queue_free)
-	Fx.ring(self, at, Color(0.8, 0.8, 1.0), strike_radius * 1.3, 0.25)
 	_disc_mat.albedo_color = Color(0.55, 0.5, 0.9, 0.75)
 	var flash := create_tween()
 	flash.tween_property(_disc_mat, "albedo_color", Color(0.12, 0.1, 0.22, 0.5), 0.3)
-	Fx.burst(self, at, Color(0.85, 0.85, 1.0), 16, 12.0, 0.15)
-	Fx.flash(self, at, Color(0.75, 0.8, 1.0), 12.0, 16.0, 0.35)
-	Game.shake(0.3)
-
+	bolt(self, at, strike_radius, enemy_damage)
 	var player := Game.player as Player
 	if is_instance_valid(player) and not player.is_dead:
 		var d := Vector2(player.global_position.x - at.x, player.global_position.z - at.z).length()
 		if d < strike_radius:
 			player.take_damage(player_damage, player.global_position)
-	for n in get_tree().get_nodes_in_group("enemies"):
+
+
+## Lightning from above: a tall bright column that fades quickly, and damage to ships under it.
+static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
+	var column := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.35, 30.0, 0.35)
+	column.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(3.0, 3.0, 4.0, 1.0)
+	column.material_override = mat
+	column.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	from.get_tree().current_scene.add_child(column)
+	column.global_position = at + Vector3(0, 15.0, 0)
+	var tw := column.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.18)
+	tw.tween_callback(column.queue_free)
+	Fx.ring(from, at, Color(0.8, 0.8, 1.0), reach * 1.3, 0.25)
+	Fx.burst(from, at, Color(0.85, 0.85, 1.0), 16, 12.0, 0.15)
+	Fx.flash(from, at, Color(0.75, 0.8, 1.0), 12.0, 16.0, 0.35)
+	Fx.warp(at, reach * 2.0, 1.4, 0.35)
+	Game.shake(0.3)
+	for n in from.get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e.is_dead:
 			continue
 		var off := e.global_position - at
 		off.y = 0.0
-		if off.length() < strike_radius:
-			Fx.number(self, e.global_position, e.shown_damage(enemy_damage), Color(0.85, 0.85, 1.0))
-			e.take_ram(enemy_damage, off.normalized() * 8.0)
+		if off.length() < reach + maxf(e.hit_radius() - 0.8, 0.0):
+			Fx.number(from, e.global_position, e.shown_damage(damage), Color(0.85, 0.85, 1.0))
+			e.take_ram(damage, off.normalized() * 8.0, &"bolt")
 
 
 func remove() -> void:

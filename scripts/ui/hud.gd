@@ -2,7 +2,6 @@ class_name Hud
 extends CanvasLayer
 ## In-game HUD. Hull and dash charges are drawn around the ship (ShipGauge). Here: kills, wave, kill chain, route info and the boss bar.
 
-var _combo_line: Label
 var _kills_label: Label
 var _wave_label: Label
 var _chain_label: Label
@@ -81,9 +80,6 @@ func _ready() -> void:
 		l.visible = false
 		ups.add_child(l)
 		_upgrade_lines[t] = l
-	_combo_line = _make_label("", 15, RunScreens.COMBO)
-	_combo_line.visible = false
-	ups.add_child(_combo_line)
 
 	# Top center: boss health and what to do.
 	_boss_box = VBoxContainer.new()
@@ -135,6 +131,7 @@ func bind_player(player: Player) -> void:
 	_player = player
 	_bars.player = player
 	player.chain_changed.connect(_on_chain_changed)
+	player.upgrades_changed.connect(_refresh_upgrades)
 
 
 ## Anchors `c` with a preset, then sets its offsets (pixels relative to the anchors).
@@ -246,8 +243,14 @@ func set_run_info(run: RunState) -> void:
 		_scrap_threat = "THREAT %s  ·  " % Encounters.THREAT[Encounters.threat_level(run.stop)].name
 	else:
 		_scrap_threat = ""
-	_scrap_label.text = "%sSCRAP %d" % [_scrap_threat, run.scrap]
+	if not run.scrap_changed.is_connected(_refresh_scrap):
+		run.scrap_changed.connect(_refresh_scrap)   # the shop spends it while the game is paused
+	_refresh_scrap()
 	_refresh_upgrades()
+
+
+func _refresh_scrap() -> void:
+	_scrap_label.text = "%sSCRAP %d" % [_scrap_threat, Game.run.scrap]
 
 
 func set_fight_progress(wave_index: int, wave_count: int) -> void:
@@ -296,19 +299,14 @@ func _refresh_upgrades() -> void:
 		for id: StringName in _player.upgrades:
 			if Upgrades.type_of(id) == t:
 				var n := int(_player.upgrades[id])
-				names.append(str(Upgrades.info(id).name) + ("" if n == 1 else " x%d" % n))
+				names.append(Upgrades.name_of(id, n))
 		var badge := _badge[t] as TypeBadge
 		badge.visible = not names.is_empty()
+		badge.main = _player.main_type == t
 		badge.set_count(Upgrades.count_of_type(_player.upgrades, t))
 		var l := _upgrade_lines[t] as Label
 		l.visible = not names.is_empty()
 		l.text = "%s%s   %s" % [Upgrades.TYPE_NAMES[t], " MASTERY" if _player.mastered(t) else "", ", ".join(names)]
-	var combos: Array[String] = []
-	for c: StringName in Upgrades.COMBOS:
-		if _player.has_combo(c):
-			combos.append(str(Upgrades.COMBOS[c].name))
-	_combo_line.visible = not combos.is_empty()
-	_combo_line.text = "COMBOS   " + ", ".join(combos)
 
 
 func _show_banner(text: String, color: Color) -> void:

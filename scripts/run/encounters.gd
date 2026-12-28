@@ -5,27 +5,29 @@ extends RefCounted
 ## will win). This file holds the kinds, the rules for what is offered, and the wave
 ## recipes of each kind.
 
-enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, EVENT, BOSS, MIRROR, WEAVER }
+enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, EVENT, BOSS, MIRROR, WEAVER, FURNACE, WYRM, LODESTONE }
 
 const FIGHTS := [Kind.SWARM, Kind.ROCKS, Kind.MINES, Kind.HUNTERS, Kind.ARMOR, Kind.STORM]
 const STOPS := 6     ## stops in a sector; the last one is the boss
 const SECTORS := 3
 const TOTAL := STOPS * SECTORS   ## stops are counted 0..TOTAL-1 through the whole run
+## Every sector has its own bosses. The player picks one of the two and the other stays unmet.
+const BOSSES := [[Kind.BOSS, Kind.MIRROR], [Kind.FURNACE, Kind.WYRM], [Kind.WEAVER, Kind.LODESTONE]]
 const JET_FROM := 2   ## the first fights of a run have no sector hazard
 
 const INFO := {
 	Kind.SWARM: {"name": "SWARM", "color": Color(1.0, 0.55, 0.4), "min_stop": 0,
 		"desc": "Many small ships. Great for kill chains."},
 	Kind.ROCKS: {"name": "ROCK FIELD", "color": Color(0.8, 0.74, 0.7), "min_stop": 0,
-		"desc": "Rocks stop your dash. Fling ships into them."},
+		"desc": "Dash into a rock to send it flying."},
 	Kind.MINES: {"name": "MINEFIELD", "color": Color(1.0, 0.4, 0.3), "min_stop": 0,
-		"desc": "Knock ships into the mines."},
+		"desc": "Dash into a mine to knock it at ships."},
 	Kind.HUNTERS: {"name": "HUNTERS", "color": Color(0.6, 1.0, 0.45), "min_stop": 1,
 		"desc": "Harpoons drag you in. Kill the tether ships first."},
 	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.6, 0.78, 1.0), "min_stop": 1,
 		"desc": "Few but tough. Hit them from behind."},
 	Kind.STORM: {"name": "STORM", "color": Color(0.72, 0.68, 1.0), "min_stop": 1,
-		"desc": "Lightning strikes everyone."},
+		"desc": "Dash through a marked spot to steal its lightning."},
 	Kind.SHOP: {"name": "SALVAGE TRADER", "color": Color(1.0, 0.85, 0.35), "min_stop": 1,
 		"desc": "Spend scrap on upgrades. No fight."},
 	Kind.REPAIR: {"name": "REPAIR DOCK", "color": Color(0.5, 1.0, 0.6), "min_stop": 1,
@@ -37,7 +39,13 @@ const INFO := {
 	Kind.MIRROR: {"name": "THE MIRROR", "color": Color(1.0, 0.4, 0.8), "min_stop": 7,
 		"desc": "Your own ship. Bait out its dashes, then strike."},
 	Kind.WEAVER: {"name": "THE WEAVER", "color": Color(1.0, 0.36, 0.5), "min_stop": 7,
-		"desc": "Cut its three beams, then hit all three ships in one dash."},
+		"desc": "Cut its beams, then hit all three ships in one dash."},
+	Kind.FURNACE: {"name": "THE FURNACE", "color": Color(1.0, 0.55, 0.25), "min_stop": 7,
+		"desc": "Dash in through the gaps of its turning armor."},
+	Kind.WYRM: {"name": "THE WYRM", "color": Color(1.0, 0.72, 0.3), "min_stop": 7,
+		"desc": "Cut the train apart from the side. Its jaws bite."},
+	Kind.LODESTONE: {"name": "THE LODESTONE", "color": Color(0.75, 0.62, 1.0), "min_stop": 7,
+		"desc": "Knock its own rocks into it."},
 }
 
 const SC := SpawnGroup.Formation.SCATTERED
@@ -66,7 +74,7 @@ const THREAT_BY_STOP := [
 	1, 2, 2, 2, 2, 2,
 	3, 3, 3, 4, 4, 3,
 ]
-const BOSS_HULL := [0.85, 1.25, 1.0]   ## by sector: the same boss is tougher when met later
+const BOSS_HULL := [0.85, 1.0, 1.0]   ## by sector
 ## From this stop on (0-based), the next wave arrives while the last ships still fly.
 const OVERLAP_FROM := 4
 const OVERLAP_SHIPS := 2
@@ -154,7 +162,24 @@ static func growth_step(stop: int) -> float:
 
 
 static func has_sector_hazard(kind: int, stop: int) -> bool:
-	return is_fight(kind) and kind != Kind.STORM and stop >= JET_FROM
+	return (is_fight(kind) and kind != Kind.STORM and stop >= JET_FROM) or kind in BOSSES[1]
+
+
+## Veterans by sector: how many of the bigger ships are one, and which kinds (see Enemy).
+const VETERANS := [[0.0, []], [0.25, [&"anchored", &"jinking"]], [0.42, [&"anchored", &"jinking", &"volatile"]]]
+const VETERAN_DESC := {&"anchored": "ANCHORED SHIPS: they cannot be thrown", &"jinking": "JINKING SHIPS: get close, they dodge long dashes",
+	&"volatile": "VOLATILE SHIPS: their wrecks explode"}
+
+
+## The veteran kind a newly arrived ship gets, or "".
+static func roll_veteran(ship: StringName, stop: int) -> StringName:
+	var row: Array = VETERANS[sector_of(stop)]
+	if ship == &"drone" or (row[1] as Array).is_empty() or randf() > float(row[0]):
+		return &""
+	# Big slow ships don't dodge.
+	if ship == &"heavy_cruiser" or ship == &"shield_frigate":
+		return &"volatile" if &"volatile" in row[1] and randf() < 0.4 else &"anchored"
+	return row[1][randi() % (row[1] as Array).size()]
 
 
 ## How ships in the same fight help each other, most dangerous first. The behavior lives in
@@ -220,7 +245,7 @@ static func is_fight(kind: int) -> bool:
 
 
 static func is_boss(kind: int) -> bool:
-	return kind in [Kind.BOSS, Kind.MIRROR, Kind.WEAVER]
+	return BOSSES.any(func(pool: Array) -> bool: return kind in pool)
 
 
 static func is_service(kind: int) -> bool:
@@ -232,11 +257,8 @@ static func is_service(kind: int) -> bool:
 static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if is_boss_stop(stop):
-		# The first sector lets the player choose; the second has the boss they left.
-		var bosses := [Kind.WEAVER] if sector_of(stop) == SECTORS - 1 else [Kind.BOSS, Kind.MIRROR]
-		for b: int in bosses:
-			if not history.any(func(h: Dictionary) -> bool: return h.kind == b):
-				out.append({"kind": b, "elite": false, "reward": -1})
+		for b: int in BOSSES[sector_of(stop)]:
+			out.append({"kind": b, "elite": false, "reward": -1})
 		return out
 	var last_kind: int = history[-1].kind if not history.is_empty() else -1
 	var last_stop := is_boss_stop(stop + 1)
@@ -293,8 +315,9 @@ static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: Rand
 		wave.title = r[0]
 		wave.rocks = r[4]
 		wave.storms = r[5]
-		var light := (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * (1.3 if elite else 1.0)
-		var heavy := (1.0 + 0.035 * growth_step(stop)) * (1.4 if elite else 1.0)
+		var first := sector_of(stop) == 0   # elites go easier on a young build
+		var light := (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * ((1.15 if first else 1.3) if elite else 1.0)
+		var heavy := (1.0 + 0.035 * growth_step(stop)) * ((1.2 if first else 1.4) if elite else 1.0)
 		for g: Array in r[3]:
 			var group := SpawnGroup.new()
 			group.enemy = load(SHIPS[g[0]])

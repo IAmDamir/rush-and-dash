@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/furnace.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"furnace"
+display_name = "The Furnace"
+scene = ExtResource("2_scene")
+description = "A burning core behind turning armor. Dash in through a gap, or break the plates."
+max_health = 2900.0
+mass = 6.0
+knockback_resistance = 3.0
+contact_damage = 8.0
+threat = 24
+overrides = {}

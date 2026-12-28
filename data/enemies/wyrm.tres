@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/wyrm.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"wyrm"
+display_name = "The Wyrm"
+scene = ExtResource("2_scene")
+description = "An armored engine pulling a long train. Cut it apart, best with a dash along its body."
+max_health = 2600.0
+mass = 6.0
+knockback_resistance = 3.0
+contact_damage = 8.0
+threat = 24
+overrides = {}

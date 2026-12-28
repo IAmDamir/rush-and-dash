@@ -88,6 +88,11 @@ func focus(duration: float, time_scale: float = FOCUS_SCALE) -> void:
 	_focus_until_ms = maxi(_focus_until_ms, Time.get_ticks_msec() + int(duration * 1000.0 / base_time_scale))
 
 
+## Makes slow motion that is already running last longer.
+func extend_focus(duration: float) -> void:
+	_focus_until_ms += int(duration * 1000.0 / base_time_scale)
+
+
 func end_focus() -> void:
 	_focus_until_ms = 0
 
@@ -113,6 +118,7 @@ func reset_run() -> void:
 	launch_damage_multiplier = 1.0
 	set_threat(0)
 	Fx.flashes.clear()
+	Fx.warps.clear()
 	_hitstop_until_ms = 0
 	_slowmo_until_ms = 0
 	_focus_until_ms = 0

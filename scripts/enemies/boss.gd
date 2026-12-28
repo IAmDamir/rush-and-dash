@@ -18,5 +18,15 @@ func status_text() -> String:
 	return ""
 
 
+## Weak points that rolled fire can burn, whatever the player is doing.
+func burnable_points() -> Array[int]:
+	return exposed_points()
+
+
+## Fire the player rolled out of a vent reached weak point `i`.
+func burn_point(_i: int, amount: float) -> void:
+	take_damage(amount, &"vent")
+
+
 func can_fall() -> bool:
 	return false

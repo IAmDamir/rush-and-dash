@@ -154,16 +154,13 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top.add_child(tag)
 	v.add_child(top)
-	var card_name := str(inf.name) + (" x%d" % (owned + 1) if owned > 0 else "")
+	var card_name := Upgrades.name_of(id, owned + 1)
 	v.add_child(_label(card_name, 23 if card_name.length() <= 15 else 19, Color.WHITE if enabled else DIM))
-	var line := _label(inf.short, 17, TEXT * Color(1, 1, 1, 0.85) if enabled else DIM)
+	var line := _label(Upgrades.text(id, "short", player.upgrades), 17, TEXT * Color(1, 1, 1, 0.85) if enabled else DIM)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(line)
 	v.add_child(_label(Upgrades.stat(id, player.upgrades), 20, color if enabled else DIM))
-	var made := Upgrades.completes(id, player.upgrades)
-	if not made.is_empty():
-		v.add_child(_label("COMBO: " + str(Upgrades.COMBOS[made[0]].name), 16, COMBO if enabled else DIM))
 	if price != "":
 		v.add_child(_label(price, 16, RARE if enabled else DIM))
 	b.mouse_entered.connect(func() -> void:
@@ -177,7 +174,6 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	return b
 
 
-const COMBO := Color(1.0, 0.62, 0.85)
 var _details: VBoxContainer
 var _quiet_focus: bool = false
 
@@ -198,31 +194,30 @@ func _show_details(id: StringName, player: Player) -> void:
 	for c in _details.get_children():
 		_details.remove_child(c)
 		c.queue_free()
-	var lines: Array = [[Upgrades.describe(id), TEXT]]
+	var lines: Array = [[Upgrades.describe(id, player.upgrades), TEXT]]
 	# In hits, for the ships of the next stop.
 	var threat := Encounters.threat_level(Game.run.stop + 1) if Game.run != null else 0
 	var numbers := Upgrades.numbers(id, player.upgrades, threat)
 	if not numbers.is_empty():
 		lines.append([numbers[-1] if numbers.size() < 3 else numbers[1], Color(1.0, 0.9, 0.65)])
-	var made := Upgrades.completes(id, player.upgrades)
 	var type := Upgrades.type_of(id)
 	var have := Upgrades.count_of_type(player.upgrades, type)
-	if not made.is_empty():
-		lines.append(["%s: %s" % [Upgrades.COMBOS[made[0]].name, Upgrades.describe_combo(made[0])], COMBO])
-	elif have == 0:
-		lines.append(["First %s upgrade: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]], Upgrades.TYPE_COLORS[type]])
+	if _new_main(type, player):
+		lines.append(["Makes %s your main path: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]], Upgrades.TYPE_COLORS[type]])
 	elif have == Upgrades.MASTERY_AT - 1:
 		lines.append(["%s mastery: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]], Upgrades.TYPE_COLORS[type]])
-	else:
-		var partners: Array[String] = []
-		for c in Upgrades.combos_with(id):
-			partners.append(str(Upgrades.info(Upgrades.partner(c, id)).name))
-		if not partners.is_empty() and int(player.upgrades.get(id, 0)) == 0:
-			lines.append(["Combines with " + " or ".join(partners), COMBO * Color(1, 1, 1, 0.75)])
 	for l: Array in lines:
 		var label := _label(l[0], 15, l[1], true)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_details.add_child(label)
+
+
+## True if one more upgrade of this type would make it the main path.
+func _new_main(type: int, player: Player) -> bool:
+	if type == player.main_type:
+		return false
+	var most := Upgrades.count_of_type(player.upgrades, player.main_type) if player.main_type >= 0 else 0
+	return Upgrades.count_of_type(player.upgrades, type) + 1 > most
 
 
 ## The build so far: one badge per type.
@@ -231,7 +226,9 @@ func _mastery_row(player: Player) -> HBoxContainer:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 30)
 	for t: int in Upgrades.TYPES:
-		row.add_child(TypeBadge.make(t, Upgrades.count_of_type(player.upgrades, t)))
+		var badge := TypeBadge.make(t, Upgrades.count_of_type(player.upgrades, t))
+		badge.main = player.main_type == t
+		row.add_child(badge)
 	return row
 
 
@@ -302,12 +299,9 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	row.add_theme_constant_override("separation", 14)
 	row.add_child(TypeBadge.make(reward, Upgrades.count_of_type(player.upgrades, reward), true, 18.0))
 	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
-	if not player.has_drive(reward):
+	if _new_main(reward, player):
 		win += ": " + str(Upgrades.DRIVE_DESC[reward])
 	row.add_child(_label(win, 16, Upgrades.TYPE_COLORS[reward]))
-	var open := Upgrades.combos_open_to(reward, player.upgrades)
-	if not open.is_empty():
-		row.add_child(_label("COMBO: " + str(Upgrades.COMBOS[open[0]].name), 16, COMBO))
 	_choice_info.add_child(row)
 	_choice_info.add_child(_label(_ship_list(offer.kind, player), 15, DIM, true))
 	var team := Encounters.teamwork(offer.kind, stop)
@@ -414,9 +408,6 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 			on_done.call(&"")
 			return
 		var id: StringName = choices[0]
-		for other in choices:
-			if not Upgrades.completes(other, player.upgrades).is_empty():
-				id = other   # like a player would, take the combo
 		Upgrades.apply(player, id)
 		close()
 		on_done.call(id)
@@ -427,6 +418,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 func show_shop(state: RunState, player: Player, offers: Array[StringName], on_done: Callable) -> void:
 	var box := _open("SALVAGE TRADER", "Scrap: %d" % state.scrap)
 	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
 	box.add_child(row)
 	var sold: Array[StringName] = []

@@ -3,12 +3,18 @@ extends RefCounted
 ## One roguelite run: which stop the player is at, the encounters offered next, scrap and
 ## stats. Lives on the Game autoload; a new run makes a new RunState.
 
+signal scrap_changed
+
 const SAVE_PATH := "user://progress.cfg"
 
 var rng := RandomNumberGenerator.new()
 var stop: int = -1                       ## current stop through all sectors, 0-based (-1 = not launched yet)
+var met: Dictionary = {}                 ## kinds of veteran ships already introduced
 var history: Array[Dictionary] = []      ## encounters picked so far, in order
-var scrap: int = 0
+var scrap: int = 0:
+	set(value):
+		scrap = value
+		scrap_changed.emit()
 var scrap_earned: int = 0
 var stops_cleared: int = 0
 var start_msec: int = 0

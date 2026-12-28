@@ -38,7 +38,7 @@ enum State { DRIFT, AIM, CHARGE, STUNNED, BREAKING, DYING }
 @export var core_multiplier: float = 0.6     ## the core is still guarded unless stunned or charging
 @export var stunned_multiplier: float = 2.0
 @export var clash_multiplier: float = 1.5    ## dashing through it while it charges
-@export var other_damage_multiplier: float = 0.6   ## crashes, blasts, wingmen
+@export var other_damage_multiplier: float = 0.6   ## crashes, blasts, shots
 
 var state: State = State.DRIFT
 var phase: int = 1

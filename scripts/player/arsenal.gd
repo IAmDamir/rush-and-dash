@@ -1,14 +1,19 @@
 class_name Arsenal
 extends Node3D
-## Runs the player's automatic weapon (Point Defense) and the Barrier shield
-## visual. Child of the player; does nothing until the upgrades are owned.
+## Shows the Barrier ring around the ship, and watches the thrusters for ships the player
+## slips past: that pays charge back (the Arsenal drive) and marks them (Target Lock).
 
-const LASER_RANGE := 7.0
-const LASER_INTERVAL := 1.4
+const PASS_REACH := 4.6       ## how close past a ship's hull counts
+const PASS_AGAIN := 2.0       ## seconds before the same ship counts again
+const LATE := 0.2             ## seconds after the thrusters stop that still count
 
 var player: Player
-var _laser_timer: float = 0.0
 var _bubble: MeshInstance3D
+var _dir: Vector3 = Vector3.FORWARD
+var _watch_left: float = 0.0
+var _ahead: Dictionary = {}    ## instance ids of ships in front when the thrusters fired
+var _passed: Dictionary = {}   ## instance id -> Game.time when it counts again
+var _paid: bool = false
 
 
 func _ready() -> void:
@@ -29,33 +34,53 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if player.is_dead:
-		_bubble.visible = false
+	_bubble.visible = not player.is_dead and player.barrier_ready()
+	if player.is_dead or player.is_dashing or _watch_left <= 0.0:
 		return
-	_bubble.visible = player.barrier_ready()
-	var lasers := player.has_upgrade(&"point_defense")
-	if lasers > 0:
-		_laser_timer -= delta
-		if _laser_timer <= 0.0 and _shoot_down():
-			_laser_timer = LASER_INTERVAL / float(lasers)
-
-
-func _shoot_down() -> bool:
-	var best: EnemyBullet = null
-	var best_d := LASER_RANGE
-	for n in get_tree().get_nodes_in_group("enemy_bullets"):
-		var b := n as EnemyBullet
-		if b == null or b.is_queued_for_deletion():
+	if not player.is_boosting:
+		_watch_left -= delta
+	for e in _ships():
+		var id := e.get_instance_id()
+		if not _ahead.has(id) or Game.time < float(_passed.get(id, -1.0)):
 			continue
-		var d := b.global_position.distance_to(player.global_position)
-		if d < best_d:
-			best_d = d
-			best = b
-	if best == null:
-		return false
-	Fx.beam(self, player.global_position, best.global_position, Color(1.0, 0.75, 0.4), 0.12)
-	Fx.burst(self, best.global_position, Color(1.0, 0.7, 0.35), 6, 6.0, 0.1)
-	best.queue_free()
-	if player.has_combo(&"return_to_sender"):
-		Seeker.launch(player, player.global_position, best.global_position - player.global_position, null)
-	return true
+		var to := e.global_position - player.global_position
+		to.y = 0.0
+		var along := to.dot(_dir)
+		if along <= 0.4 and (to - _dir * along).length() < PASS_REACH + e.hit_radius():
+			_slip_past(e)
+
+
+func watch_thrust(dir: Vector3) -> void:
+	_dir = dir
+	_watch_left = LATE
+	_paid = false
+	_ahead.clear()
+	if not player.has_drive(Upgrades.Type.ARSENAL):
+		_watch_left = 0.0
+		return
+	for e in _ships():
+		if (e.global_position - player.global_position).dot(dir) > 0.0:
+			_ahead[e.get_instance_id()] = true
+
+
+func _slip_past(e: Enemy) -> void:
+	_passed[e.get_instance_id()] = Game.time + PASS_AGAIN
+	player.stats["passes"] = int(player.stats.get("passes", 0)) + 1
+	var between := player.global_position.lerp(e.global_position, 0.5)
+	Fx.beam(self, player.global_position, e.global_position, Color(1.0, 0.7, 0.3), 0.18)
+	Fx.warp(between, 2.8, 0.7, 0.3)
+	if not _paid:
+		_paid = true   # one refund for each thrust, however many ships it passes
+		player.refund_dash(Upgrades.PASS_REFUND)
+		player.make_safe(Upgrades.PASS_SAFE)
+	if player.has_upgrade(&"target_lock") > 0:
+		e.lock_on()
+
+
+func _ships() -> Array[Enemy]:
+	var out: Array[Enemy] = []
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e != null and not e.is_dead:
+			out.append(e)
+	return out

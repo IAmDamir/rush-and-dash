@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyData" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/data/enemy_data.gd" id="1_data"]
+[ext_resource type="PackedScene" path="res://scenes/enemies/lodestone.tscn" id="2_scene"]
+
+[resource]
+script = ExtResource("1_data")
+id = &"lodestone"
+display_name = "The Lodestone"
+scene = ExtResource("2_scene")
+description = "A magnet ship in a ring of rocks. Knock its rocks into the core."
+max_health = 2700.0
+mass = 6.0
+knockback_resistance = 3.0
+contact_damage = 8.0
+threat = 30
+overrides = {}
