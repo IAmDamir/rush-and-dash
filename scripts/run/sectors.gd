@@ -3,7 +3,7 @@ extends RefCounted
 ## The three sectors of a run: name, colors of the world, and the hazard that turns up in
 ## every fight there. The arena blends from one look to the next when the player flies on.
 
-enum Hazard { JET, VENTS, FENCES }
+enum Hazard { JET, VENTS, WEBS }
 
 const TABLE := [
 	{
@@ -29,9 +29,9 @@ const TABLE := [
 		},
 	},
 	{
-		"name": "THE LOOM", "color": Color(0.45, 0.95, 0.8), "hazard": Hazard.FENCES,
-		"arrive": "Something has strung the dark with wire", "hazard_name": "ARC FENCES",
-		"hazard_desc": "Arc fences: dash through the beam to cut it, or into a pylon to swing it around",
+		"name": "THE LOOM", "color": Color(0.45, 0.95, 0.8), "hazard": Hazard.WEBS,
+		"arrive": "Something has strung the dark with wire", "hazard_name": "SLING WEBS",
+		"hazard_desc": "Sling webs: dash through one to fly 60% further at full strength, or knock a ship into it",
 		"look": {
 			"background": Color(0.02, 0.05, 0.07), "ambient": Color(0.5, 0.62, 0.7), "sun": Color(0.82, 0.95, 1.0),
 			"deep": Color(0.01, 0.035, 0.055), "mid": Color(0.04, 0.15, 0.17), "light": Color(0.22, 0.45, 0.42),

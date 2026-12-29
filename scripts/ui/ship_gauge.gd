@@ -18,6 +18,7 @@ uniform float charges = 2.0;
 uniform float max_charges = 2.0;
 uniform vec3 hull_color = vec3(0.35, 0.9, 1.0);
 uniform vec3 charge_color = vec3(0.45, 0.95, 1.0);
+uniform float filling = 1.0;        // 0 while the refill waits after a use
 uniform float alarm = 0.0;          // dash pressed without a charge
 uniform float radius = 0.75;        // in half quads
 uniform float strength = 1.0;
@@ -57,7 +58,7 @@ void fragment() {
 		float fill = clamp(charges - i, 0.0, 1.0);
 		float full = step(0.999, fill);
 		float on = max(full, 1.0 - smoothstep(fill - 0.01, fill + 0.01, f));
-		color = mix(color, charge_color * mix(0.5, 1.0, full), line * on * cut);
+		color = mix(color, mix(mix(vec3(0.42, 0.45, 0.52), charge_color * 0.62, filling), charge_color, full), line * on * cut);
 		color = mix(color, vec3(1.0, 0.2, 0.15), line * (1.0 - on) * alarm);
 		alpha = max(alpha * cut, line * cut * alarm);
 		alpha = max(alpha, line * on * cut * 0.95);
@@ -141,6 +142,7 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("hull_before", _before)
 	_mat.set_shader_parameter("hull_color", Vector3(hull_color.r, hull_color.g, hull_color.b))
 	_mat.set_shader_parameter("charges", player.dash_energy)
+	_mat.set_shader_parameter("filling", 1.0 if player.is_refilling() else 0.0)
 	_mat.set_shader_parameter("max_charges", float(player.max_dash_charges))
 	_mat.set_shader_parameter("charge_color", Vector3(charge_color.r, charge_color.g, charge_color.b))
 	_number.text = str(ceili(player.health))

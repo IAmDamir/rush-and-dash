@@ -117,7 +117,7 @@ func clash_now(player: Player) -> bool:
 		return false
 	for n in get_tree().get_nodes_in_group("rocks"):
 		var rock := n as FloatingRock
-		if (rock.hostile or rock.hot) and player.dash_hits_now(rock.global_position, rock.radius):
+		if (rock.hostile or rock.hot) and rock.dash_meets(player):
 			return true
 	return false
 
@@ -288,7 +288,9 @@ func _hurl(delta: float, player: Player) -> void:
 			aim.y = 0.0
 			a.dir = aim.normalized()
 		_lay_lane(a.lane, rock.global_position, a.dir, _to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < 0.25)
-		rock.hot = a.left < 0.45   # earlier than that it is not a clash yet
+		rock.hot = a.left < MIN_BLUE   # earlier than that it is not a clash yet
+		rock.thrown_in = maxf(a.left, 0.0)
+		rock.throw_speed = hurl_speed[phase] * (1.0 + 0.1 * rally)
 		if a.left <= 0.0:
 			rock.throw_at_player(a.dir, hurl_speed[phase] * (1.0 + 0.1 * rally))
 			Sound.play(&"kick", rock.global_position, 0.0, 0.7)
@@ -321,6 +323,7 @@ func _drop_aim() -> void:
 		var rock := a.rock as FloatingRock
 		if is_instance_valid(rock) and rock.held:
 			rock.hot = false
+			rock.thrown_in = INF
 			var off := rock.global_position - global_position
 			_held.append({"rock": rock, "a": atan2(off.z, off.x), "r": off.length()})
 		_forget(a)

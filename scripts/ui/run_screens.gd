@@ -150,45 +150,27 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	return b
 
 
-## The build so far, one column per type. Types on offer also say what their path gives:
-## the bonus of the main path and the one for three upgrades.
-func _path_row(player: Player, offered: Array[StringName]) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 26)
-	var types: Array[int] = []
-	for id in offered:
-		if not types.has(Upgrades.type_of(id)):
-			types.append(Upgrades.type_of(id))
+## Every upgrade owned, as small named chips.
+func _build_chips(player: Player) -> HFlowContainer:
+	var build := HFlowContainer.new()
+	build.alignment = FlowContainer.ALIGNMENT_CENTER
+	build.custom_minimum_size.x = 860
+	build.add_theme_constant_override("h_separation", 8)
+	build.add_theme_constant_override("v_separation", 8)
 	for t: int in Upgrades.TYPES:
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 4)
-		row.add_child(col)
-		var have := Upgrades.count_of_type(player.upgrades, t)
-		col.add_child(TypeBadge.make(t, have))
-		if not types.has(t):
-			continue
-		col.custom_minimum_size.x = 232
-		var main := player.main_type == t
-		var lead := "Main path" if main else ("Would become main path" if _new_main(t, player) else "As main path")
-		col.add_child(_path_line("%s: %s" % [lead, Upgrades.DRIVE_DESC[t]], main, t))
-		col.add_child(_path_line("%d upgrades: %s" % [Upgrades.MASTERY_AT, Upgrades.MASTERY_DESC[t]], have >= Upgrades.MASTERY_AT, t))
-	return row
-
-
-func _path_line(text: String, active: bool, type: int) -> Label:
-	var l := UiKit.label(text, 13, Upgrades.TYPE_COLORS[type] if active else DIM)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 232
-	return l
-
-
-## True if one more upgrade of this type would make it the main path.
-func _new_main(type: int, player: Player) -> bool:
-	if type == player.main_type:
-		return false
-	var most := Upgrades.count_of_type(player.upgrades, player.main_type) if player.main_type >= 0 else 0
-	return Upgrades.count_of_type(player.upgrades, type) + 1 > most
+		for id: StringName in player.upgrades:
+			if Upgrades.type_of(id) != t:
+				continue
+			var chip := PanelContainer.new()
+			var color: Color = Upgrades.TYPE_COLORS[t]
+			chip.add_theme_stylebox_override("panel", UiKit.box(Color(0.07, 0.1, 0.18), Color(color, 0.5), 1, 6, 7))
+			var inside := HBoxContainer.new()
+			inside.add_theme_constant_override("separation", 7)
+			inside.add_child(Icon.upgrade(id, 20.0))
+			inside.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, color))
+			chip.add_child(inside)
+			build.add_child(chip)
+	return build
 
 
 func _centered(c: Control) -> CenterContainer:
@@ -264,10 +246,8 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
-	row.add_child(TypeBadge.make(reward, Upgrades.count_of_type(player.upgrades, reward), true, 18.0))
+	row.add_child(TypeBadge.make(reward, 18.0))
 	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
-	if _new_main(reward, player):
-		win += ". New main path: " + str(Upgrades.DRIVE_DESC[reward])
 	row.add_child(UiKit.label(win, 16, Upgrades.TYPE_COLORS[reward]))
 	_choice_info.add_child(row)
 	_choice_info.add_child(_ship_icons(offer.kind))
@@ -355,7 +335,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 		row.add_child(b)
 		if first == null:
 			first = b
-	box.add_child(_path_row(player, choices))
+	box.add_child(_build_chips(player))
 	box.add_child(_centered(UiKit.button("Skip  (+%d scrap)" % skip_scrap, func() -> void:
 		close()
 		on_done.call(&""), DIM, 16)))
@@ -402,7 +382,7 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 		player.heal(20.0)
 		show_shop(state, player, offers, on_done), can_repair)
 	row.add_child(rb)
-	box.add_child(_path_row(player, offers))
+	box.add_child(_build_chips(player))
 	var leave := UiKit.button("Leave", func() -> void:
 		close()
 		on_done.call())
@@ -511,24 +491,7 @@ func show_end(won: bool, subtitle: String, stats: Array, player: Player, best_li
 		col.add_child(UiKit.label(str(s[1]), 14, DIM, true))
 		row.add_child(col)
 	box.add_child(row)
-	var build := HFlowContainer.new()
-	build.alignment = FlowContainer.ALIGNMENT_CENTER
-	build.custom_minimum_size.x = 860
-	build.add_theme_constant_override("h_separation", 8)
-	build.add_theme_constant_override("v_separation", 8)
-	for t: int in Upgrades.TYPES:
-		for id: StringName in player.upgrades:
-			if Upgrades.type_of(id) != t:
-				continue
-			var chip := PanelContainer.new()
-			var color: Color = Upgrades.TYPE_COLORS[t]
-			chip.add_theme_stylebox_override("panel", UiKit.box(Color(0.07, 0.1, 0.18), Color(color, 0.5), 1, 6, 7))
-			var inside := HBoxContainer.new()
-			inside.add_theme_constant_override("separation", 7)
-			inside.add_child(Icon.upgrade(id, 20.0))
-			inside.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, color))
-			chip.add_child(inside)
-			build.add_child(chip)
+	var build := _build_chips(player)
 	if build.get_child_count() > 0:
 		box.add_child(build)
 	if best_line != "":

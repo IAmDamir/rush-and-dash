@@ -228,7 +228,8 @@ func _ship_numbers() -> HBoxContainer:
 			[str(roundi(perfect)), "perfect dash damage"],
 			["%.1f m" % (player.dash_speed * player.dash_duration), "dash length"],
 			[str(player.max_dash_charges), "dash charges"],
-			["%.1f s" % player.refill_time(), "refill per charge"]]:
+			["%.1f s" % player.refill_time(), "refill per charge"],
+			["%.1f s" % player.refill_pause, "pause after each use"]]:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 0)
 		col.add_child(UiKit.label(s[0], 22, UiKit.GOLD))
@@ -248,14 +249,8 @@ func _fill_build(list: VBoxContainer) -> void:
 		var color: Color = Upgrades.TYPE_COLORS[t]
 		var head := HBoxContainer.new()
 		head.add_theme_constant_override("separation", 12)
-		head.add_child(TypeBadge.make(t, have))
+		head.add_child(TypeBadge.make(t))
 		head.add_child(UiKit.label(Upgrades.TYPE_NAMES[t], 16, color))
-		var gives: Array[String] = []
-		if player.main_type == t:
-			gives.append("Main path: " + str(Upgrades.DRIVE_DESC[t]))
-		if have >= Upgrades.MASTERY_AT:
-			gives.append("Mastery: " + str(Upgrades.MASTERY_DESC[t]))
-		head.add_child(UiKit.label("  ·  ".join(gives), 13, color))
 		list.add_child(head)
 		for id: StringName in player.upgrades:
 			if Upgrades.type_of(id) != t:

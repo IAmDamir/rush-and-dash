@@ -65,10 +65,6 @@ func _ready() -> void:
 	add_child(_player)
 	_player.global_position = Vector3.ZERO
 	_player.reset_physics_interpolation()
-	_player.type_started.connect(func(type: int) -> void:
-		_hud.show_message("MAIN PATH %s: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]]))
-	_player.type_mastered.connect(func(type: int) -> void:
-		_hud.show_message("%s MASTERY: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]]))
 
 	var cam := FollowCamera.new()
 	add_child(cam)
@@ -290,8 +286,7 @@ func _fight_won() -> void:
 	var elite: bool = _encounter.elite
 	var type: int = _encounter.reward
 	run.add_scrap(25 if elite else 12)
-	_player.heal(fight_heal + (6.0 if _player.mastered(Upgrades.Type.HULL) else 0.0)
-		+ (4.0 if _player.has_upgrade(&"reinforced_hull") >= 2 else 0.0))
+	_player.heal(fight_heal + (8.0 if _player.has_upgrade(&"reinforced_hull") >= 2 else 0.0))
 	_player.refund_dash(float(_player.max_dash_charges))   # full tank for the orbs
 	var earned := run.scrap_earned - _fight_scrap_start
 	await get_tree().create_timer(1.2, false).timeout
@@ -569,12 +564,11 @@ func _set_up_sector_hazard() -> void:
 				spots.append(vent.position)
 				add_child(vent)
 		_:
-			for i in 2:
-				var fence := ArcFence.new()
-				fence.position = _hazard_point(spots, 15.0, Game.ARENA_RADIUS * 0.55)
-				fence.turn *= 1.0 if i == 0 else -1.0
-				spots.append(fence.position)
-				add_child(fence)
+			for i in 3:
+				var web := SlingWeb.new()
+				web.position = _hazard_point(spots, 13.0, Game.ARENA_RADIUS * 0.65)
+				spots.append(web.position)
+				add_child(web)
 
 
 func _remove_hazards() -> void:

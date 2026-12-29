@@ -28,7 +28,6 @@ enum State { DRIFT, INHALE, STOKE, FLARE, ERUPT }
 @export var jet_damage: float = 15.0
 @export var crack_damage: float = 11.0
 @export var touch_damage: float = 8.0
-@export var blue_time: float = 0.38                              ## the last moment before the fire bursts
 @export var flares_to_burn_out: int = 3
 @export var inhale_time: float = 2.6
 @export var inhale_warning: float = 1.0                         ## the drag starts this long before the first embers
@@ -285,7 +284,7 @@ func _enters(player: Player, to: Vector3) -> bool:
 
 
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.STOKE or _state_left > blue_time:
+	if mode != Mode.FIGHT or state != State.STOKE or _state_left > MIN_BLUE:
 		return false
 	var to := player.global_position - global_position
 	to.y = 0.0

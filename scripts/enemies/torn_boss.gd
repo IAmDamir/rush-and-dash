@@ -15,6 +15,11 @@ extends Boss
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
 const HOT := Color(1.0, 0.5, 0.22)
+## What a person needs to see something and act on it. No boss may give less:
+const MIN_BLUE := 0.65      ## seconds the blue light shows before the attack lands
+const MIN_STUN := 2.6       ## seconds it lies half open
+const MIN_RUN := 1.8        ## seconds to start the first dash of a run
+const MIN_GAP := 1.25       ## and every next one
 const OPEN := StateLook.DASH_BLUE         ## dash into it now
 
 ## FIGHT: its own attacks. RUN: open. STAGGER: a clash left some guard. REEL: it shakes the
@@ -29,7 +34,7 @@ enum Mode { FIGHT, RUN, STAGGER, REEL, STUNNED, BREAKING, DYING }
 @export var stagger_time: float = 1.0        ## without power after a clash that left some guard
 @export var quiet_time: float = 1.3          ## its guns hold fire this long after you cross its hull
 @export var run_multiplier: float = 1.5
-@export var stunned_multiplier: float = 0.6
+@export var stunned_multiplier: float = 0.42
 @export var guarded_multiplier: float = 0.25
 @export var guard_floor: float = 0.2         ## share of a part's hull that only an open boss can lose
 @export var other_damage_multiplier: float = 0.6   ## crashes, blasts, shots
@@ -60,10 +65,14 @@ var _restart: float = 0.0            ## seconds left of the flicker with which t
 var _spark_timer: float = 0.0
 var _quiet: float = 0.0
 var _explained: bool = false
+var _brace_left: float = 0.0
 var _began_blue: bool = false        ## the player's dash began while the blue light was bright: it counts
 
 
 func _ready() -> void:
+	stun_time = maxf(stun_time, MIN_STUN)
+	run_time = maxf(run_time, MIN_RUN)
+	run_gap = maxf(run_gap, MIN_GAP)
 	part_health *= health_multiplier
 	core_health *= health_multiplier
 	super._ready()
@@ -208,6 +217,16 @@ func dash_points(_player: Player) -> Array[int]:
 func on_dash_start(player: Player) -> void:
 	_target = _aimed_part(player)
 	_began_blue = clash_now(player)
+	# An early dash on blue ends before the attack arrives. It still counts: the prow stays set.
+	_brace_left = MIN_BLUE + 0.25 if _began_blue else 0.0
+	if _began_blue:
+		player.make_safe(_brace_left)
+
+
+## True while the player's prow is set against its attack: in a dash, or right after one that
+## began on blue.
+func striking(player: Player) -> bool:
+	return player.is_dashing or (_began_blue and _brace_left > 0.0)
 
 
 ## Of the parts a dash started now would touch, the one closest to the aim point.
@@ -415,6 +434,7 @@ func _ai(delta: float) -> void:
 		return
 	_mode_left -= delta
 	_quiet = maxf(_quiet - delta, 0.0)
+	_brace_left = maxf(_brace_left - delta, 0.0)
 	if player.is_dashing and mode != Mode.RUN and covers(player.global_position, 1.0):
 		# Whoever cuts across the hull is not shot in the back for it.
 		_quiet = quiet_time
@@ -500,6 +520,7 @@ func _flash() -> void:
 ## The player's dash broke its attack at `at`. `forward`: the way the attack was going.
 func _land_clash(player: Player, at: Vector3, forward: Vector3) -> void:
 	guard -= 1
+	_brace_left = 0.0
 	_show_guard()
 	Sound.play(&"tear", at)
 	player.stats["clashes"] = int(player.stats.get("clashes", 0)) + 1

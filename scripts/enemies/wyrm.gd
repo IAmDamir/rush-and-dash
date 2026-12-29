@@ -351,7 +351,7 @@ func _meet(t: Train, player: Player) -> void:
 		return
 	var head := t.from + t.dir * (t.gone + NOSE)
 	var side := Vector3(-t.dir.z, 0.0, t.dir.x)
-	if player.is_dashing:
+	if player.is_dashing or (t == lit and striking(player)):
 		var way := player.dash_direction()
 		var rel := player.global_position + way * player.hull_length * 0.5 - head
 		var ahead := rel.dot(t.dir)
@@ -428,7 +428,7 @@ func _stall() -> void:
 
 
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.LUNGE or lit == null or lit.met or lit.delay > 0.0:
+	if mode != Mode.FIGHT or state == State.REST or lit == null or lit.met:
 		return false
 	var rel := player.global_position - lit.from - lit.dir * (lit.gone + NOSE)
 	rel.y = 0.0
@@ -436,7 +436,9 @@ func clash_now(player: Player) -> bool:
 	if gap < 0.0 or (rel - lit.dir * rel.dot(lit.dir)).length() > clash_reach - 0.3:
 		return false
 	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
-	return gap < player.predicted_dash_length() * (player.dash_speed + speed) / player.dash_speed * 0.92
+	var wait := maxf(lit.delay, 0.0) + (_state_left if state == State.MARK else 0.0)
+	return wait + gap / speed < MIN_BLUE \
+		or wait <= 0.0 and gap < player.predicted_dash_length() * (player.dash_speed + speed) / player.dash_speed * 0.92
 
 
 # --- Derailed ------------------------------------------------------------------------------------------

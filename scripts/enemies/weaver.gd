@@ -25,7 +25,6 @@ enum State { WEAVE, TIGHTEN, THREADS }
 @export var slips_to_tangle: int = 3
 ## By stage:
 @export var close_time: Array[float] = [1.7, 1.5, 1.3]
-@export var blue_time: Array[float] = [0.46, 0.43, 0.4]     ## the last moment before the beams touch
 @export var weave_time: Array[float] = [2.2, 1.9, 1.6]
 @export var run_spin: Array[float] = [0.0, 0.4, 0.65]
 
@@ -240,6 +239,12 @@ func _tighten(delta: float, player: Player, at: Vector3) -> void:
 				announced.emit("TOO EARLY")
 				_let_go()
 			return
+	if _state_left <= 0.0 and _began_blue and striking(player):
+		# The dash was on blue but ended inside: the beams close on its prow.
+		_slips = 0
+		_unstring()
+		_land_clash(player, at, -player.dash_direction())
+		return
 	if _state_left <= 0.0:
 		var hit := false
 		for l in links:
@@ -278,7 +283,7 @@ func _unstring() -> void:
 
 
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.TIGHTEN or _state_left > blue_time[phase] or _state_left < 0.02:
+	if mode != Mode.FIGHT or state != State.TIGHTEN or _state_left > MIN_BLUE or _state_left < 0.02:
 		return false
 	return Geometry2D.is_point_in_polygon(Vector2(player.global_position.x, player.global_position.z),
 		PackedVector2Array([Vector2(_pos[0].x, _pos[0].z), Vector2(_pos[1].x, _pos[1].z), Vector2(_pos[2].x, _pos[2].z)]))

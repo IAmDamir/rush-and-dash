@@ -174,6 +174,12 @@ func on_tether_attached(player: Player) -> void:
 		_call_drones(player.global_position, 22.0, 4, 0.1, 0.12, Color(0.5, 1.0, 0.4))
 
 
+## After a hit it always aims for the full time again, and never much later.
+func _knocked() -> void:
+	_aiming = false
+	_fire_timer = clampf(_fire_timer, aim_time + 0.2, aim_time + 1.2)
+
+
 func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	_aiming = false
 	return super.take_ram(damage, knockback, cause)

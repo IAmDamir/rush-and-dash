@@ -13,14 +13,14 @@ const DASH_LAYER := 1 << 4        ## the player's dash finds it here, but hulls 
 const SHIP_LAYER := 1 << 2
 const TINT := Color(1.0, 0.3, 0.75)
 enum Part { WING_L, WING_R, TAIL, CRYSTAL_A, CRYSTAL_B, CRYSTAL_C, HEART }
-enum State { DUEL, AIM, DASH, DODGE }
+enum State { DUEL, AIM, DASH, DODGE, SET }
 
 @export var hull_length: float = 6.6
 @export var hull_width: float = 4.3
 @export var hull_height: float = 1.05
 @export var cruise_speed: float = 11.0
 @export var duel_distance: float = 9.5
-@export var lock_time: float = 0.29          ## the lane stands still, and is blue, this long before the dash
+@export var lock_time: float = 0.6           ## the lane stands still, and is blue, this long before the dash
 @export var dash_speed: float = 44.0
 @export var dash_time: float = 0.34
 @export var dash_damage: float = 19.0
@@ -28,8 +28,9 @@ enum State { DUEL, AIM, DASH, DODGE }
 @export var clash_reach: float = 2.5
 @export var echo_delay: float = 0.6
 @export var flee_distance: float = 8.0
+@export var set_time: float = 0.8            ## after a clash it first takes its distance, in plain sight
 ## By stage:
-@export var aim_time: Array[float] = [0.9, 0.8, 0.68]
+@export var aim_time: Array[float] = [1.2, 1.1, 1.0]
 @export var charges: Array[int] = [3, 3, 4]            ## dashes in a row before it is winded
 @export var duel_time: Array[float] = [1.3, 1.0, 0.7]
 
@@ -154,6 +155,11 @@ func _fight(delta: float, player: Player) -> void:
 			_aim(player)
 		State.DASH:
 			_dash(player)
+		State.SET:
+			_take_distance(delta, player)
+			if _state_left <= 0.0:
+				_enter(State.AIM, aim_time[2])
+				Sound.play(&"warn", global_position)
 		State.DODGE:
 			linear_velocity = _dodge_dir * 30.0
 			_face(player.global_position, 8.0)
@@ -183,8 +189,22 @@ func _resume() -> void:
 func _again() -> void:
 	_solid(true)
 	_dashes_left = maxi(_dashes_left, 1)
-	_enter(State.AIM, 0.72)
-	Sound.play(&"warn", global_position)
+	_enter(State.SET, set_time)
+
+
+## Glides to where its dash and the player's both reach, and turns to the player. The next
+## clash always starts from there.
+func _take_distance(delta: float, player: Player) -> void:
+	var at := _flat(player.global_position)
+	var out := _flat(global_position) - at
+	out = out.normalized() if out.length() > 0.5 else -player.get_forward()
+	var spot := at + out * duel_distance
+	for k in 6:   # not outside the arena: further around the player instead
+		if spot.length() < Game.ARENA_RADIUS - 4.0:
+			break
+		spot = at + out.rotated(Vector3.UP, 0.5 * (k + 1) * _strafe) * duel_distance
+	linear_velocity = linear_velocity.lerp(((spot - _flat(global_position)) * 5.0).limit_length(24.0), 1.0 - exp(-9.0 * delta))
+	_face(player.global_position, 9.0)
 
 
 ## Circles at the distance from which its dash reaches the player.
@@ -230,14 +250,14 @@ func _try_dodge(player: Player) -> bool:
 func _aim(player: Player) -> void:
 	# Thrown back too far, it closes in while it aims, so its lane always reaches the player.
 	var to := _flat(player.global_position - global_position)
-	var near := to.length() > duel_distance and _state_left > lock_time * 0.5
+	var near := (to.length() > duel_distance or to.length() < duel_distance - 2.0) and _state_left > lock_time * 0.5
 	_steer(to.normalized() * (to.length() - duel_distance) * 5.0 if near else Vector3.ZERO, 7.0)
 	if _state_left > lock_time:
 		_face(player.global_position + player.velocity.limit_length(13.0) * 0.25, 8.0)
 	else:
 		angular_velocity.y = 0.0
 	# A dash that was blue may arrive before its own dash has left.
-	if player.is_dashing and _began_blue:
+	if _began_blue and striking(player):
 		dash_dir = _forward()
 		_met = false
 		_meet(player)
@@ -269,7 +289,7 @@ func _dash(player: Player) -> void:
 	var tip := _tip()
 	_trail.add_point(tip, dash_dir, 1.0)
 	if not _met:
-		if player.is_dashing:
+		if striking(player):
 			_meet(player)
 			if mode != Mode.FIGHT:
 				return
@@ -376,7 +396,7 @@ func _hold(delta: float) -> void:
 		Fx.afterimage(self, _hull.mesh, _hull.global_transform, Color(0.7, 0.3, 0.6), 0.18)
 
 
-## The second stage: it copies the player's three strongest paths, one into each crystal.
+## The second stage: it copies the three upgrade types the player owns most, one into each crystal.
 func _on_stage(player: Player) -> void:
 	_solid(false)
 	if phase != 1 or player == null:
@@ -392,7 +412,7 @@ func _on_stage(player: Player) -> void:
 	announced.emit("IT COPIES YOU: BREAK A CRYSTAL TO TAKE ITS POWER AWAY")
 
 
-## A copied Hull path is one more layer of guard.
+## Copied Hull upgrades are one more layer of guard.
 func _set_guard(layers: int) -> void:
 	super._set_guard(layers + int(has_power(Upgrades.Type.HULL)))
 

@@ -203,11 +203,13 @@ func _fire_burst() -> void:
 	var forward := -global_basis.z
 	forward.y = 0.0
 	forward = forward.normalized()
+	# A player who outruns it gets faster shots, or they would never arrive.
+	var far := global_position.distance_to(Game.player.global_position) > preferred_range + 4.0
 	for i in burst_count:
 		var t := 0.0 if burst_count == 1 else float(i) / float(burst_count - 1) - 0.5
 		var dir := forward.rotated(Vector3.UP, deg_to_rad(burst_spread_deg) * t * 2.0)
 		var bullet: EnemyBullet = BULLET_SCENE.instantiate()
-		bullet.velocity = dir * bullet_speed
+		bullet.velocity = dir * (CHASE_SHOT if far else bullet_speed)
 		bullet.damage = bullet_damage
 		get_tree().current_scene.add_child(bullet)
 		bullet.global_position = global_position + dir * (hull_length * 0.6)

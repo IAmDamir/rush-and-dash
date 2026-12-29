@@ -8,8 +8,6 @@ var _chain_label: Label
 var _banner: Label
 var _hint: HBoxContainer
 var _corner: VBoxContainer
-var _badges: HBoxContainer
-var _badge: Dictionary = {}          ## Upgrades.Type -> TypeBadge
 var _scrap_label: Label
 var _focus_tint: ColorRect
 var _boss_box: VBoxContainer
@@ -21,6 +19,7 @@ var _player: Player
 var _stop_text: String = ""
 var _fight_text: String = ""
 var _bars: EnemyBars
+var _abilities: AbilityRow
 var _scrap_threat: String = ""
 var _was_tethered: bool = false
 var _tweens: Dictionary = {}         ## Label -> Tween that shows and hides it
@@ -34,6 +33,8 @@ func _ready() -> void:
 	add_child(root)
 	_bars = EnemyBars.new()
 	root.add_child(_bars)
+	_abilities = AbilityRow.new()
+	root.add_child(_abilities)
 
 	# Violet tint while a Reflex upgrade slows time.
 	_focus_tint = ColorRect.new()
@@ -58,18 +59,6 @@ func _ready() -> void:
 	_scrap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_scrap_label)
 
-	# Bottom left: one badge per upgrade type. Tab opens the whole build (see Menus).
-	_badges = HBoxContainer.new()
-	_place(_badges, Control.PRESET_BOTTOM_LEFT, 24, -42, 500, -18)
-	_badges.add_theme_constant_override("separation", 22)
-	_badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_badges)
-	for t: int in Upgrades.TYPES:
-		var badge := TypeBadge.make(t, 0, true, 20.0)
-		badge.visible = false
-		_badges.add_child(badge)
-		_badge[t] = badge
-
 	# Top center: boss health and what to do.
 	_boss_box = VBoxContainer.new()
 	_place(_boss_box, Control.PRESET_CENTER_TOP, -260, 16, 260, 70)
@@ -90,7 +79,7 @@ func _ready() -> void:
 	# Center: short messages (e.g. an upgrade installed by an event).
 	_message = _make_label("", 26, Color(1.0, 0.85, 0.5))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_message, Control.PRESET_CENTER, 0, 140, 0, 180)
+	_place(_message, Control.PRESET_CENTER, 0, 185, 0, 225)
 	_message.modulate.a = 0.0
 	# A dark plate just as wide as the text, so it reads over ships, orbs and clouds.
 	var plate := UiKit.box(Color(0.03, 0.05, 0.1, 0.82), Color(1.0, 0.85, 0.5, 0.35), 1, 8, 8)
@@ -129,8 +118,8 @@ func _ready() -> void:
 func bind_player(player: Player) -> void:
 	_player = player
 	_bars.player = player
+	_abilities.player = player
 	player.chain_changed.connect(_on_chain_changed)
-	player.upgrades_changed.connect(_refresh_upgrades)
 
 
 ## Anchors `c` with a preset, then sets its offsets (pixels relative to the anchors).
@@ -198,7 +187,6 @@ func _on_wave_started(wave: int) -> void:
 	if Game.run == null and Game.wave_title != "":
 		title += "  ·  " + Game.wave_title.to_upper()
 	_show_banner(title, Color.WHITE)
-	_refresh_upgrades()
 
 
 func _stop_name(stop: int) -> String:
@@ -222,13 +210,10 @@ func show_next_stop(run: RunState) -> void:
 	_wave_label.text = ""   # the route strip shows it
 
 
-## Off while the encounter info panel takes the bottom of the screen: the badges
-## move up out of its way.
+## Off while the encounter info panel takes the bottom of the screen.
 func show_hint(on: bool) -> void:
 	_hint.visible = on and (Game.run == null or Game.run.stop < 2)   # by then the keys are known
-	_badges.offset_top = -42.0 if on else -190.0
-	_badges.offset_bottom = _badges.offset_top + 24.0
-	_message.offset_top = 140.0 if on else 120.0
+	_message.offset_top = 185.0 if on else 120.0
 	_message.offset_bottom = _message.offset_top + 40.0
 
 
@@ -246,7 +231,6 @@ func set_run_info(run: RunState) -> void:
 	if not run.scrap_changed.is_connected(_refresh_scrap):
 		run.scrap_changed.connect(_refresh_scrap)   # the shop spends it while the game is paused
 	_refresh_scrap()
-	_refresh_upgrades()
 
 
 func _refresh_scrap() -> void:
@@ -285,7 +269,13 @@ func _process(delta: float) -> void:
 		_hook_told = Game.wave
 		show_message("HOOKED! Break free")
 	_was_tethered = held
-	_focus_tint.color.a = move_toward(_focus_tint.color.a, 0.16 if on else 0.0, delta / maxf(Engine.time_scale, 0.05) * 1.2)
+	# The kill chain blinks before it breaks.
+	if is_instance_valid(_player) and _player.chain >= 2:
+		var left := _player.chain_left()
+		_chain_label.modulate.a = 0.35 if left < 0.6 and fmod(left, 0.2) < 0.1 else 1.0
+	# The tint drains before time speeds up again.
+	var tint := 0.16 * clampf(Game.focus_left() / 0.4, 0.0, 1.0)
+	_focus_tint.color.a = move_toward(_focus_tint.color.a, tint if on else 0.0, delta / maxf(Engine.time_scale, 0.05) * 1.2)
 
 
 func show_message(text: String) -> void:
@@ -313,21 +303,9 @@ func _flash_label(l: Label, hold: float, out: float) -> void:
 ## The title and the tutorial need the arena without the numbers of a run.
 func show_run_info(on: bool) -> void:
 	_corner.visible = on
-	_badges.visible = on
 	_chain_label.visible = on
 	if not on:
 		_hint.visible = false
-
-
-func _refresh_upgrades() -> void:
-	if _player == null:
-		return
-	for t: int in Upgrades.TYPES:
-		var have := Upgrades.count_of_type(_player.upgrades, t)
-		var badge := _badge[t] as TypeBadge
-		badge.visible = have > 0
-		badge.main = _player.main_type == t
-		badge.set_count(have)
 
 
 func _show_banner(text: String, color: Color) -> void:

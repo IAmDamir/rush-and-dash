@@ -99,6 +99,11 @@ func end_focus() -> void:
 	_focus_until_ms = 0
 
 
+## Real seconds of slow motion left.
+func focus_left() -> float:
+	return maxf(float(_focus_until_ms - Time.get_ticks_msec()) / 1000.0 * base_time_scale, 0.0)
+
+
 func is_focused() -> bool:
 	return Time.get_ticks_msec() < _focus_until_ms
 

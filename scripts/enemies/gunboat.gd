@@ -1,7 +1,8 @@
 class_name Gunboat
 extends Enemy
 ## Basic shooter. Keeps its distance, circles the player and fires slow,
-## readable shots after a short muzzle-glow warning. Two drones dive along with each shot,
+## readable shots after a short muzzle-glow warning. It keeps an even beat, also while it chases:
+## then its shots fly faster and lead the player. Two drones dive along with each shot,
 ## and if a mine floats next to the player it shoots the mine instead.
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
@@ -12,9 +13,10 @@ const MINE_REACH := 3.8   ## a mine this close to the player is worth shooting
 @export var hull_height: float = 0.8
 @export var move_speed: float = 6.0
 @export var preferred_range: float = 12.0
-@export var fire_interval_min: float = 1.5
-@export var fire_interval_max: float = 2.5
-@export var telegraph_time: float = 0.45
+@export var fire_interval_min: float = 1.9
+@export var fire_interval_max: float = 2.1
+@export var telegraph_time: float = 0.6
+@export var recover_time: float = 1.1    ## from a hit to its next shot, at most
 @export var bullet_speed: float = 15.0
 @export var bullet_damage: float = 10.0
 
@@ -24,6 +26,7 @@ var _strafe_sign: float = 1.0
 var _strafe_timer: float = 0.0
 var _muzzle: MeshInstance3D
 var _mine: Mine = null
+var _glow_up: Tween
 
 
 func _ready() -> void:
@@ -33,7 +36,7 @@ func _ready() -> void:
 	shape.radius = hull_radius
 	shape.height = hull_height
 	$CollisionShape3D.shape = shape
-	_fire_timer = randf_range(1.0, fire_interval_max)
+	_fire_timer = randf_range(1.0, 2.5)   # not all at once
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 
 
@@ -81,8 +84,8 @@ func _ai(delta: float) -> void:
 		_telegraphing = true
 		if teamwork():
 			_team_up(player)
-		var tw := create_tween()
-		tw.tween_property(_muzzle, "scale", Vector3.ONE * 1.2, telegraph_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_glow_up = create_tween()
+		_glow_up.tween_property(_muzzle, "scale", Vector3.ONE * 1.6, telegraph_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	if _fire_timer <= 0.0:
 		_fire(dir)
 
@@ -121,6 +124,13 @@ func _fire(dir: Vector3) -> void:
 	var forward := -global_basis.z
 	# Fire along the nose if it's roughly on target, otherwise straight at the player.
 	var shot_dir := forward if forward.dot(dir) > 0.9 else dir
+	var speed := bullet_speed
+	var to := Game.player.global_position - global_position
+	if to.length() > preferred_range + 3.0:
+		speed = CHASE_SHOT
+		var lead := to + (Game.player as Player).velocity.limit_length(13.0) * to.length() / speed * 0.8
+		lead.y = 0.0
+		shot_dir = lead.normalized()
 	var bullet: EnemyBullet = BULLET_SCENE.instantiate()
 	if is_instance_valid(_mine) and not _mine.exploded:
 		shot_dir = _mine.global_position - global_position
@@ -128,17 +138,30 @@ func _fire(dir: Vector3) -> void:
 		shot_dir = shot_dir.normalized()
 		bullet.mine = _mine
 	_mine = null
-	bullet.velocity = shot_dir * bullet_speed
+	bullet.velocity = shot_dir * speed
 	bullet.damage = bullet_damage
 	get_tree().current_scene.add_child(bullet)
 	bullet.global_position = global_position + shot_dir * (hull_radius + 0.6)
 	bullet.reset_physics_interpolation()
 
 
+func _interrupt() -> void:
+	if not _telegraphing:
+		return
+	_telegraphing = false
+	_fire_timer = recover_time
+	if _glow_up != null:
+		_glow_up.kill()
+	_muzzle.scale = Vector3.ZERO
+
+
+## It does not sit out a whole beat after a hit: it shoots again soon after it has control.
+func _knocked() -> void:
+	_interrupt()
+	_fire_timer = minf(_fire_timer, recover_time)
+
+
 func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> bool:
 	# Getting rammed interrupts a shot that was about to fire.
-	if _telegraphing:
-		_telegraphing = false
-		_fire_timer = randf_range(fire_interval_min, fire_interval_max)
-		_muzzle.scale = Vector3.ZERO
+	_interrupt()
 	return super.take_ram(damage, knockback, cause)

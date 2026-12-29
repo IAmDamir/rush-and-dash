@@ -5,9 +5,9 @@ extends RefCounted
 ##  REFLEX  - time and kill triggers: slow motion, chains, gravity
 ##  ARSENAL - thrusters set up the dash, and the dash sets off the weapons
 ##  HULL    - staying alive and earning scrap
-## The type owned most is the MAIN PATH. Only it pays dash charges back (its drive), so a run
-## has one way to earn dashes, not four. The second level of an upgrade adds something new.
-## Owning MASTERY_AT upgrades of one type unlocks that type's mastery bonus.
+## A type is only a label: it says what a card is about and what an orb pays out. Collecting
+## one type gives nothing extra. Builds come from cards that work together, and every way to
+## earn dash charge is a card of its own. The second level of an upgrade adds something new.
 ## Immediate effects live in apply(); ongoing ones check player.has_upgrade(id).
 
 enum Type { DASH, REFLEX, ARSENAL, HULL }
@@ -16,42 +16,41 @@ const TYPES := [Type.DASH, Type.REFLEX, Type.ARSENAL, Type.HULL]
 const TYPE_NAMES := {Type.DASH: "DASH", Type.REFLEX: "REFLEX", Type.ARSENAL: "ARSENAL", Type.HULL: "HULL"}
 const TYPE_COLORS := {Type.DASH: Color(0.45, 0.88, 1.0), Type.REFLEX: Color(0.82, 0.6, 1.0),
 	Type.ARSENAL: Color(1.0, 0.68, 0.35), Type.HULL: Color(0.5, 1.0, 0.62)}
-const TYPE_DESC := {Type.DASH: "changes your dash", Type.REFLEX: "time and kill effects",
-	Type.ARSENAL: "thrusters and weapons", Type.HULL: "survival and scrap"}
-const MASTERY_AT := 3
-const DRIVE_REFUND := 0.25
-## Arsenal: a little more than the thrust costs (1/3).
+const HIT_REFUND := 0.25   ## Clean Cut and Siphon
+## Slipstream: a little more than the thrust costs (1/3).
 const PASS_REFUND := 0.4
 const PASS_SAFE := 0.4     ## seconds nothing can hurt the player after slipping past a ship
 ## Damage of one hit of each damaging upgrade. The game code and the cards both read this,
 ## so the numbers shown are always the real ones. {d} in a description is this value.
 const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 30.0,
 	&"drop_charges": 35.0, &"deflector": 30.0, &"broadside": 20.0, &"wing_formation": 30.0,
-	&"momentum_plating": 12.0}
+	&"momentum_plating": 12.0, &"ramjet": 35.0}
 const STACKING_DAMAGE := [&"shockwave", &"chain_reaction", &"nova", &"deflector"]   ## the second level hits this much harder:
 const SECOND_LEVEL := 1.4
 const ADRENALINE_BONUS := 1.25
-const OVERCHARGE_BONUS := 0.2
-const DASH_MASTERY := 1.15
-## Bullet Time: how slow, how long (real seconds per stack count) and how often.
+const ADRENALINE_PACE := 0.06
+const OVERCHARGE_BONUS := 0.25
+## Bullet Time: how slow and how long, in real seconds.
 const BULLET_TIME_SCALE := 0.5
-const BULLET_TIME_WAIT := 4.0
-## Three Arsenal upgrades: a dash this soon after the thrusters stop hits harder.
-const ARSENAL_MASTERY := 1.25
+const BULLET_TIME := 1.0
+## Follow-Up: how long after a dash hit a thrust is free.
+const FOLLOW_TIME := 0.3
+## Ramjet: share of the thrust speed, turn rate (radians per second), charges per second.
+const RAMJET_SPEED := 0.8
+const RAMJET_TURN := 5.0
+const RAMJET_BURN := 0.9
+## Running Start: a dash this soon after the thrusters stop hits harder.
+const PRIMED_BONUS := 1.25
 const PRIMED_TIME := 1.0
 const LOCK_TIME := 6.0
-const DRIVE_DESC := {Type.DASH: "perfect hits give back 1/4 charge", Type.REFLEX: "every kill gives back 1/4 charge",
-	Type.ARSENAL: "thrusting past a ship gives back 0.4 charge", Type.HULL: "charges refill 40% faster"}
-const MASTERY_DESC := {Type.DASH: "+15% dash damage", Type.REFLEX: "+10% speed, slow time lasts 40% longer",
-	Type.ARSENAL: "+25% dash damage for 1 s after thrusting", Type.HULL: "+6 hull repaired after each fight"}
 
 const CATALOGUE := {
 	# --- Dash
 	&"overcharge": {"name": "Overcharge", "type": Type.DASH, "rarity": "common", "max": 2,
-		"stat": "+20% damage",
-		"desc": "Perfect dash hits deal 20% more damage.",
-		"ii": {"stat": "+20% damage",
-			"desc": "Perfect dash hits deal another 20% more damage and ignore a Shield Frigate's cover, which normally halves it."}},
+		"stat": "+25% damage",
+		"desc": "Perfect dash hits deal 25% more damage.",
+		"ii": {"stat": "+25% damage",
+			"desc": "Perfect dash hits deal another 25% more damage and ignore a Shield Frigate's cover, which normally halves it."}},
 	&"afterburners": {"name": "Afterburners", "type": Type.DASH, "rarity": "common", "max": 2,
 		"stat": "+25% range",
 		"desc": "Your dash travels 25% further, so you can start from a safer distance.",
@@ -59,7 +58,7 @@ const CATALOGUE := {
 			"desc": "Your dash travels another 15% further and stays at full strength until 95% of its path."}},
 	&"fast_recharge": {"name": "Fast Recharge", "type": Type.DASH, "rarity": "common", "max": 2,
 		"stat": "+25% refill",
-		"desc": "Dash charges refill 25% faster.",
+		"desc": "Dash charges refill 25% faster, and the refill starts again 0.3 s sooner after you use charge.",
 		"ii": {"stat": "1/2 charge back",
 			"desc": "A dash that hits no ship gives back 1/2 of its charge."}},
 	&"heavy_prow": {"name": "Heavy Prow", "type": Type.DASH, "rarity": "common", "max": 2,
@@ -77,7 +76,7 @@ const CATALOGUE := {
 		"desc": "You can hold 1 more dash charge."},
 	&"ricochet": {"name": "Ricochet", "type": Type.DASH, "rarity": "rare", "max": 2,
 		"stat": "{d} damage a crash",
-		"desc": "A ship you dash flies into the nearest ship within 12 m and deals at least {d} damage to both. The second ship then flies into a third.",
+		"desc": "A ship you dash flies into another ship within 12 m, on the side you hit it towards if one is there. Both take at least {d} damage. The second ship then flies into a third.",
 		"ii": {"stat": "{d} damage a crash",
 			"desc": "The throw is passed on 2 times instead of 1, for at least {d} damage a crash."}},
 	&"shockwave": {"name": "Shockwave", "type": Type.DASH, "rarity": "rare", "max": 2,
@@ -88,15 +87,27 @@ const CATALOGUE := {
 	&"burn_trail": {"name": "Burning Wake", "type": Type.DASH, "rarity": "rare", "max": 1,
 		"stat": "{d} damage a second",
 		"desc": "Your dash leaves a trail of fire for 2 s. Ships in it take {d} damage a second."},
+	&"clean_cut": {"name": "Clean Cut", "type": Type.DASH, "rarity": "common", "max": 1,
+		"stat": "+1/4 charge",
+		"desc": "Every perfect dash hit gives back 1/4 of a charge, up to 1/2 a dash."},
+	&"overrun": {"name": "Overrun", "type": Type.DASH, "rarity": "rare", "max": 1,
+		"stat": "Hold to dash on",
+		"desc": "Hold the dash button to keep flying, up to twice as far and at full strength to the end. The extra distance burns up to 1 more charge. A tap dashes as before."},
 	# --- Reflex
-	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 2, "after_boss": true,
+	&"follow_up": {"name": "Follow-Up", "type": Type.REFLEX, "rarity": "rare", "max": 1,
+		"stat": "Free thrust",
+		"desc": "Thrust during a dash that hit something, or within 0.3 s after it: the thrust is free, and time slows while you glide. During the dash it also ends the dash."},
+	&"siphon": {"name": "Siphon", "type": Type.REFLEX, "rarity": "common", "max": 1,
+		"stat": "+1/4 charge",
+		"desc": "Every ship you destroy gives back 1/4 of a charge, up to 1/2 a dash."},
+	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 2, "after_boss": 2,
 		"stat": "{t} s of slow time",
-		"desc": "A perfect hit on any ship bigger than a drone halves the speed of time for {t} s. You keep your own speed. Works once every 4 s, and your next dash ends it.",
+		"desc": "When a perfect hit destroys a ship bigger than a drone, time runs at half speed for {t} s. You keep your own speed. Your next dash ends it.",
 		"ii": {"stat": "+0.4 s a kill",
 			"desc": "Every ship destroyed in slowed time makes it last 0.4 s longer."}},
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2,
-		"stat": "up to +25%",
-		"desc": "Each kill gives +5% speed and dash refill for 4 s. Adds up 5 times.",
+		"stat": "up to +30%",
+		"desc": "Each kill gives +6% speed and dash refill for 4 s. Adds up 5 times.",
 		"ii": {"stat": "+25% damage",
 			"desc": "While you hold all 5 stacks, perfect dash hits deal 25% more damage."}},
 	&"chain_reaction": {"name": "Chain Reaction", "type": Type.REFLEX, "rarity": "common", "max": 2,
@@ -139,12 +150,24 @@ const CATALOGUE := {
 	&"target_lock": {"name": "Target Lock", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
 		"stat": "Always perfect",
 		"desc": "Thrusting past a ship within 4.6 m marks it for 6 s. Your next dash on it always counts as perfect."},
+	&"ramjet": {"name": "Ramjet", "type": Type.ARSENAL, "rarity": "rare", "max": 1, "after_boss": 1,
+		"stat": "{d} damage a touch",
+		"desc": "Hold the thrust button to keep burning and steer, for 0.9 charges a second. Any part of your ship deals {d} damage to ships you touch while thrusting. Shots can hit you once you hold on."},
+	&"long_nozzles": {"name": "Long Nozzles", "type": Type.ARSENAL, "rarity": "common", "max": 1,
+		"stat": "+40% thrust",
+		"desc": "Your thrusters carry you 40% further for the same 1/3 of a charge."},
+	&"slipstream": {"name": "Slipstream", "type": Type.ARSENAL, "rarity": "common", "max": 1,
+		"stat": "+0.4 charge",
+		"desc": "Thrusting past a ship within 4.6 m gives back 0.4 of a charge, once a thrust, and nothing can hurt you for the next 0.4 s."},
+	&"running_start": {"name": "Running Start", "type": Type.ARSENAL, "rarity": "common", "max": 1,
+		"stat": "+25% damage",
+		"desc": "A dash within 1 s after a thrust deals 25% more damage."},
 	# --- Hull
 	&"reinforced_hull": {"name": "Reinforced Hull", "type": Type.HULL, "rarity": "common", "max": 2,
 		"stat": "+20 hull",
 		"desc": "+20 max hull, and repairs 20 hull now.",
 		"ii": {"stat": "+20 hull",
-			"desc": "+20 max hull, repairs 20 hull now, and repairs 4 more hull after every fight."}},
+			"desc": "+20 max hull, repairs 20 hull now, and repairs 8 more hull after every fight."}},
 	&"momentum_plating": {"name": "Momentum Plating", "type": Type.HULL, "rarity": "common", "max": 1,
 		"stat": "Armored sides",
 		"desc": "Flying fast, your side and rear deal {d} damage to ships you touch instead of hurting you. Flying slowly, touching them hurts 50% less."},
@@ -160,21 +183,6 @@ const CATALOGUE := {
 		"stat": "Once per run",
 		"desc": "Once per run, a fatal hit leaves you at 25% hull instead, deals 60 damage within 9 m and slows time for 1.4 s."},
 }
-
-
-const BULLET_TIME := 0.6
-
-
-## The type that pays charges back: the one owned most. On a tie the old one stays.
-static func main_path(owned: Dictionary, current: int) -> int:
-	var best := current
-	var most := count_of_type(owned, current) if current >= 0 else 0
-	for t: int in TYPES:
-		var n := count_of_type(owned, t)
-		if n > most:
-			most = n
-			best = t
-	return best
 
 
 ## A card text for the level the player would get: "stat" or "desc".
@@ -227,9 +235,9 @@ static func has_combo(owned: Dictionary, combo: StringName) -> bool:
 	return true
 
 
-## Upgrades marked after_boss can only be found once the run's first boss is down.
+## Upgrades marked after_boss can only be found once that many bosses of the run are down.
 static func is_unlocked(id: StringName) -> bool:
-	return not CATALOGUE[id].get("after_boss", false) or Game.run == null or Game.run.stops_cleared >= Encounters.STOPS
+	return Game.run == null or Game.run.stops_cleared >= Encounters.STOPS * int(CATALOGUE[id].get("after_boss", 0))
 
 
 ## Three rare cards for beating a sector boss. One is always an after_boss upgrade,
@@ -237,7 +245,7 @@ static func is_unlocked(id: StringName) -> bool:
 static func roll_boss_reward(owned: Dictionary, rng: RandomNumberGenerator) -> Array[StringName]:
 	var out: Array[StringName] = []
 	for id: StringName in CATALOGUE:
-		if CATALOGUE[id].get("after_boss", false) and is_unlocked(id) and int(owned.get(id, 0)) == 0:
+		if int(CATALOGUE[id].get("after_boss", 0)) > 0 and is_unlocked(id) and int(owned.get(id, 0)) == 0:
 			out.append(id)
 	out.append_array(roll(3 - out.size(), owned, 1.0, rng, -1, out))
 	return out
@@ -307,8 +315,6 @@ static func describe_owned(id: StringName, owned: Dictionary) -> String:
 ## Damage of a perfect dash with the given upgrades, before weak points and cover.
 static func perfect_dash(owned: Dictionary) -> float:
 	var damage := Player.BASE_DASH_DAMAGE * (1.0 + OVERCHARGE_BONUS * int(owned.get(&"overcharge", 0)))
-	if count_of_type(owned, Type.DASH) >= MASTERY_AT:
-		damage *= DASH_MASTERY
 	return damage
 
 
@@ -326,6 +332,9 @@ static func change(id: StringName, player: Player) -> Array[String]:
 		&"fast_recharge":
 			if level == 1:
 				return ["Refill", "%.1f" % player.dash_recharge_time, "%.1f s" % (player.dash_recharge_time * 0.8)]
+		&"long_nozzles":
+			var reach := player.boost_speed * player.boost_duration
+			return ["Thrust length", "%.1f" % reach, "%.1f m" % (reach * 1.4)]
 		&"capacitor":
 			return ["Charges", str(player.max_dash_charges), str(player.max_dash_charges + 1)]
 		&"reinforced_hull":
@@ -363,6 +372,9 @@ static func apply(player: Player, id: StringName) -> void:
 		&"fast_recharge":
 			if level == 1:
 				player.dash_recharge_time *= 0.8
+				player.refill_pause -= 0.3
+		&"long_nozzles":
+			player.boost_duration *= 1.4
 		&"heavy_prow":
 			if level == 1:
 				player.dash_knockback *= 1.3
@@ -372,12 +384,5 @@ static func apply(player: Player, id: StringName) -> void:
 			player.heal(20.0)
 		&"wing_formation":
 			player.add_wingmen()
-	var type := type_of(id)
-	var path := main_path(player.upgrades, player.main_type)
-	if path != player.main_type:
-		player.main_type = path
-		player.type_started.emit(path)
 	player.refresh_signals()
-	if count_of_type(player.upgrades, type) == MASTERY_AT:
-		player.type_mastered.emit(type)
 	player.upgrades_changed.emit()

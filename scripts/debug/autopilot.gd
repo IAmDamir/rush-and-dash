@@ -147,7 +147,7 @@ func _physics_process(delta: float) -> void:
 	if player.is_tethered():
 		_tethered_time += delta
 
-	if _dash_held:
+	if _dash_held and not (player.is_dashing and _hold_for_more()):
 		Input.action_release("dash")
 		_dash_held = false
 
@@ -196,6 +196,41 @@ func _physics_process(delta: float) -> void:
 		_drive()
 
 
+## Overrun: worth holding when another ship lies in the second half of the way.
+func _hold_for_more() -> bool:
+	if player.has_upgrade(&"overrun") == 0 or not get_tree().get_nodes_in_group("boss").is_empty():
+		return false
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e == null or e.is_dead or player.dash_reaches(e) == false:
+			continue
+		var ahead := (e.global_position - player.global_position).dot(player.dash_direction())
+		if ahead > 1.0 and ahead < player.predicted_dash_length() + 3.0:
+			return true
+	return false
+
+
+## Follow-Up and Ramjet: what a player does with the thrusters around a dash.
+## Returns true if it used this frame.
+func _use_thrusters() -> bool:
+	if _plain:
+		return false
+	if player.is_boosting and player.has_upgrade(&"ramjet") > 0 and player.dash_energy > 0.35:
+		var goal := _pick_target()
+		if goal != null and not goal.is_huge():
+			_press_move((goal.global_position - player.global_position).normalized())
+			Input.action_press("boost")
+			return true
+	if player.has_upgrade(&"follow_up") > 0 and not player.is_dashing and player.follow_ready() and get_tree().get_nodes_in_group("boss").is_empty():
+		var goal := _pick_target()
+		if goal != null:
+			var to := goal.global_position - player.global_position
+			_press_move(to.normalized() if to.length() > 8.0 else -to.normalized())
+			Input.action_press("boost")
+			return true
+	return false
+
+
 func _drive() -> void:
 	var target := _pick_target()
 	for a: String in ["move_up", "move_down", "move_left", "move_right"]:
@@ -206,6 +241,8 @@ func _drive() -> void:
 		_drive_to_orb()
 		return
 	_orb = null
+	if _use_thrusters():
+		return
 
 	var to := target.global_position - player.global_position
 	to.y = 0.0
@@ -282,7 +319,8 @@ func _drive() -> void:
 ## With Arsenal upgrades: thrust past a ship first, then dash it; kick mines that point at one.
 ## Returns true if it used this frame.
 func _use_arsenal(target: Enemy, to: Vector3, dist: float, dir: Vector3, blocked: bool) -> bool:
-	if _plain or not player.has_drive(Upgrades.Type.ARSENAL) or player.is_dashing:
+	var sets_up := player.has_upgrade(&"target_lock") + player.has_upgrade(&"running_start") + player.has_upgrade(&"slipstream") > 0
+	if _plain or not sets_up or player.is_dashing:
 		return false
 	if player.is_boosting:
 		return true   # a dash now would cut the thrust short
@@ -298,8 +336,7 @@ func _use_arsenal(target: Enemy, to: Vector3, dist: float, dir: Vector3, blocked
 		return true
 	# A thrust that slips past: beside the ship, not into it, and beyond it.
 	# The pass pays 1/4 charge back, so 0.9 charges still leave a full dash.
-	var sets_up := player.has_upgrade(&"target_lock") > 0 or player.mastered(Upgrades.Type.ARSENAL)
-	if player.dash_energy < 0.9 or target.is_locked() or target is Drone or blocked or not sets_up:
+	if player.dash_energy < 0.9 or target.is_locked() or target is Drone or blocked:
 		_close_in = 0.0
 		return false
 	_close_in += get_physics_process_delta_time()
@@ -453,7 +490,7 @@ func _dash_on_blue(boss: TornBoss) -> void:
 		_blue_seen = 0.0
 		return
 	if _blue_seen == 0.0:
-		_blue_react = 0.1 if "--sure-clash" in OS.get_cmdline_user_args() else clampf(randfn(0.22, 0.12), 0.05, 0.6)
+		_blue_react = 0.1 if "--sure-clash" in OS.get_cmdline_user_args() else clampf(randfn(0.38, 0.14), 0.18, 0.9)
 	_blue_seen += get_physics_process_delta_time()
 	if _blue_seen >= _blue_react and player.dash_energy >= 1.0 and not player.is_dashing:
 		Input.action_press("dash")
@@ -802,6 +839,16 @@ func _screenshot(shot_name: String) -> void:
 	img.save_png(shots_dir.path_join(shot_name + ".png"))
 
 
+## What is still around when time runs out: shows why a run got stuck.
+func _still_there() -> Array:
+	var out: Array = ["player %s energy %.2f boosting %s" % [player.global_position.round(), player.dash_energy, player.is_boosting]]
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Enemy
+		if e != null:
+			out.append("%s %s hull %.0f dead %s" % [e.data.id if e.data != null else e.name, e.global_position.round(), e.health, e.is_dead])
+	return out
+
+
 func _finish() -> void:
 	_done = true
 	await get_tree().create_timer(0.4, true, false, true).timeout
@@ -811,6 +858,7 @@ func _finish() -> void:
 	var summary := {
 		"seconds": snappedf(_t, 0.1),
 		"alive": not player.is_dead,
+		"left": _still_there() if not player.is_dead else [],
 		"wave": Game.wave,
 		"kills": Game.kills,
 		"health": snappedf(player.health, 0.1),

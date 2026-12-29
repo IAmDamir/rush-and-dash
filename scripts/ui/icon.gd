@@ -129,7 +129,23 @@ func _draw() -> void:
 		&"burn_trail":        # a flame
 			_shape([0.54, 0.02, 0.74, 0.32, 0.86, 0.6, 0.76, 0.84, 0.5, 0.97, 0.24, 0.84, 0.14, 0.6, 0.27, 0.34, 0.4, 0.46])
 			_shape([0.52, 0.52, 0.64, 0.7, 0.6, 0.84, 0.5, 0.88, 0.4, 0.84, 0.36, 0.7], HOLE)
+		&"clean_cut":         # a cut through a ship
+			_fill(_around(0.5, 0.5, 0.34, 6), soft)
+			_line([0.2, 0.96, 0.8, 0.04], HOLE, 0.2)
+			_line([0.16, 1.0, 0.84, 0.0], tint, 0.09)
+		&"overrun":           # past the usual end
+			_line([0.0, 0.5, 0.74, 0.5], tint, 0.12)
+			_line([0.4, 0.16, 0.4, 0.84], soft, 0.09)
+			_arrow_tip(0.84, 0.5, 0.0, 0.2)
 		# Reflex
+		&"follow_up":         # turn away after a hit
+			_fill(_around(0.24, 0.28, 0.2, 6), soft)
+			_line([0.5, 1.0, 0.4, 0.52, 0.8, 0.4], tint, 0.11)
+			_arrow_tip(0.86, 0.38, -16.0, 0.19)
+		&"siphon":            # a drop into a cell
+			_shape([0.5, 0.02, 0.68, 0.32, 0.64, 0.46, 0.5, 0.52, 0.36, 0.46, 0.32, 0.32])
+			_line([0.14, 0.56, 0.14, 0.94, 0.86, 0.94, 0.86, 0.56], tint, 0.1)
+			_line([0.3, 0.76, 0.7, 0.76], soft, 0.13)
 		&"bullet_time":       # an hourglass
 			_line([0.16, 0.06, 0.84, 0.06])
 			_line([0.16, 0.94, 0.84, 0.94])
@@ -185,6 +201,19 @@ func _draw() -> void:
 				for y: float in [0.06, 0.94]:
 					_line([x + (0.24 if x < 0.5 else -0.24), y, x, y, x, y + (0.24 if y < 0.5 else -0.24)])
 			_fill(_around(0.5, 0.5, 0.21, 4))
+		&"ramjet":            # a ship on fire all around
+			_ship(0.5, 0.34, 0.3)
+			_shape([0.3, 0.62, 0.5, 0.56, 0.7, 0.62, 0.6, 0.82, 0.5, 1.0, 0.4, 0.82])
+			_line([0.2, 0.06, 0.04, 0.6], soft)
+			_line([0.8, 0.06, 0.96, 0.6], soft)
+		&"long_nozzles":      # a nozzle and a long flame
+			_shape([0.32, 0.02, 0.68, 0.02, 0.82, 0.34, 0.18, 0.34])
+			_shape([0.32, 0.42, 0.68, 0.42, 0.5, 1.0], soft)
+		&"slipstream":        # past another ship
+			_fill(_around(0.24, 0.5, 0.2, 6), soft)
+			_ship(0.72, 0.24, 0.24)
+			_line([0.6, 0.98, 0.54, 0.74, 0.62, 0.5], tint, 0.07)
+			_line([0.84, 0.98, 0.8, 0.74, 0.84, 0.5], tint, 0.07)
 		# Hull
 		&"reinforced_hull":   # a shield with a plus
 			_line([0.12, 0.1, 0.88, 0.1, 0.85, 0.56, 0.5, 0.93, 0.15, 0.56, 0.12, 0.06])
@@ -207,6 +236,12 @@ func _draw() -> void:
 				heart.append(_at(0.5 + 0.029 * 16.0 * pow(sin(a), 3.0),
 					0.46 - 0.029 * (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))))
 			_fill(heart)
+		# States that are not an upgrade
+		&"running_start":     # thrust, then strike
+			_line([0.12, 0.62, 0.5, 0.24, 0.88, 0.62], tint, 0.13)
+			_line([0.26, 0.9, 0.5, 0.66, 0.74, 0.9], tint, 0.11)
+		&"charged":           # a stolen bolt
+			_shape([0.62, 0.0, 0.2, 0.56, 0.46, 0.56, 0.36, 1.0, 0.8, 0.4, 0.53, 0.4])
 		# Ships
 		&"drone":
 			_shape([0.5, 0.14, 0.8, 0.84, 0.5, 0.74, 0.2, 0.84], Color(0.9, 0.4, 0.28))

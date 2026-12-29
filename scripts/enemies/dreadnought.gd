@@ -188,7 +188,8 @@ func _resume() -> void:
 
 
 func _again() -> void:
-	_lock_time = 0.35
+	_lock_time = 0.4
+	_met = false
 	_enter(State.AIM, rally_aim)
 
 
@@ -333,7 +334,8 @@ func _launch_drones() -> void:
 
 func _begin_aim() -> void:
 	# In the last stage the moment between lock and launch is no longer the same every time.
-	_lock_time = 0.4 if phase < 2 else randf_range(0.25, 0.75)
+	_lock_time = 0.4 if phase < 2 else randf_range(0.4, 0.8)
+	_met = false
 	_enter(State.AIM, aim_time[phase] + _lock_time - 0.4)
 	Sound.play(&"warn", global_position)
 
@@ -349,6 +351,11 @@ func _aim(player: Player) -> void:
 		angular_velocity.y = 0.0
 	_show_lane(player)
 	_show_bow_wave()
+	# A dash that was blue may arrive before the charge has left.
+	if _began_blue and striking(player):
+		_meet(player, _forward())
+		if mode != Mode.FIGHT:
+			return
 	if _state_left <= 0.0:
 		_enter(State.CHARGE, 0.0)
 		_met = false
@@ -367,7 +374,7 @@ func _charge(player: Player) -> void:
 	_show_lane(player)
 	_show_bow_wave()
 	if not _met and not player.is_dead:
-		if player.is_dashing:
+		if striking(player):
 			_meet(player, forward)
 		elif not player.is_invulnerable() and _hull_covers(player.global_position, 1.0):
 			_met = true
@@ -398,7 +405,8 @@ func _meet(player: Player, forward: Vector3) -> void:
 	if ahead > 1.4 or ahead < -5.0 or (rel - forward * ahead).length() > clash_reach:
 		return
 	_met = true
-	if player.dash_tip_strength() >= clash_strength:
+	if _began_blue or player.dash_tip_strength() >= clash_strength:
+		_solid(false)
 		linear_velocity = -forward * (30.0 if guard > 1 else 3.0)
 		_land_clash(player, nose(), forward)
 	else:   # too weak: the bow throws the ship aside
@@ -407,7 +415,7 @@ func _meet(player: Player, forward: Vector3) -> void:
 
 ## True while a dash started right now would meet the bow with its strong part.
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.CHARGE or _met:
+	if mode != Mode.FIGHT or state == State.DRIFT or _met:
 		return false
 	var rel := player.global_position - nose()
 	rel.y = 0.0
@@ -415,8 +423,12 @@ func clash_now(player: Player) -> bool:
 	var gap := rel.dot(f) - player.hull_length * 0.5
 	if gap <= 0.0 or (rel - f * rel.dot(f)).length() > clash_reach:
 		return false
-	var share := gap * player.dash_speed / (player.dash_speed + maxf(linear_velocity.dot(f), 1.0)) / player.predicted_dash_length()
-	return share > 0.13 and share < 0.82
+	var speed := charge_speed[phase] * (1.0 + rally_haste * rally)
+	# Where bow and prow would meet, as a share of the dash.
+	var share := gap * player.dash_speed / (player.dash_speed + speed) / player.predicted_dash_length()
+	if state == State.AIM:
+		return _state_left + gap / speed < MIN_BLUE
+	return share > 0.05 and (share < 0.82 or gap / speed < MIN_BLUE)
 
 
 func _crash(bow: Vector3) -> void:

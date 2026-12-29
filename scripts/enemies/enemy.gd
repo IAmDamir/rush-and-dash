@@ -53,6 +53,8 @@ const RICOCHET_TIME := 0.8
 var blast_on_explode: float = 0.0
 var blast_radius: float = 4.0
 
+const SLING_SPEED := 26.0
+const RICOCHET_AIM := 0.34     ## within 70 degrees of the throw counts as aimed at
 var _ricochet_target: Enemy = null
 var _ricochet_crashes: int = 0      ## crashes left in this ship's chain
 var _ricochet_left: float = 0.0
@@ -244,11 +246,22 @@ func _physics_process(delta: float) -> void:
 			_steer(Vector3.ZERO, 3.0)
 		else:
 			_ai(delta)
+	elif is_launched():
+		_knocked()
 	if is_crippled():
 		_smoke_wait -= delta
 		if _smoke_wait <= 0.0:
 			_smoke_wait = 0.22
 			Fx.burst(self, global_position, Color(1.0, 0.45, 0.15), 3, 3.5, 0.16)
+
+
+## Override: every frame while a hit has thrown this ship out of control.
+func _knocked() -> void:
+	pass
+
+
+## How fast a shot must fly to reach a player who outruns the shooter.
+const CHASE_SHOT := 21.0
 
 
 ## The one special state this ship shows right now, the most important one first.
@@ -380,6 +393,10 @@ func is_locked() -> bool:
 	return not is_dead and Game.time < _lock_until
 
 
+func lock_left() -> float:
+	return maxf(_lock_until - Game.time, 0.0)
+
+
 ## Spends the mark. Returns false if there was none.
 func use_lock() -> bool:
 	if not is_locked():
@@ -496,19 +513,27 @@ func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> 
 ## Ricochet upgrade: throws this ship at the nearest other ship. The crash passes the throw
 ## on until `crashes` is used up. Works on a ship that was just destroyed too: its wreck
 ## flies on. Returns false if there is nothing to hit.
-func ricochet(crashes: int, from: Enemy = null) -> bool:
+func ricochet(crashes: int, from: Enemy = null, toward: Vector3 = Vector3.ZERO) -> bool:
 	if crashes <= 0 or veteran == &"anchored" or not can_fall() or (is_dead and not is_wreck()):
 		return false
 	var best: Enemy = null
 	var best_d := RICOCHET_RANGE
+	var best_aimed := false
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e == self or e == from or e.is_dead or e.is_huge():
 			continue
-		var d := e.global_position.distance_to(global_position)
-		if d < best_d:
+		var to := e.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d >= RICOCHET_RANGE:
+			continue
+		# A ship on the side it was thrown to comes before any nearer one elsewhere.
+		var aimed := toward != Vector3.ZERO and to.normalized().dot(toward) > RICOCHET_AIM
+		if (aimed and not best_aimed) or (aimed == best_aimed and d < best_d):
 			best_d = d
 			best = e
+			best_aimed = aimed
 	if best == null:
 		return false
 	_ricochet_target = best
@@ -520,6 +545,19 @@ func ricochet(crashes: int, from: Enemy = null) -> bool:
 		_wreck_left = maxf(_wreck_left, RICOCHET_TIME)
 	Fx.beam(self, global_position, best.global_position, Color(1.0, 0.8, 0.35), 0.3)
 	return true
+
+
+## A sling web catches this thrown ship and flings it at the nearest other ship, or back the way
+## it came. Either way it shows the blue light again.
+func sling(normal: Vector3) -> void:
+	if _ricochet_target != null:
+		return   # already on its way to a crash
+	if ricochet(1):
+		return
+	var way := Vector3(linear_velocity.x, 0.0, linear_velocity.z).bounce(normal).normalized()
+	linear_velocity = way * SLING_SPEED / sqrt(maxf(knockback_resistance, 1.0))
+	_launched_left = maxf(_launched_left, 1.0)
+	_control_lock_left = maxf(_control_lock_left, launch_control_lock)
 
 
 ## Holds a thrown ship on course until it crashes or runs out of time.

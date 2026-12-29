@@ -42,6 +42,8 @@ const LOOKS := {
 	&"failing": {"tint": Color(1.0, 0.22, 0.15), "base": 0.24, "rim": 0.7, "pulse": 7.0, "bands": 0.0, "floor": 0.2},
 	&"charged": {"tint": Color(0.42, 0.5, 1.0), "base": 0.55, "rim": 1.0, "pulse": 30.0, "bands": 1.0, "floor": 0.6},
 	&"primed": {"tint": Color(1.0, 0.6, 0.18), "base": 0.28, "rim": 0.8, "pulse": 14.0, "bands": 0.7, "floor": 0.32},
+	&"overrun": {"tint": Color(0.75, 1.0, 1.0), "base": 0.5, "rim": 1.2, "pulse": 26.0, "bands": 0.7, "floor": 0.5},
+	&"ramming": {"tint": Color(1.0, 0.5, 0.12), "base": 0.4, "rim": 1.0, "pulse": 22.0, "bands": 0.6, "floor": 0.5},
 	&"haste": {"tint": Color(1.0, 0.4, 0.85), "base": 0.2, "rim": 0.6, "pulse": 8.0, "bands": 0.3, "floor": 0.16},
 	&"timeless": {"tint": Color(0.65, 0.5, 1.0), "base": 0.2, "rim": 0.6, "pulse": 0.0, "bands": 0.4, "floor": 0.36},
 }

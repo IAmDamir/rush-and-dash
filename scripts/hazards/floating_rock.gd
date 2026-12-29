@@ -26,6 +26,9 @@ var hot: bool = false
 var hostile: bool = false
 ## Knocked back while it was hostile or glowing: the boss gets its own rock in return.
 var returned: bool = false
+## A boss is about to throw it: in how many seconds, and how fast.
+var thrown_in: float = INF
+var throw_speed: float = 1.0
 var _bruise_wait: float = 0.0
 var _look: StringName = &""
 
@@ -72,11 +75,35 @@ func _update_look() -> void:
 	var now := &"magnetized" if hot or hostile else &"dashable"
 	if is_thrown() and not hostile:
 		now = &"dash_now"
-	elif is_instance_valid(player) and player.dash_hits_now(global_position, radius):
+	elif is_instance_valid(player) and dash_meets(player):
 		now = &"dash_now"
 	if now != _look:
 		_look = now
 		StateLook.apply(_visual, now)
+
+
+## True if a dash started now would hit it, or would be met by it: a rock on its way to the
+## player shows the light early enough to act on it.
+func dash_meets(player: Player) -> bool:
+	if player.dash_hits_now(global_position, radius):
+		return true
+	if player.is_dead or player.dash_energy < 1.0:
+		return false
+	var off := player.global_position - global_position
+	off.y = 0.0
+	var way := off.normalized()
+	if player.dash_aim().dot(-way) < 0.9:
+		return false
+	var gap := off.length() - radius - player.hull_length * 0.5
+	if hostile:
+		var speed := linear_velocity.length()
+		return linear_velocity.dot(way) > speed * 0.97 and gap / maxf(speed, 1.0) < TornBoss.MIN_BLUE
+	return hot and thrown_in + gap / throw_speed < TornBoss.MIN_BLUE
+
+
+## Cover for the player. A rock a boss carries or throws does not get in the way of its own shots.
+func stops_shots() -> bool:
+	return not _gone and not held and not hostile
 
 
 func visual() -> Node3D:
@@ -90,6 +117,7 @@ func hold() -> void:
 	_thrown_left = 0.0
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
+	thrown_in = INF
 
 
 func carry_to(at: Vector3) -> void:
@@ -111,6 +139,14 @@ func throw_at_player(dir: Vector3, speed: float) -> void:
 func _bruise(delta: float) -> void:
 	_bruise_wait -= delta
 	var player := Game.player as Player
+	var boss := get_tree().get_first_node_in_group("boss") as TornBoss
+	if hostile and boss != null and is_instance_valid(player) and not player.is_dashing and boss.striking(player):
+		# The dash began on blue and ended a little short: the prow still sends it back.
+		var gap := global_position - player.global_position
+		gap.y = 0.0
+		if gap.length() < radius + player.hull_length * 0.5 + 0.8:
+			player.strike_rock(self)
+			return
 	if _bruise_wait > 0.0 or not is_instance_valid(player) or player.is_dead or player.is_invulnerable():
 		return
 	var off := player.global_position - global_position

@@ -1,7 +1,7 @@
 class_name Arsenal
 extends Node3D
 ## Shows the Barrier ring around the ship, and watches the thrusters for ships the player
-## slips past: that pays charge back (the Arsenal drive) and marks them (Target Lock).
+## slips past: that pays charge back (Slipstream) and marks them (Target Lock).
 
 const PASS_REACH := 4.6       ## how close past a ship's hull counts
 const PASS_AGAIN := 2.0       ## seconds before the same ship counts again
@@ -55,7 +55,7 @@ func watch_thrust(dir: Vector3) -> void:
 	_watch_left = LATE
 	_paid = false
 	_ahead.clear()
-	if not player.has_drive(Upgrades.Type.ARSENAL):
+	if player.has_upgrade(&"slipstream") == 0 and player.has_upgrade(&"target_lock") == 0:
 		_watch_left = 0.0
 		return
 	for e in _ships():
@@ -69,7 +69,7 @@ func _slip_past(e: Enemy) -> void:
 	var between := player.global_position.lerp(e.global_position, 0.5)
 	Fx.beam(self, player.global_position, e.global_position, Color(1.0, 0.7, 0.3), 0.18)
 	Fx.warp(between, 2.8, 0.7, 0.3)
-	if not _paid:
+	if not _paid and player.has_upgrade(&"slipstream") > 0:
 		_paid = true   # one refund for each thrust, however many ships it passes
 		player.refund_dash(Upgrades.PASS_REFUND)
 		player.make_safe(Upgrades.PASS_SAFE)
