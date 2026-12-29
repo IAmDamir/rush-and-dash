@@ -10,6 +10,8 @@ extends Resource
 
 @export_group("Stats")
 @export var max_health: float = 50.0
+## The most its hull grows along the route. 1 = never: what kills it once kills it all run.
+@export var hull_growth: float = 1.0
 @export var mass: float = 2.0
 @export var knockback_resistance: float = 1.0
 @export var contact_damage: float = 12.0
@@ -26,6 +28,7 @@ extends Resource
 
 func apply_to(enemy: Enemy) -> void:
 	enemy.max_health = max_health
+	enemy.hull_growth = hull_growth
 	enemy.mass = mass
 	enemy.knockback_resistance = knockback_resistance
 	enemy.contact_damage = contact_damage

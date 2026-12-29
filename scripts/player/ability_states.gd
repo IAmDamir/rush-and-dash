@@ -20,10 +20,16 @@ func all() -> Array[Dictionary]:
 	var hull := player.hull
 	var slow := reflexes.slowed_by if Game.is_focused() else &""
 	if player.has_upgrade(&"near_miss") > 0 and slow != &"near_miss":
-		out.append(_waiting(&"near_miss", reflexes.near_miss_wait, Reflexes.NEAR_MISS_WAIT))
+		# Lit while a dash or thrust would pay.
+		out.append(_waiting(&"near_miss", 1.0 if reflexes.close_shots().is_empty() else 0.0, 1.0))
+	if player.has_upgrade(&"magazine") > 0:
+		out.append(_stored(&"magazine", player.magazine.held, player.magazine.most()))
+	if player.has_upgrade(&"broadside") > 0:
+		out.append(_stored(&"broadside", player.broadside.rows, Broadside.MOST))
+	if player.has_upgrade(&"crossfire") > 0:
+		out.append(_stored(&"crossfire", player.bay.placed(), player.bay.drones.size()))
 	if player.has_upgrade(&"scrap_armor") > 0:
-		var plates := player.armor.plates
-		out.append({"id": &"scrap_armor", "ready": plates > 0, "active": false, "share": float(plates) / ScrapArmor.MOST, "ending": false, "count": plates, "max": ScrapArmor.MOST})
+		out.append(_stored(&"scrap_armor", player.armor.plates, ScrapArmor.MOST))
 	if player.reclaim.amount > 0.0:
 		out.append(_running(&"reclaim", player.reclaim.left, Reclaim.TIME, ENDING, ceili(player.reclaim.amount)))
 	var red := player.energy.red_line()
@@ -39,10 +45,10 @@ func all() -> Array[Dictionary]:
 		var left := Game.focus_left()
 		_slow_total = maxf(_slow_total, left)
 		out.append(_running(slow, left, _slow_total, ENDING_SHORT))
-	if reflexes.adrenaline > 0:
-		out.append(_running(&"adrenaline", reflexes.adrenaline_left, Reflexes.ADRENALINE_TIME, ENDING, reflexes.adrenaline, Reflexes.ADRENALINE_MAX))
-	if player.has_upgrade(&"nova") > 0 and reflexes.chain > 0:
-		out.append(_running(&"nova", reflexes.chain_left, reflexes.chain_timeout, 0.6, (reflexes.chain - 1) % Reflexes.NOVA_CHAIN + 1, Reflexes.NOVA_CHAIN))
+	if reflexes.adrenaline > 0.0:
+		out.append(_running(&"adrenaline", reflexes.adrenaline_left, Reflexes.ADRENALINE_TIME, ENDING, int(reflexes.adrenaline), int(Reflexes.ADRENALINE_MAX)))
+	if player.has_upgrade(&"nova") > 0 and reflexes.chain > 0.0:
+		out.append(_running(&"nova", reflexes.chain_left, reflexes.chain_timeout, 0.6, int(reflexes.nova_points), int(Reflexes.NOVA_CHAIN)))
 	if player.thrusters.primed_left > 0.0 and not player.is_boosting:
 		out.append(_running(&"running_start", player.thrusters.primed_left, Upgrades.PRIMED_TIME, ENDING_SHORT))
 	if player.thrusters.follow_left > 0.0:
@@ -50,6 +56,11 @@ func all() -> Array[Dictionary]:
 	if player.weapons.bolt_left > 0.0:
 		out.append(_running(&"charged", player.weapons.bolt_left, PlayerWeapons.BOLT_TIME, ENDING))
 	return out
+
+
+## Something collected and kept until it is used.
+func _stored(id: StringName, count: int, most: int) -> Dictionary:
+	return {"id": id, "ready": count > 0, "active": false, "share": float(count) / most, "ending": false, "count": count, "max": most}
 
 
 ## Ready, or `left` seconds of its recharge to go.

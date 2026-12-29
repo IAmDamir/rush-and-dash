@@ -52,8 +52,11 @@ func _tear_apart(boss: TornBoss) -> bool:
 		return false
 	var length := player.strength.reach()
 	var tip := player.hull_length * 0.5
-	var near := 0.6 if in_run else tip + length * player.strength.ramp_end + 0.3
-	var far := tip + length * player.strength.fade_start - 0.3
+	var near := 0.6
+	var far := DashStrength.BLINK_REACH - 6.0
+	if not boss.lets_blink():
+		near = tip + length * player.strength.ramp_end + 0.3
+		far = tip + length * player.strength.fade_start - 0.3
 	var best := -1
 	var best_d := INF
 	for i in boss.exposed_points():
@@ -217,7 +220,11 @@ func _weaver(w: Weaver) -> void:
 	else:
 		player.aim.override = w.global_position
 		var away := Geo.to(w.global_position, at)
-		move = away.normalized() if away.length() < 5.0 else Geo.right_of(away).normalized() * hands.side
+		if w.mode == TornBoss.Mode.FIGHT:
+			var off := Geo.to(w.view_point(), at)   # the web burns outside the triangle
+			move = -off.normalized() if off.length() > 3.0 else Geo.right_of(away).normalized() * hands.side
+		else:
+			move = away.normalized() if away.length() < 5.0 else Geo.right_of(away).normalized() * hands.side
 		move += hands.avoid_hazards() * 1.5
 	hands.move_inside(move)
 
@@ -277,11 +284,19 @@ func _lodestone(b: Lodestone) -> void:
 			move -= off.normalized() * 1.5
 	if next == null and not b._aimed.is_empty() and is_instance_valid(b._aimed[0].rock):
 		next = b._aimed[0].rock
+	var good: FloatingRock = null
+	for n in get_tree().get_nodes_in_group("rocks"):
+		var rock := n as FloatingRock
+		if not rock.slag and (rock.hostile or (rock.hot and rock.thrown_in < 2.0)):
+			good = rock
+	if good != null and _clash_try and player.energy.charge >= 1.0:
+		player.aim.override = good.global_position
+		_dash_on_blue(b)
+	if next != null and next.slag:
+		good = null   # dodge first
 	if next != null:
-		if _clash_try and player.energy.charge >= 1.0:
-			player.aim.override = next.global_position
+		if good != null and _clash_try and player.energy.charge >= 1.0:
 			move = Vector3.ZERO
-			_dash_on_blue(b)
 		else:
 			var fly := next.linear_velocity.normalized() if next.hostile else (at - next.global_position).normalized()
 			var off := Geo.to(next.global_position, at)

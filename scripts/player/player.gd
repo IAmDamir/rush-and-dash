@@ -8,12 +8,14 @@ extends CharacterBody3D
 ##               DashThings what it does to shots, mines and rocks
 ##  Thrusters    the sidestep, with Follow-Up and Ramjet
 ##  Tether       being hooked by a tether ship
+##  Core         what can be hit: a small circle that does not turn with the prow
 ##  Contacts     touching a ship outside of a dash
 ##  Hull         health, Iron Prow, Last Stand; ScrapArmor holds the plates, Reclaim what can be
 ##               won back
 ##  WreckingBall the ship carried on the prow
 ##  Reflexes     what a kill or a close call sets off
-##  Weapons      blasts, broadsides, fire and the stolen bolt
+##  Weapons      blasts, fire and the stolen bolt
+##  Magazine     caught shots; Broadside the guns thrusts load; DroneBay the drones they leave
 ##  Look         lights, engine, the state shown on the hull; Gear shows what the ship is built from
 ## What a part offers to others is called on the part: player.energy.refund(1.0).
 
@@ -50,6 +52,7 @@ var _normal_mask: int = 0
 @onready var things: DashThings = $DashThings
 @onready var thrusters: Thrusters = $Thrusters
 @onready var tether: PlayerTether = $Tether
+@onready var core: ShipCore = $Core
 @onready var contacts: ShipContacts = $Contacts
 @onready var hull: PlayerHull = $Hull
 @onready var armor: ScrapArmor = $ScrapArmor
@@ -58,6 +61,9 @@ var _normal_mask: int = 0
 @onready var gear: ShipGear = $Gear
 @onready var reflexes: Reflexes = $Reflexes
 @onready var weapons: PlayerWeapons = $Weapons
+@onready var magazine: Magazine = $Magazine
+@onready var broadside: Broadside = $Broadside
+@onready var bay: DroneBay = $DroneBay
 @onready var look: PlayerLook = $Look
 @onready var passes: PassWatch = $PassWatch
 @onready var abilities: AbilityStates = $AbilityStates
@@ -74,8 +80,8 @@ func _ready() -> void:
 	_normal_mask = collision_mask
 	var wedge := ConvexPolygonShape3D.new()
 	wedge.points = ShipMeshes.wedge_points(hull_length, hull_width, hull_height)
-	shape.shape = wedge
 	hits.set_shape(wedge)
+	core.build(wedge)
 	look.build()
 	Game.player = self
 
@@ -112,9 +118,15 @@ func _physics_process(delta: float) -> void:
 		things.sweep()
 		hits.sweep()
 		ball.sweep()
+		broadside.sweep()
+	if is_dashing or is_boosting:
+		magazine.catch_shots()
 	contacts.handle(pre_velocity)
 	look.update()
 	gear.tick(delta)
+	magazine.tick(delta)
+	broadside.tick(delta)
+	core.tick(delta)
 
 
 func _read_buttons() -> void:
@@ -139,20 +151,6 @@ func has_combo(combo: StringName) -> bool:
 ## Damage of one hit of an upgrade, at the level owned.
 func power(id: StringName) -> float:
 	return Upgrades.hit_damage(id, upgrades)
-
-
-## Wing Formation: one drone on each side for every stack.
-func add_wingmen() -> void:
-	var rank := get_tree().get_nodes_in_group("wingmen").size() / 2
-	for side: float in [-1.0, 1.0]:
-		var w := Wingman.new()
-		w.add_to_group("wingmen")
-		w.player = self
-		w.side = side
-		w.rank = rank
-		get_tree().current_scene.add_child(w)
-		w.global_position = global_position
-		w.reset_physics_interpolation()
 
 
 # --- What the rest of the game asks ---------------------------------------------------------
@@ -193,6 +191,7 @@ func count(what: String, by: int = 1) -> void:
 func set_ghost(on: bool) -> void:
 	collision_layer = 0 if on else _normal_layer
 	collision_mask = WORLD_LAYER if on else _normal_mask
+	core.set_prow_out(on)
 
 
 func die() -> void:

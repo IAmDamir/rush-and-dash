@@ -114,7 +114,8 @@ def effects():
     fx = {}
     # The ship
     fx["dash"] = room(mix(moving_low(noise(0.34), 7000, 500) * swell(0.34, 0.12) * 1.0,
-                          np.sin(sweep(240, 62, 0.28)) * decay(0.28, 9) * 0.9), 0.25, 0.12)
+                          np.sin(sweep(240, 62, 0.28)) * decay(0.28, 9) * 0.9,
+                          np.tanh(np.sin(sweep(118, 34, 0.42)) * 2.5) * decay(0.42, 8) * 0.8), 0.25, 0.12)   # the kick in the back
     fx["thrust"] = moving_low(noise(0.24), 3800, 900) * swell(0.24, 0.15)
     fx["empty"] = mix(tone(150, 0.12, 30, ((1, 1), (3, 0.4))), late(tone(118, 0.16, 26, ((1, 1), (3, 0.4))), 0.08))
     fx["refund"] = mix(tone(midi(84), 0.22, 18, BELL) * 0.7, late(tone(midi(91), 0.3, 14, BELL) * 0.6, 0.05))
@@ -128,6 +129,7 @@ def effects():
     # Hits
     fx["hit"] = mix(band(noise(0.14), hi=1500) * decay(0.14, 32), np.sin(sweep(170, 70, 0.14)) * decay(0.14, 24) * 0.7)
     fx["perfect"] = room(mix(band(noise(0.2), hi=5200) * decay(0.2, 26) * 0.8, np.sin(sweep(210, 46, 0.34)) * decay(0.34, 11) * 1.2,
+                             np.tanh(np.sin(sweep(150, 30, 0.5)) * 3.0) * decay(0.5, 7.5) * 0.9,
                              tone(midi(83), 0.5, 11, ((1, 0.5), (1.503, 0.35), (2.76, 0.3), (5.4, 0.12)))), 0.4, 0.2)
     fx["shield"] = room(tone(430, 0.45, 10, ((1, 0.8), (1.47, 0.7), (2.09, 0.5), (2.94, 0.35), (4.1, 0.2))), 0.3, 0.2)
     fx["crash"] = room(mix(band(noise(0.3), hi=3000) * decay(0.3, 15), tone(210, 0.3, 16, ((1, 0.6), (1.53, 0.5), (2.41, 0.4)))), 0.25, 0.15)

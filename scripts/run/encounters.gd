@@ -33,7 +33,7 @@ const INFO := {
 	Kind.SHOP: {"name": "SALVAGE TRADER", "color": Color(1.0, 0.85, 0.35), "min_stop": 1,
 		"desc": "Spend scrap on upgrades. No fight."},
 	Kind.REPAIR: {"name": "REPAIR DOCK", "color": Color(0.5, 1.0, 0.6), "min_stop": 1,
-		"desc": "Repair 30% or add max hull. No fight."},
+		"desc": "Repair 60%, add max hull or raise a card to II. No fight."},
 	Kind.EVENT: {"name": "UNKNOWN SIGNAL", "color": Color(0.8, 0.6, 1.0), "min_stop": 1,
 		"desc": "A deal, or trouble."},
 	Kind.BOSS: {"name": "DREADNOUGHT", "color": Color(1.0, 0.3, 0.25), "min_stop": 7,
@@ -65,10 +65,10 @@ const SHIPS := {
 ## Threat level by stop. Every ship gets tougher, hits harder and attacks more often.
 const THREAT := [
 	{"name": "I", "hull": 1.0, "damage": 0.65, "rate": 0.85},
-	{"name": "II", "hull": 1.15, "damage": 0.8, "rate": 1.0},
-	{"name": "III", "hull": 1.25, "damage": 0.88, "rate": 1.05},
-	{"name": "IV", "hull": 1.35, "damage": 0.92, "rate": 1.1},
-	{"name": "V", "hull": 1.45, "damage": 1.0, "rate": 1.15},
+	{"name": "II", "hull": 1.15, "damage": 0.8, "rate": 1.05},
+	{"name": "III", "hull": 1.25, "damage": 0.88, "rate": 1.2},
+	{"name": "IV", "hull": 1.35, "damage": 0.92, "rate": 1.3},
+	{"name": "V", "hull": 1.45, "damage": 1.0, "rate": 1.4},
 ]
 const THREAT_BY_STOP := [
 	0, 0, 0, 1, 1, 1,
@@ -76,9 +76,6 @@ const THREAT_BY_STOP := [
 	3, 3, 3, 4, 4, 3,
 ]
 const BOSS_HULL := [0.85, 1.0, 1.0]   ## by sector
-## From this stop on (0-based), the next wave arrives while the last ships still fly.
-const OVERLAP_FROM := 4
-const OVERLAP_SHIPS := 2
 const HEAVY := ["mines", "tether", "frigate", "cruiser"]
 
 ## Wave recipes: title, stops it can appear at (from, to), groups of
@@ -287,8 +284,8 @@ static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 		a[j] = t
 
 
-static func wave_count(stop: int, elite: bool) -> int:
-	return 3 if stop <= 2 and not elite else 4
+static func wave_count(stop: int) -> int:
+	return 5 if sector_of(stop) == SECTORS - 1 else 4
 
 
 ## Builds the waves of one fight from its recipes.

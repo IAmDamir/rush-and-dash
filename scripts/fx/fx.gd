@@ -2,7 +2,11 @@ class_name Fx
 extends RefCounted
 ## One-shot visual effects. Every effect frees itself when done.
 
+const RING: Shader = preload("res://shaders/shock_ring.gdshader")
+const SLASH: Shader = preload("res://shaders/slash.gdshader")
+
 static var _debris_mesh: BoxMesh = null
+static var _spark_mesh: BoxMesh = null
 
 ## Active light flashes, read by EnvLighting to light the grid and the cloud sea.
 ## Each: {pos: Vector3, color: Color, energy: float, radius: float, t0: float, dur: float}
@@ -71,23 +75,63 @@ static func burst(from: Node, pos: Vector3, color: Color, amount: int = 24, spee
 	p.finished.connect(p.queue_free)
 
 
-## Expanding flat ring, e.g. at a ram impact.
+## Streaks of light thrown along `dir`, `spread` degrees to each side.
+static func sparks(from: Node, pos: Vector3, dir: Vector3, color: Color, amount: int, speed: float, spread: float = 30.0, size: float = 1.0) -> void:
+	if _spark_mesh == null:
+		_spark_mesh = BoxMesh.new()
+		_spark_mesh.size = Vector3(0.09, 1.0, 0.09)
+	var p := CPUParticles3D.new()
+	p.mesh = _spark_mesh
+	p.material_override = MeshKit.glow(color.lerp(Color.WHITE, 0.35), 2.2)
+	p.amount = amount
+	p.lifetime = 0.42
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.direction = dir
+	p.spread = spread
+	p.flatness = 0.8
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = speed * 0.35
+	p.initial_velocity_max = speed
+	p.damping_min = speed * 1.6
+	p.damping_max = speed * 2.2
+	p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY, true)
+	p.scale_amount_min = size * 0.6
+	p.scale_amount_max = size * 1.7
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 1.0))
+	curve.add_point(Vector2(1.0, 0.0))
+	p.scale_amount_curve = curve
+	p.emitting = false
+	_add(from, p, pos)
+	p.restart()
+	p.finished.connect(p.queue_free)
+
+
+## A blade of light along `dir`, centered on `pos`, that snaps shut.
+static func slash(from: Node, pos: Vector3, dir: Vector3, color: Color, length: float, width: float, duration: float) -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = SLASH
+	mat.set_shader_parameter("tint", color)
+	var mi := MeshKit.floor_plane(Vector2(length, width), mat)
+	mi.rotation.y = Geo.yaw(dir) + PI * 0.5
+	_add(from, mi, pos + Vector3(0.0, 0.9, 0.0))
+	var tw := mi.create_tween()
+	tw.tween_method(func(t: float) -> void: mat.set_shader_parameter("age", t), 0.0, 1.0, duration)
+	tw.tween_callback(mi.queue_free)
+
+
+## A pressure wave that runs outward over the floor, e.g. at a ram impact.
 static func ring(from: Node, pos: Vector3, color: Color, max_radius: float = 3.0, duration: float = 0.3) -> void:
-	var mi := MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.85
-	torus.outer_radius = 1.0
-	torus.rings = 24
-	torus.ring_segments = 4
-	mi.mesh = torus
-	var mat := MeshKit.light(Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, 0.9))
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := ShaderMaterial.new()
+	mat.shader = RING
+	mat.set_shader_parameter("tint", Vector3(color.r, color.g, color.b) * 1.5)
+	var mi := MeshKit.floor_plane(Vector2(2.0, 2.0), mat)
 	_add(from, mi, pos + Vector3(0, 0.1, 0))
-	mi.scale = Vector3(0.3, 0.2, 0.3)
+	mi.scale = Vector3.ONE * max_radius * 0.25
 	var tw := mi.create_tween().set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3(max_radius, 0.2, max_radius), duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(mat, "albedo_color:a", 0.0, duration)
+	tw.tween_property(mi, "scale", Vector3.ONE * max_radius, duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(t: float) -> void: mat.set_shader_parameter("age", t), 0.0, 1.0, duration)
 	tw.chain().tween_callback(mi.queue_free)
 
 

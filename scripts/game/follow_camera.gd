@@ -16,6 +16,9 @@ extends Camera3D
 @export var max_shake_offset: float = 0.9
 @export var trauma_decay: float = 1.6
 
+const FOV := 50.0
+const KICK := 1.5          ## degrees the view closes in for a kick of 1
+
 ## Extra shift of the view, to keep things around the player in frame. Eased in and out.
 var frame_offset: Vector3 = Vector3.ZERO
 
@@ -26,6 +29,8 @@ var _view: float = 1.0
 var _frame_goal: Vector3 = Vector3.ZERO
 var _view_goal: float = 1.0
 var _trauma: float = 0.0
+var _kick: float = 0.0
+var _kick_soft: float = 0.0
 var _frame: Vector3 = Vector3.ZERO
 var _lead: Vector3 = Vector3.ZERO
 var _aim_soft: Vector3 = Vector3.ZERO
@@ -40,7 +45,7 @@ func _ready() -> void:
 	Game.camera = self
 	# The camera moves every rendered frame itself, so it must not be interpolated.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	fov = 50.0
+	fov = FOV
 	_noise.frequency = 2.5
 	_noise.seed = randi()
 	_last_frame_usec = Time.get_ticks_usec()
@@ -53,6 +58,11 @@ func _ready() -> void:
 
 func add_trauma(amount: float) -> void:
 	_trauma = minf(_trauma + amount, 1.0)
+
+
+## Closes in on a hit for a moment (above 0), or opens up when the ship leaps off (below 0).
+func kick(amount: float) -> void:
+	_kick = clampf(_kick + amount, -1.5, 2.0)
 
 
 ## The lean follows the mouse on the screen, not the aim point in the world: that point moves
@@ -99,6 +109,11 @@ func _process(_delta: float) -> void:
 	_view = lerpf(_view, _view_goal, 1.0 - exp(-5.0 * game_delta))
 	global_position = _focus + offset * _view * base_view
 	look_at(_focus, Vector3.UP)
+
+	# Eased in as well as out, so that it never snaps.
+	_kick = lerpf(_kick, 0.0, 1.0 - exp(-6.0 * real_delta))
+	_kick_soft = lerpf(_kick_soft, _kick, 1.0 - exp(-22.0 * real_delta))
+	fov = FOV - KICK * _kick_soft
 
 	_trauma = maxf(_trauma - trauma_decay * real_delta, 0.0)
 	var shake := _trauma * _trauma

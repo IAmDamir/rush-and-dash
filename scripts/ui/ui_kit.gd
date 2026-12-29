@@ -13,7 +13,25 @@ const BAD := Color(1.0, 0.45, 0.35)
 const FONT: Font = preload("res://fonts/Montserrat-SemiBold.otf")
 const TITLE_FONT: Font = preload("res://fonts/Montserrat-ExtraBold.otf")
 
+## Words of the rules, each kind in one color on every card: [pattern, color, bold].
+const PERFECT := Color(0.75, 1.0, 1.0)
+const DASH := Color(0.45, 0.88, 1.0)
+const THRUST := Color(1.0, 0.68, 0.35)
+const CHAIN := Color(0.84, 0.65, 1.0)
+const HULL := Color(0.5, 1.0, 0.62)
+const ENEMY := Color(1.0, 0.52, 0.42)
+const KEYWORDS := [
+	["perfect(?: dash)?(?: hits?)?", PERFECT, true],
+	["dash charges?|charges refill|refills?|dash(?:es|ed|ing)?", DASH, false],
+	["thrust(?:s|ing|ers?)?", THRUST, false],
+	["kills?|chain|(?:half|your own) speed|slow(?:s|ed)? time|time slows|slows time", CHAIN, false],
+	["crash(?:es|ed)?|thrown|throw|hull|repairs?|stuns?", HULL, false],
+	["enemy shots?|shots?|burns|on fire|(?:trail of|the) fire", ENEMY, false],
+]
+const NUMBERS := "(?<![A-Za-z])[+-]?\\d+(?:[./]\\d+)?(?:%|th\\b| of (?:a|its) charge| more charge| s\\b| m\\b| hull\\b| damage\\b| scrap\\b)?"
+
 static var _numbers: RegEx
+static var _words: RegEx
 
 
 static func theme() -> Theme:
@@ -72,9 +90,40 @@ static func rich(text: String, size: int, color: Color = TEXT, accent: Color = G
 	return l
 
 
+## What an upgrade does: its numbers in gold, the words of the rules in their own colors.
+static func card_text(text: String, size: int, enabled: bool = true) -> RichTextLabel:
+	var l := rich("", size, TEXT if enabled else DIM)
+	l.add_theme_font_override("bold_font", TITLE_FONT)
+	l.add_theme_font_size_override("bold_font_size", size)
+	l.text = keywords(text) if enabled else text
+	return l
+
+
+## One pass over the text, so that no pattern ever sees the tags of another.
+static func keywords(text: String) -> String:
+	if _words == null:
+		var all := "(" + NUMBERS + ")"
+		for k: Array in KEYWORDS:
+			all += "|\\b(" + str(k[0]) + ")\\b"
+		_words = RegEx.create_from_string("(?i)" + all)
+	var out := ""
+	var at := 0
+	for m in _words.search_all(text):
+		var color := GOLD
+		var is_bold := false
+		for i in KEYWORDS.size():
+			if m.get_string(i + 2) != "":
+				color = KEYWORDS[i][1]
+				is_bold = KEYWORDS[i][2]
+		var word := "[color=#%s]%s[/color]" % [color.to_html(false), m.get_string()]
+		out += text.substr(at, m.get_start() - at) + ("[b]%s[/b]" % word if is_bold else word)
+		at = m.get_end()
+	return out + text.substr(at)
+
+
 static func highlight(text: String, accent: Color) -> String:
 	if _numbers == null:
-		_numbers = RegEx.create_from_string("(?<![A-Za-z])[+-]?\\d+(?:[./]\\d+)?(?:%| s\\b| m\\b| hull\\b| damage\\b| scrap\\b)?")
+		_numbers = RegEx.create_from_string(NUMBERS)
 	return _numbers.sub(text, "[color=#%s]$0[/color]" % accent.to_html(false), true)
 
 

@@ -1,52 +1,94 @@
 class_name EnemyMarks
 extends EnemyPart
-## What other ships and upgrades have put on this ship for a while: Target Lock, the cover of a
-## Shield Frigate, the pull of a gravity well, fire. All times are Game.time.
+## What other ships and upgrades have put on this ship for a while: the mark of a
+## Firebrand and the fire it lights, the cover of a Shield Frigate, the pull of a gravity well.
+## All times are Game.time.
 
 const COVER := 0.5             ## damage share that gets through while a Shield Frigate covers the ship
 
-var _locked_until: float = -1.0
+const FIRE_TIME := 3.0
+const FIRE_TICK := 0.25
+
+var _branded_until: float = -1.0
 var _covered_until: float = -1.0
 var _pulled_until: float = -1.0
 var _burning_until: float = -1.0
-var _lock_mark: LockMark = null
+var _fire_left: float = 0.0    ## seconds of Firebrand fire left
+var _fire_wait: float = 0.0
+var _brand_mark: LockMark = null
 
 
-## Target Lock: the player's next dash on this ship counts as perfect wherever it lands.
-func lock_on() -> void:
-	var tint := StateLook.tint(&"locked")
-	_locked_until = Game.time + Upgrades.LOCK_TIME
+## Firebrand: the player's next dash on this ship sets it on fire.
+func brand() -> void:
+	var tint := StateLook.tint(&"branded")
+	_branded_until = Game.time + Upgrades.BRAND_TIME
 	Fx.ring(ship, ship.global_position, tint, ship.hit_radius() + 2.2, 0.25)
 	Fx.flash(ship, ship.global_position, tint, 3.5, 7.0, 0.3)
 	Fx.warp(ship.global_position, ship.hit_radius() + 3.0, 0.9, 0.35)
 
 
-func is_locked() -> bool:
-	return not ship.is_dead and Game.time < _locked_until
+func is_branded() -> bool:
+	return not ship.is_dead and Game.time < _branded_until
 
 
-func lock_left() -> float:
-	return maxf(_locked_until - Game.time, 0.0)
+func brand_left() -> float:
+	return maxf(_branded_until - Game.time, 0.0)
 
 
-## Spends the lock. Returns false if there was none.
-func use_lock() -> bool:
-	if not is_locked():
-		return false
-	_locked_until = -1.0
-	Game.count("locks_used")
-	Fx.ring(ship, ship.global_position, StateLook.tint(&"locked"), ship.hit_radius() + 3.5, 0.3)
-	return true
+func unbrand() -> void:
+	_branded_until = -1.0
 
 
-func show_lock() -> void:
-	if is_locked() == (_lock_mark != null):
+## Shows or hides the arrowheads around a marked ship.
+func show_brand() -> void:
+	if is_branded() == (_brand_mark != null):
 		return
-	if _lock_mark != null:
-		_lock_mark.queue_free()
-		_lock_mark = null
+	if _brand_mark != null:
+		_brand_mark.queue_free()
+		_brand_mark = null
 	else:
-		_lock_mark = LockMark.put_on(ship)
+		_brand_mark = LockMark.put_on(ship)
+
+
+# --- Fire -----------------------------------------------------------------------------------
+
+func ignite() -> void:
+	if _fire_left > 0.0:
+		return
+	_fire_left = FIRE_TIME
+	_fire_wait = 0.0
+	Game.count("fires_lit")
+	Sound.play(&"thrust", ship.global_position, -2.0, 0.6)
+	Fx.burst(ship, ship.global_position, StateLook.tint(&"burning"), 16, 9.0, 0.2)
+	Fx.flash(ship, ship.global_position, StateLook.tint(&"burning"), 4.0, 8.0, 0.35)
+
+
+## A crash passes the fire on, whichever of the two is burning.
+func share_fire(other: Enemy) -> void:
+	if _fire_left > 0.0:
+		other.marks.ignite()
+	elif other.marks._fire_left > 0.0:
+		ignite()
+
+
+## True if the fire alone will finish this ship.
+func is_doomed() -> bool:
+	return _fire_left > 0.0 and not ship.is_dead and not ship.is_huge() \
+		and _fire_left * float(Upgrades.DAMAGE[&"firebrand"]) * ship.cover_factor() >= ship.health
+
+
+func tick(delta: float) -> void:
+	if _fire_left <= 0.0:
+		return
+	_fire_left -= delta
+	_fire_wait -= delta
+	if _fire_wait > 0.0:
+		return
+	_fire_wait += FIRE_TICK
+	Fx.burst(ship, ship.global_position, Color(1.0, 0.55, 0.2), 4, 5.0, 0.12)
+	if ship.is_dead:
+		return
+	ship.take_damage(float(Upgrades.DAMAGE[&"firebrand"]) * FIRE_TICK, &"fire")
 
 
 func cover() -> void:
@@ -74,4 +116,4 @@ func burn() -> void:
 
 
 func is_burning() -> bool:
-	return Game.time < _burning_until
+	return _fire_left > 0.0 or Game.time < _burning_until

@@ -3,7 +3,8 @@ extends PlayerPart
 ## The sidestep: a third of a charge moves the ship in the direction held, whatever way it faces,
 ## and leaves it faster for a moment.
 ##  Follow-Up      after a dash that hit, one thrust is free and time slows while it glides
-##  Ramjet         holding the button keeps them burning: the ship can be steered, and be hit
+##  Ramjet         holding the button keeps them burning: the ship can be steered, and be hit. Every
+##                 PULSE of it counts as another thrust for everything a thrust sets up
 ##  Running Start  a dash right after a thrust hits harder
 
 @export var speed: float = 34.0
@@ -21,6 +22,7 @@ var primed_left: float = 0.0       ## Running Start: seconds in which a dash sti
 var _left: float = 0.0
 var _slip_left: float = 0.0
 var _burning_on: bool = false      ## Ramjet
+var _pulse_left: float = 0.0       ## Ramjet: until it counts as a thrust again
 var _follow_pressed: bool = false
 
 
@@ -52,9 +54,8 @@ func _start(free: bool = false) -> void:
 	_burning_on = false
 	_follow_pressed = false
 	follow_left = 0.0
-	if player.has_upgrade(&"running_start") > 0:
-		primed_left = duration + Upgrades.PRIMED_TIME
-	player.passes.watch(direction)
+	_pulse_left = Upgrades.RAMJET_PULSE
+	_set_up(false)
 	player.velocity = direction * _speed_now()
 	if free:
 		player.reflexes.slow_time(duration / Game.FOCUS_SCALE, &"follow_up")
@@ -62,12 +63,22 @@ func _start(free: bool = false) -> void:
 	else:
 		player.energy.spend(cost)
 	player.count("boosts")
-	player.reflexes.check_near_miss()
 	player.look.thrust_started()
+
+
+## Everything a thrust prepares for the next dash.
+func _set_up(goes_on: bool) -> void:
+	if player.has_upgrade(&"running_start") > 0:
+		primed_left = duration + Upgrades.PRIMED_TIME
+	player.passes.watch(direction, goes_on)
+	player.broadside.thrust_started()
+	player.bay.thrust_started()
+	player.reflexes.check_near_miss()
 
 
 func burn(delta: float) -> void:
 	_left -= delta
+	_pulse_left -= delta
 	player.velocity = direction * _speed_now()
 	player.look.thrust_afterimage(delta)
 	if _left > 0.0:
@@ -85,6 +96,11 @@ func _burn_on(delta: float) -> void:
 		_burning_on = true
 		player.count("ramjets")
 		Sound.play(&"thrust", null, 0.0, 0.75)
+	if _pulse_left <= 0.0:
+		_pulse_left += Upgrades.RAMJET_PULSE
+		_set_up(true)
+		player.count("pulses")
+		player.look.ramjet_pulse()
 	var held := PlayerFlight.held_direction()
 	if held.length() > 0.2:
 		var now := atan2(direction.x, direction.z)
@@ -99,6 +115,11 @@ func _burn_on(delta: float) -> void:
 ## Ramjet: burning on past the normal end. Shots can hit the ship now.
 func is_ramming() -> bool:
 	return is_active and _burning_on
+
+
+## Ramjet: share of the way to the next pulse.
+func pulse_share() -> float:
+	return 1.0 - _pulse_left / Upgrades.RAMJET_PULSE
 
 
 ## A dash cancels them: sidestep, then ram. True if the dash comes soon enough for Running Start.

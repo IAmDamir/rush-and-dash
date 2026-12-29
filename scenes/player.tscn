@@ -1,4 +1,4 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scripts/player/player_aim.gd" id="2_player_aim"]
@@ -21,6 +21,10 @@
 [ext_resource type="Script" path="res://scripts/player/reclaim.gd" id="19_reclaim"]
 [ext_resource type="Script" path="res://scripts/player/wrecking_ball.gd" id="20_wrecking_ball"]
 [ext_resource type="Script" path="res://scripts/player/ship_gear.gd" id="21_ship_gear"]
+[ext_resource type="Script" path="res://scripts/player/ship_core.gd" id="22_ship_core"]
+[ext_resource type="Script" path="res://scripts/player/magazine.gd" id="23_magazine"]
+[ext_resource type="Script" path="res://scripts/player/broadside.gd" id="24_broadside"]
+[ext_resource type="Script" path="res://scripts/player/drone_bay.gd" id="25_drone_bay"]
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -91,3 +95,15 @@ script = ExtResource("20_wrecking_ball")
 
 [node name="Gear" type="Node" parent="."]
 script = ExtResource("21_ship_gear")
+
+[node name="Core" type="Node" parent="."]
+script = ExtResource("22_ship_core")
+
+[node name="Magazine" type="Node" parent="."]
+script = ExtResource("23_magazine")
+
+[node name="Broadside" type="Node" parent="."]
+script = ExtResource("24_broadside")
+
+[node name="DroneBay" type="Node" parent="."]
+script = ExtResource("25_drone_bay")

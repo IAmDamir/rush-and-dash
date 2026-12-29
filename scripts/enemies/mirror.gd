@@ -75,8 +75,7 @@ func _ready() -> void:
 	_trail.ship = self
 	_trail.hull_length = hull_length
 	_trail.core = hull_width * 0.5
-	_trail.weak_color = Color(0.5, 0.12, 0.45)
-	_trail.strong_color = Color(1.0, 0.35, 0.75)
+	_trail.paint(Color(0.5, 0.12, 0.45), Color(1.0, 0.35, 0.75))
 	add_child(_trail)
 	_lane = WarningLane.put_on(self)
 	_dashes_left = charges[0]
@@ -367,7 +366,7 @@ func _on_open(player: Player) -> void:
 
 ## It slides away, out of the player's path but never out of reach of the next dash.
 func _on_run_hit(_i: int, player: Player) -> void:
-	var from := Geo.flat(player.global_position)
+	var from := Geo.flat(player.dash.landing())
 	var way := player.dash.direction
 	var side := 1.0 if randf() < 0.5 else -1.0
 	for tries in 8:

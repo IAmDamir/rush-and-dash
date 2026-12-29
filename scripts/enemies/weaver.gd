@@ -1,6 +1,7 @@
 class_name Weaver
 extends TornBoss
 ## Three ships strung together with burning beams.
+##  WEB    Everything outside the triangle burns. The fight is inside.
 ##  CLASH  The triangle closes in around the player. Dash out through a beam at the last moment,
 ##         when the beams turn blue, and the thread snaps. Out too early, and they just let go.
 ##  RUN    Long leaps from ship to ship around the triangle. From the second stage it turns.
@@ -13,7 +14,9 @@ extends TornBoss
 const SHIPS := 3
 const THREAD := Color(1.0, 0.3, 0.42)
 const HULL_COLOR := Color(0.86, 0.8, 0.7)
-const WIDE := 10.5
+const WIDE := 12.5
+const RIM := 8.0                 ## its middle stays this far from the edge of the arena
+const CATCH := 20.0              ## speed at which the triangle comes to a player who is outside
 const TIGHT := 1.0
 const LEAP := 5.4                ## distance of the ships from the middle during a run
 
@@ -49,6 +52,8 @@ var _player_prev: Vector3 = Vector3.INF
 var _knots: Array[MeshInstance3D] = []        ## on the threads, one row per layer of guard
 var _knot_mat: StandardMaterial3D
 var _hoops: Array[Node3D] = []
+
+@onready var web: WeaverWeb = $Web
 
 
 func _init() -> void:
@@ -129,7 +134,7 @@ func view_point() -> Vector3:
 
 
 func hint() -> String:
-	return "Let the beams close in, and dash out when they turn blue"
+	return "Stay inside the triangle, and dash out when its beams turn blue"
 
 
 func fight_text() -> String:
@@ -155,7 +160,7 @@ func _fight(delta: float, player: Player) -> void:
 			_radius = move_toward(_radius, WIDE, 14.0 * delta)
 			_turn(_spin * (1.0 + 0.25 * phase) * delta)
 			_shoot(delta, player)
-			if _state_left <= 0.0:
+			if _state_left <= 0.0 and web.is_live:
 				_attack(at)
 		State.THREADS:
 			_follow(at, follow_speed, delta)
@@ -183,7 +188,9 @@ func _enter(next: State, duration: float) -> void:
 
 
 func _follow(at: Vector3, speed: float, delta: float) -> void:
-	_center = _center.move_toward(at, speed * delta).limit_length(Game.ARENA_RADIUS - 3.0)
+	if not web.is_live and state != State.TIGHTEN:
+		speed = CATCH
+	_center = _center.move_toward(at, speed * delta).limit_length(Game.ARENA_RADIUS - RIM)
 
 
 func _turn(by: float) -> void:
@@ -215,7 +222,7 @@ func _resume() -> void:
 
 func _again() -> void:
 	var player := Game.player as Player
-	_center = Geo.flat(player.global_position).limit_length(Game.ARENA_RADIUS - 3.0)
+	_center = Geo.flat(player.global_position).limit_length(Game.ARENA_RADIUS - RIM)
 	_radius = WIDE * 0.85
 	_close_in(1.1)
 
@@ -273,6 +280,7 @@ func _tighten(delta: float, player: Player, at: Vector3) -> void:
 
 func _let_go() -> void:
 	rally = 0
+	web.drop()
 	_unstring()
 	_enter(State.WEAVE, weave_time[phase])
 
@@ -285,8 +293,7 @@ func _unstring() -> void:
 func clash_now(player: Player) -> bool:
 	if mode != Mode.FIGHT or state != State.TIGHTEN or _state_left > MIN_BLUE or _state_left < 0.02:
 		return false
-	return Geometry2D.is_point_in_polygon(Vector2(player.global_position.x, player.global_position.z),
-		PackedVector2Array([Vector2(_pos[0].x, _pos[0].z), Vector2(_pos[1].x, _pos[1].z), Vector2(_pos[2].x, _pos[2].z)]))
+	return web.holds(player.global_position)
 
 
 ## Beams across the whole arena, one for every spool that still turns.
@@ -378,6 +385,7 @@ func _show(delta: float) -> void:
 			knot.global_position = _pos[i].lerp(b, 0.5 + (float(k) - (guard - 1) * 0.5) * 0.1) + Vector3.UP * 0.3
 			knot.rotation.y = _age * 4.0
 	if is_instance_valid(player):
+		web.tick(delta, _pos, mode == Mode.FIGHT, player)
 		var near := _pos[0]
 		for p in _pos:
 			if p.distance_to(player.global_position) < near.distance_to(player.global_position):
@@ -387,5 +395,7 @@ func _show(delta: float) -> void:
 
 func _on_dying() -> void:
 	_unstring()
+	web.drop()
+	web.hide()
 	for t in _threads:
 		t.mode = EnergyBeam.Mode.OFF

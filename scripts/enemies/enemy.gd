@@ -29,6 +29,7 @@ const CHASE_SHOT := 21.0
 ## Stats from an EnemyData resource, applied in _ready if set before adding to the tree.
 var data: EnemyData = null
 var health_multiplier: float = 1.0
+var hull_growth: float = 1.0        ## see EnemyData
 var health: float
 var is_dead: bool = false
 var ai_off: bool = false            ## a tutorial target: it only brakes
@@ -62,7 +63,7 @@ func _ready() -> void:
 	if data != null:
 		data.apply_to(self)
 	if can_fall():   # bosses have their own numbers
-		health_multiplier *= Game.threat_hull
+		health_multiplier *= minf(Game.threat_hull, hull_growth)
 	max_health = roundf(max_health * health_multiplier)
 	health = max_health
 	body_entered.connect(touch)
@@ -77,6 +78,7 @@ func _physics_process(delta: float) -> void:
 	throwing.hold_course(delta)
 	look.update()
 	limpet.tick(delta)
+	marks.tick(delta)
 	if is_dead:
 		throwing.fly_wreck(delta)
 		return
@@ -143,6 +145,11 @@ func lets_land() -> bool:
 	return false
 
 
+## Override: true while a dash at one of its weak points goes right through it, see PlayerDash.
+func lets_blink() -> bool:
+	return false
+
+
 ## Override: how far from the center blasts and drones still touch the hull.
 func hit_radius() -> float:
 	return 0.8
@@ -168,6 +175,11 @@ func dash_refund() -> float:
 	return 0.0
 
 
+## Override: how much this ship counts for the kill chain and everything it feeds.
+func chain_worth() -> float:
+	return 1.0
+
+
 ## Override: a rock the player sent flying hits this ship. True if the ship deals with it itself.
 func on_rock(_rock: FloatingRock, _dir: Vector3) -> bool:
 	return false
@@ -178,19 +190,23 @@ func current_look() -> StringName:
 	if is_dead:
 		if veteran == &"volatile":
 			return &"volatile"
-		return &"armed" if blast_on_explode > 0.0 or limpet.is_planted() else &"thrown"
+		if blast_on_explode > 0.0 or limpet.is_planted():
+			return &"armed"
+		return &"burning" if marks.is_burning() else &"thrown"
 	if throwing.is_carried():
 		return &"thrown"
 	if is_flying():
 		return &"dash_now"
 	if limpet.is_planted():
 		return &"armed"
-	if marks.is_locked():
-		return &"locked"
-	if marks.is_burning():
-		return &"burning"
+	if marks.is_doomed():
+		return &"doomed"
+	if marks.is_branded():
+		return &"branded"
 	if is_crippled():
 		return &"crippled"
+	if marks.is_burning():
+		return &"burning"
 	if marks.is_pulled():
 		return &"pulled"
 	if is_enraged():

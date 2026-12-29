@@ -1,23 +1,23 @@
 class_name DashTrail
 extends MeshInstance3D
-## Wake drawn along the path of the prow tip while dashing. It shows how strong the dash
-## is at every point: a thin dim line where it is weak, a bright lane with hard rails
-## where it hits at full strength. The lane is as wide as the full-strength core, so it
-## marks exactly where ships take full damage. Lingers briefly after the dash, then fades.
+## The wake of a dash, drawn along the path of the prow tip: a white-hot cut that burns out into
+## streaks (dash_wake.gdshader). It shows how strong the dash is at every point: thin where it is
+## weak, a wide lane with hard edges where it hits at full strength. The lane is as wide as the
+## full-strength core, so it marks exactly where ships take full damage.
 
-const LINGER := 0.45
-const WEAK_HALF := 0.16
-const RAIL := 0.14
+const WAKE: Shader = preload("res://shaders/dash_wake.gdshader")
+const LINGER := 0.8
+const AROUND := 2.2            ## room beside the lane for the waves that peel off it
+const TAPER := 1.6             ## meters over which a wake that starts at full strength opens
 
 var ship: Node3D
 var hull_length: float = 4.2
 var weak: float = 0.45           ## strength at the very ends of a dash
 var core: float = 1.2            ## half-width of the full-strength lane
-var weak_color := Color(0.2, 0.45, 0.95)
-var strong_color := Color(0.45, 1.0, 1.0)
 var _legs: Array = []      # one Array of {pos, dir, strength, time} per straight part of a dash
 var _drawing: bool = false
 var _im := ImmediateMesh.new()
+var _mat := ShaderMaterial.new()
 
 
 func _ready() -> void:
@@ -26,10 +26,14 @@ func _ready() -> void:
 	mesh = _im
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-60, -5, -60), Vector3(120, 10, 120))
-	var mat := MeshKit.light(Color(1.7, 1.7, 1.7), true)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.vertex_color_use_as_albedo = true
-	material_override = mat
+	_mat.shader = WAKE
+	material_override = _mat
+
+
+## Other colors than the player's.
+func paint(deep: Color, hot: Color) -> void:
+	_mat.set_shader_parameter("deep", deep)
+	_mat.set_shader_parameter("hot", hot)
 
 
 ## Starts a new straight part: a new dash, or a turn.
@@ -49,6 +53,7 @@ func finish() -> void:
 
 func _process(_delta: float) -> void:
 	_im.clear_surfaces()
+	_mat.set_shader_parameter("core", core)
 	while not _legs.is_empty() and not (_drawing and _legs.size() == 1):
 		var old: Array = _legs[0]
 		if old.is_empty() or Game.time - float(old[-1].time) > LINGER:
@@ -80,36 +85,21 @@ func _up_to_ship(pts: Array) -> Array:
 
 
 func _draw_leg(pts: Array) -> void:
-	# Center glow: soft edges. Rails: thin hard lines, only where the dash is strong.
-	for band in 4:
-		_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-		for p: Dictionary in pts:
-			var s := clampf((float(p.strength) - weak) / maxf(1.0 - weak, 0.01), 0.0, 1.0)
-			var fade := clampf(1.0 - (Game.time - float(p.time)) / LINGER, 0.0, 1.0)
-			# Widens sharply near full strength, so the sweet zone has a clear start and end.
-			var open := smoothstep(0.55, 1.0, s)
-			var half := lerpf(WEAK_HALF, core, open)
-			var side := Vector3(-(p.dir as Vector3).z, 0.0, (p.dir as Vector3).x)
-			var mid := weak_color.lerp(strong_color, open)
-			mid.a = lerpf(0.3, 0.75, open) * fade
-			var edge := Color(mid, 0.12 * open * fade)
-			var a: Vector3 = p.pos
-			var b: Vector3 = p.pos
-			var ca := mid
-			var cb := edge
-			match band:
-				0:
-					b = a - side * half
-				1:
-					b = a + side * half
-				_:
-					var sgn := -1.0 if band == 2 else 1.0
-					b = a + side * sgn * (half + RAIL)
-					a = a + side * sgn * half
-					ca = Color(strong_color.lerp(Color.WHITE, 0.5), open * fade)
-					cb = ca
-			_im.surface_set_color(ca)
-			_im.surface_add_vertex(a)
-			_im.surface_set_color(cb)
-			_im.surface_add_vertex(b)
-		_im.surface_end()
+	var half := core + AROUND
+	var along := 0.0
+	var before: Vector3 = pts[0].pos
+	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for p: Dictionary in pts:
+		var at: Vector3 = p.pos
+		along += at.distance_to(before)
+		before = at
+		var s := clampf((float(p.strength) - weak) / maxf(1.0 - weak, 0.01), 0.0, 1.0)
+		# Widens sharply near full strength, so the sweet zone has a clear start and end.
+		var open := lerpf(0.3, 1.0, smoothstep(0.55, 1.0, s)) * clampf(along / TAPER, 0.0, 1.0)
+		var age := clampf((Game.time - float(p.time)) / LINGER, 0.0, 1.0)
+		var side := Geo.right_of(p.dir)
+		for x: float in [-half, half]:
+			_im.surface_set_color(Color(open, age, 0.0))
+			_im.surface_set_uv(Vector2(x, along))
+			_im.surface_add_vertex(at + side * x)
+	_im.surface_end()

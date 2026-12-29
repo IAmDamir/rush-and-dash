@@ -1,6 +1,6 @@
 class_name LockMark
 extends Node3D
-## Three arrowheads turning around a ship marked by Target Lock, pointing at it.
+## Three arrowheads turning around a ship marked by a Firebrand, pointing at it.
 
 const TURN := 2.4
 
@@ -44,4 +44,4 @@ func _process(delta: float) -> void:
 	var k := 1.0 + 1.6 * maxf(1.0 - _age / 0.18, 0.0) + 0.07 * sin(_age * 9.0)
 	scale = Vector3(k, 1.0, k)
 	# It blinks before the mark runs out.
-	visible = target.marks.lock_left() > 1.5 or fmod(_age, 0.24) > 0.1
+	visible = target.marks.brand_left() > 1.5 or fmod(_age, 0.24) > 0.1

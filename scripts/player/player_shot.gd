@@ -1,7 +1,8 @@
 class_name PlayerShot
 extends Node3D
-## A shot set off by the player's dash: an enemy shot thrown back (Deflector) or one fired
-## from the ship's side (Broadside). Flies straight and hits the first ship in its way.
+## A shot set off by the player's dash: an enemy shot sent back (Magazine) or one from the ship's
+## guns (Broadside). It hits the first ship in its way, or only the one it
+## steers at.
 
 const RADIUS := 0.5
 
@@ -9,9 +10,9 @@ var velocity: Vector3 = Vector3.ZERO
 var damage: float = 10.0
 var color: Color = Color(1.0, 0.7, 0.35)
 var avoid: Enemy = null      ## the ship that was just dashed: this shot is for the others
-var homing: Enemy = null     ## Return to Sender: steers at a locked ship
-var pierce: bool = false     ## Deflector II: flies on through ships
-var _struck: Dictionary = {}
+var homing: Enemy = null     ## steers at this ship
+var turn_rate: float = 12.0
+var ignites: bool = false    ## Tracer Rounds: sets what it hits on fire
 var _life: float = 0.7
 
 
@@ -46,14 +47,15 @@ func _physics_process(delta: float) -> void:
 	if _life <= 0.0 or global_position.length() > Game.ARENA_RADIUS + 6.0:
 		queue_free()
 		return
-	if is_instance_valid(homing) and not homing.is_dead:
+	var has_target := is_instance_valid(homing) and not homing.is_dead
+	if has_target:
 		var to := Geo.to(global_position, homing.global_position)
-		velocity = velocity.slerp(to.normalized() * velocity.length(), minf(12.0 * delta, 1.0))
+		velocity = velocity.slerp(to.normalized() * velocity.length(), minf(turn_rate * delta, 1.0))
 		rotation.y = Geo.yaw(velocity)
 	var from := global_position
 	global_position += velocity * delta
 	for e in Enemy.alive(self):
-		if e == avoid or _struck.has(e.get_instance_id()):
+		if e == avoid or (has_target and e != homing):   # it was meant for that ship
 			continue
 		var near := Geometry3D.get_closest_point_to_segment(e.global_position, from, global_position)
 		if near.distance_to(e.global_position) < e.hit_radius() + RADIUS:
@@ -70,6 +72,6 @@ func _hit(e: Enemy, at: Vector3) -> void:
 	Fx.flash(self, at, color, 3.0, 6.0, 0.2)
 	Fx.warp(at, 2.6, 0.7, 0.3)
 	e.take_ram(damage, velocity.normalized() * 9.0)
-	_struck[e.get_instance_id()] = true
-	if not pierce:
-		queue_free()
+	if ignites:
+		e.marks.ignite()
+	queue_free()

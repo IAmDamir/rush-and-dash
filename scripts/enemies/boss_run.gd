@@ -41,8 +41,6 @@ func score(perfect: bool, player: Player) -> void:
 	if perfect and _paid_dash != int(player.stats.dashes):
 		_paid_dash = int(player.stats.dashes)
 		player.energy.refund(1.0)
-	# It lands there, ready to turn to the next part.
-	player.dash.stop(player.dash.direction * 12.0)
 
 
 ## Returns false once the run is over.

@@ -37,7 +37,7 @@ func fight(target: Enemy, to: Vector3) -> void:
 		# One bump with the prow finishes it: save the charge.
 		hands.move((dir + hands.avoid_hazards() * 1.5).normalized())
 		return
-	if _set_up_thrust(target, to, dist, dir, blocked):
+	if _set_up_thrust(target, to, dist, dir, blocked) or _load_up(dist, dir):
 		return
 	# The full-strength part of the dash path, measured from our center.
 	var length := player.strength.reach()
@@ -80,14 +80,14 @@ func fight(target: Enemy, to: Vector3) -> void:
 ## Follow-Up and Ramjet: what a player does with the thrusters around a dash.
 ## Returns true if it used this frame.
 func use_thrusters() -> bool:
-	if _plain:
-		return false
-	if player.is_boosting and player.has_upgrade(&"ramjet") > 0 and player.energy.charge > 0.35:
+	if player.is_boosting and player.has_upgrade(&"ramjet") > 0 and player.energy.charge > (1.1 if _plain else 0.35):
 		var goal := pick_target()
 		if goal != null and not goal.is_huge():
 			hands.move((goal.global_position - player.global_position).normalized())
 			hands.thrust()
 			return true
+	if _plain:
+		return false
 	if player.has_upgrade(&"follow_up") > 0 and not player.is_dashing and player.thrusters.follow_left > 0.0 and get_tree().get_nodes_in_group("boss").is_empty():
 		var goal := pick_target()
 		if goal != null:
@@ -98,15 +98,29 @@ func use_thrusters() -> bool:
 	return false
 
 
+## Cards that a thrust loads: sidestep first while there is charge to spare for the dash after it.
+func _load_up(dist: float, dir: Vector3) -> bool:
+	if player.is_boosting or player.energy.charge < 1.34 or dist > 16.0:
+		return false
+	var wants := player.has_upgrade(&"broadside") > 0 and player.broadside.rows < Broadside.MOST
+	wants = wants or player.bay.placed() < player.bay.drones.size()
+	wants = wants or player.has_upgrade(&"firebrand") + player.has_upgrade(&"running_start") > 0 and player.thrusters.primed_left <= 0.0
+	if not wants or randf() > 0.12:
+		return false
+	hands.move((Geo.right_of(dir) * hands.side + hands.avoid_hazards() * 1.5).normalized())
+	hands.thrust()
+	return true
+
+
 ## With Arsenal upgrades: thrust past a ship first, then dash it; kick mines that point at one.
 ## Returns true if it used this frame.
 func _set_up_thrust(target: Enemy, to: Vector3, dist: float, dir: Vector3, blocked: bool) -> bool:
-	var sets_up := player.has_upgrade(&"target_lock") + player.has_upgrade(&"running_start") + player.has_upgrade(&"slipstream") > 0
+	var sets_up := player.has_upgrade(&"firebrand") + player.has_upgrade(&"running_start") + player.has_upgrade(&"slipstream") > 0
 	if _plain or not sets_up or player.is_dashing:
 		return false
 	if player.is_boosting:
 		return true   # a dash now would cut the thrust short
-	if not blocked and target.marks.is_locked() and player.energy.charge >= 1.0:
+	if not blocked and target.marks.is_branded() and player.energy.charge >= 1.0:
 		var reach := player.strength.reach() + player.hull_length * 0.5
 		if dist < reach and player.get_forward().dot(dir) > 0.97:
 			hands.dash()
@@ -117,7 +131,7 @@ func _set_up_thrust(target: Enemy, to: Vector3, dist: float, dir: Vector3, block
 		return true
 	# A thrust that slips past: beside the ship, not into it, and beyond it.
 	# The pass pays 1/4 charge back, so 0.9 charges still leave a full dash.
-	if player.energy.charge < 0.9 or target.marks.is_locked() or target is Drone or blocked:
+	if player.energy.charge < 0.9 or target.marks.is_branded() or target is Drone or blocked:
 		_close_in = 0.0
 		return false
 	_close_in += get_physics_process_delta_time()

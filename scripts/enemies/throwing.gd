@@ -308,6 +308,7 @@ func _contact(other: Enemy) -> Vector3:
 
 func _count_crash(other: Enemy) -> void:
 	Sound.play(&"crash", ship.global_position)
+	ship.marks.share_fire(other)
 	_crashed_with = other.get_instance_id()
 	_crashed_until = Game.time + 0.25
 	other.throwing._crashed_with = ship.get_instance_id()

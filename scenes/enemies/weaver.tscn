@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/enemies/boss.tscn" id="1_boss"]
 [ext_resource type="Script" path="res://scripts/enemies/weaver.gd" id="2_script"]
+[ext_resource type="Script" path="res://scripts/enemies/weaver_web.gd" id="3_web"]
 
 [sub_resource type="SphereShape3D" id="shape"]
 
@@ -10,3 +11,6 @@ script = ExtResource("2_script")
 
 [node name="CollisionShape3D" parent="." index="0"]
 shape = SubResource("shape")
+
+[node name="Web" type="MeshInstance3D" parent="." index="1"]
+script = ExtResource("3_web")

@@ -176,24 +176,28 @@ func _draw() -> void:
 			_line([0.62, 0.36, 0.72, 0.24, 0.8, 0.26], tint, 0.09)
 			_fill(_around(0.86, 0.16, 0.14, 6, UP, 0.06))
 			_arc(0.42, 0.62, 0.2, 180.0, 260.0, HOLE, 0.06)
-		&"deflector":         # a shot comes back
-			_arc(0.66, 0.5, 0.52, 130.0, 230.0, tint, 0.12)
-			_line([0.92, 0.14, 0.38, 0.5, 0.78, 0.77], tint, 0.07)
-			_arrow_tip(0.86, 0.82, 34.0)
+		&"magazine":          # shots circle the ship
+			_ship(0.5, 0.5, 0.26)
+			_arc(0.5, 0.5, 0.41, 0.0, 360.0, soft, 0.04)
+			for i in 6:
+				var way := Vector2.from_angle(TAU * i / 6.0 + 0.3)
+				_dot(0.5 + way.x * 0.41, 0.5 + way.y * 0.41, 0.09)
 		&"broadside":         # shots out of both sides
 			_ship(0.5, 0.52, 0.3)
 			for y: float in [0.32, 0.52, 0.72]:
 				_line([0.02, y, 0.17, y])
 				_line([0.83, y, 0.98, y])
-		&"wing_formation":    # a leader and two wingmen
-			_ship(0.5, 0.4, 0.3)
-			_ship(0.17, 0.74, 0.18, UP, soft)
-			_ship(0.83, 0.74, 0.18, UP, soft)
-		&"target_lock":       # a marked ship
+		&"crossfire":         # two drones cut to where the ship lands
+			_line([0.08, 0.9, 0.5, 0.2], soft, 0.06)
+			_line([0.92, 0.9, 0.5, 0.2], soft, 0.06)
+			_ship(0.5, 0.24, 0.26)
+			_ship(0.12, 0.84, 0.16, UP, tint)
+			_ship(0.88, 0.84, 0.16, UP, tint)
+		&"firebrand":         # a marked ship on fire
 			for x: float in [0.06, 0.94]:
 				for y: float in [0.06, 0.94]:
 					_line([x + (0.24 if x < 0.5 else -0.24), y, x, y, x, y + (0.24 if y < 0.5 else -0.24)])
-			_fill(_around(0.5, 0.5, 0.21, 4))
+			_shape([0.5, 0.2, 0.66, 0.44, 0.7, 0.62, 0.6, 0.78, 0.4, 0.78, 0.3, 0.62, 0.38, 0.46, 0.46, 0.5])
 		&"ramjet":            # a ship on fire all around
 			_ship(0.5, 0.34, 0.3)
 			_shape([0.3, 0.62, 0.5, 0.56, 0.7, 0.62, 0.6, 0.82, 0.5, 1.0, 0.4, 0.82])

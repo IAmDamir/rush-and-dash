@@ -159,12 +159,12 @@ func _enter_stop(encounter: Dictionary) -> void:
 		Encounters.Kind.SHOP:
 			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
 		Encounters.Kind.REPAIR:
-			_screens.show_repair(_player, _stop_done)
+			_screens.show_repair(_player, run.rng, _stop_done)
 		Encounters.Kind.EVENT:
 			var id := RunEvents.pick(run)
 			_screens.show_event(RunEvents.describe(id, run, _player), _on_event_answered.bind(id))
 		_:
-			_start_fight(Encounters.wave_count(run.stop, encounter.elite))
+			_start_fight(Encounters.wave_count(run.stop))
 
 
 func _on_event_answered(choice: int, id: String) -> void:

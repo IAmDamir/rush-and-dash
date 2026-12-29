@@ -1,6 +1,7 @@
 class_name WaveSpawner
 extends Node
-## Brings the ships of a fight in, wave by wave, and says when all of them are gone.
+## Brings the ships of a fight in, wave by wave, and says when all of them are gone. The next ships
+## come in as soon as the last ones thin out, so a kill chain never has to wait for them.
 
 signal wave_started(wave: WaveData, number: int, total: int)
 ## The last ship of the last wave is down.
@@ -9,7 +10,11 @@ signal cleared
 signal announced(text: String)
 
 const WARNING := 0.8          ## seconds a marker shows where a ship comes in
-const WAVE_GAP := 1.6
+const WAVE_GAP := 0.3
+## The next wave comes when this many ships are left, or this share of the wave if that is more.
+const THIN := 2
+const THIN_SHARE := 0.25
+const SOONEST := 1.0           ## seconds before a later group of a wave may come in early
 const SHIP_GAP := 0.08
 const AWAY := 12.0            ## ships try to come in at least this far from the player
 
@@ -18,6 +23,7 @@ var _pos: int = 0
 var _endless: WaveSet = null
 var _alive: int = 0
 var _pending_groups: int = 0
+var _size: int = 0            ## ships in the current wave
 var _is_over: bool = true     ## the current wave has been dealt with
 
 
@@ -54,6 +60,12 @@ func start_boss(boss: EnemyData, title: String) -> Boss:
 
 func reset() -> void:
 	_alive = 0
+	Game.is_lull = false
+
+
+## A lull is a moment of a fight with nobody to hit: more ships are on their way.
+func _physics_process(_delta: float) -> void:
+	Game.is_lull = not _waves.is_empty() and _pos < _waves.size() and Enemy.alive(self).is_empty()
 
 
 func _start_wave(wave: WaveData, count_mult: float) -> void:
@@ -66,6 +78,7 @@ func _start_wave(wave: WaveData, count_mult: float) -> void:
 	Game.wave_started.emit(Game.wave)
 	wave_started.emit(wave, _pos + 1, _waves.size())
 	_pending_groups = wave.groups.size()
+	_size = 0
 	for group in wave.groups:
 		_bring_in_group(group, count_mult)
 
@@ -73,11 +86,14 @@ func _start_wave(wave: WaveData, count_mult: float) -> void:
 # --- Ships ------------------------------------------------------------------------------
 
 func _bring_in_group(group: SpawnGroup, count_mult: float) -> void:
-	if group.delay > 0.0:
-		await get_tree().create_timer(group.delay, false).timeout
+	var waited := 0.0
+	while waited < group.delay and not (waited >= SOONEST and _alive <= THIN):
+		await get_tree().create_timer(0.1, false).timeout
+		waited += 0.1
 	if _player_is_dead():
 		return
 	for p in _formation(group.formation, ceili(group.count * count_mult)):
+		_size += 1
 		_bring_in(group.enemy, p, WARNING)
 		await get_tree().create_timer(SHIP_GAP, false).timeout
 	_pending_groups -= 1
@@ -176,15 +192,12 @@ func ship_lost() -> void:
 func _check_cleared() -> void:
 	if (Game.run == null and _endless == null) or _is_over or _player_is_dead():
 		return   # the tutorial keeps its own count
-	# Later in the run the next wave does not wait for the last stragglers.
-	var is_last := _endless != null or _pos + 1 >= _waves.size()
-	var may_fly := 0 if is_last or Game.run.stop < Encounters.OVERLAP_FROM else Encounters.OVERLAP_SHIPS
+	var is_last := _endless == null and _pos + 1 >= _waves.size()
+	var may_fly := 0 if is_last else maxi(THIN, roundi(_size * THIN_SHARE))
 	if _alive > may_fly or _pending_groups > 0:
 		return
 	_is_over = true
-	if _alive > 0:
-		announced.emit("REINFORCEMENTS INCOMING")
-	else:
+	if _alive <= 0:
 		Game.wave_cleared.emit(Game.wave)
 		for m in get_tree().get_nodes_in_group("mines"):
 			(m as Mine).fizzle()
@@ -196,7 +209,8 @@ func _next() -> void:
 	if _endless == null and _pos >= _waves.size():
 		cleared.emit()
 		return
-	await get_tree().create_timer(WAVE_GAP, false).timeout
+	if _alive <= 0:
+		await get_tree().create_timer(WAVE_GAP, false).timeout
 	if _endless != null:
 		start_endless(_endless)
 	else:

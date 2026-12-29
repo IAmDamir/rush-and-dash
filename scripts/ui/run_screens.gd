@@ -9,7 +9,7 @@ signal closed
 const TEXT := UiKit.TEXT
 const DIM := UiKit.DIM
 const RARE := UiKit.GOLD
-const CARD := Vector2(246, 312)
+const CARD := Vector2(246, 332)
 
 var is_open: bool = false
 var _root: Control
@@ -132,7 +132,7 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	name_l.add_theme_font_override("font", UiKit.TITLE_FONT)
 	v.add_child(name_l)
 	v.add_child(UiKit.label(Upgrades.stat(id, player.upgrades), 18, color if enabled else DIM))
-	var text := UiKit.rich(Upgrades.describe(id, player.upgrades), 15, TEXT if enabled else DIM, RARE if enabled else DIM)
+	var text := UiKit.card_text(Upgrades.describe(id, player.upgrades), 15, enabled)
 	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	v.add_child(text)
 	var change := Upgrades.change(id, player)
@@ -150,7 +150,7 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	return b
 
 
-## Every upgrade owned, as small named chips.
+## Every upgrade owned, as small named chips. Pointing at one says what it does.
 func _build_chips(player: Player) -> HFlowContainer:
 	var build := HFlowContainer.new()
 	build.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -161,15 +161,7 @@ func _build_chips(player: Player) -> HFlowContainer:
 		for id: StringName in player.upgrades:
 			if Upgrades.type_of(id) != t:
 				continue
-			var chip := PanelContainer.new()
-			var color: Color = Upgrades.TYPE_COLORS[t]
-			chip.add_theme_stylebox_override("panel", UiKit.box(Color(0.07, 0.1, 0.18), Color(color, 0.5), 1, 6, 7))
-			var inside := HBoxContainer.new()
-			inside.add_theme_constant_override("separation", 7)
-			inside.add_child(Icon.upgrade(id, 20.0))
-			inside.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, color))
-			chip.add_child(inside)
-			build.add_child(chip)
+			build.add_child(UpgradeChip.make(id, player.upgrades))
 	return build
 
 
@@ -355,7 +347,8 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 
 # --- Shop -------------------------------------------------------------------------
 
-func show_shop(state: RunState, player: Player, offers: Array[StringName], on_done: Callable) -> void:
+## `is_patched`: the one hull patch of this visit is sold.
+func show_shop(state: RunState, player: Player, offers: Array[StringName], on_done: Callable, is_patched: bool = false) -> void:
 	var box := _open("SALVAGE TRADER", "You have %d scrap" % state.scrap)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -372,16 +365,16 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 			sold.append(id)
 			Sound.play(&"upgrade")
 			Upgrades.apply(player, id)
-			show_shop(state, player, offers.filter(func(o: StringName) -> bool: return o != id), on_done))
+			show_shop(state, player, offers.filter(func(o: StringName) -> bool: return o != id), on_done, is_patched))
 		row.add_child(b)
 	var repair_cost := 30
-	var can_repair := state.scrap >= repair_cost and player.hull.health < player.hull.max_health
+	var can_repair := not is_patched and state.scrap >= repair_cost and player.hull.health < player.hull.max_health
 	var patched := minf(player.hull.health + 20.0, player.hull.max_health)
-	var rb := _card("Hull patch", "Repair 20 hull.\n\nHull %d > %d" % [ceili(player.hull.health), ceili(patched)], "%d scrap" % repair_cost, UiKit.GOOD, Vector2(140, CARD.y), func() -> void:
+	var rb := _card("Hull patch", "Sold out." if is_patched else "Repair 20 hull, once a visit.\n\nHull %d > %d" % [ceili(player.hull.health), ceili(patched)], "" if is_patched else "%d scrap" % repair_cost, UiKit.GOOD, Vector2(140, CARD.y), func() -> void:
 		state.scrap -= repair_cost
 		Sound.play(&"heal")
 		player.hull.heal(20.0)
-		show_shop(state, player, offers, on_done), can_repair)
+		show_shop(state, player, offers, on_done, true), can_repair)
 	row.add_child(rb)
 	box.add_child(_build_chips(player))
 	var leave := UiKit.button("Leave", func() -> void:
@@ -410,33 +403,68 @@ static func price_of(id: StringName) -> int:
 
 # --- Repair dock -----------------------------------------------------------------
 
-func show_repair(player: Player, on_done: Callable) -> void:
-	var box := _open("REPAIR DOCK", "Hull %d / %d" % [ceili(player.hull.health), ceili(player.hull.max_health)])
+const DOCK_REPAIR := 0.6
+const DOCK_GROWTH := 15.0
+const DOCK_CARDS := 4          ## most cards a dock offers to raise
+
+func show_repair(player: Player, rng: RandomNumberGenerator, on_done: Callable) -> void:
+	var cards := Upgrades.raisable(player.upgrades)
+	while cards.size() > DOCK_CARDS:
+		cards.remove_at(rng.randi() % cards.size())
+	_show_dock(player, cards, on_done)
+
+
+func _show_dock(player: Player, cards: Array[StringName], on_done: Callable) -> void:
+	var hull := player.hull
+	var box := _open("REPAIR DOCK", "Hull %d / %d. Pick one." % [ceili(hull.health), ceili(hull.max_health)])
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	box.add_child(row)
-	var heal_amount := ceilf(player.hull.max_health * 0.3)
-	var healed := minf(player.hull.health + heal_amount, player.hull.max_health)
-	var a := _card("Full service", "Repair %d hull, 30%% of your max.\n\nHull %d > %d" % [heal_amount, ceili(player.hull.health), ceili(healed)], "", UiKit.GOOD, Vector2(270, 150), func() -> void:
-		Sound.play(&"heal")
-		player.hull.heal(heal_amount)
-		close()
-		on_done.call())
-	var b := _card("Armor refit", "+10 max hull and repair 10.\n\nMax hull %d > %d" % [ceili(player.hull.max_health), ceili(player.hull.max_health + 10.0)], "", UiKit.LINE, Vector2(270, 150), func() -> void:
-		Sound.play(&"upgrade")
-		player.hull.grow(10.0)
-		close()
-		on_done.call())
-	row.add_child(a)
-	row.add_child(b)
-	a.grab_focus.call_deferred()
-	_auto = func() -> void:
-		if player.hull.health > player.hull.max_health * 0.8:
-			player.hull.grow(10.0)
-		else:
-			player.hull.heal(heal_amount)
+	var size := Vector2(250, 160)
+	var heal_amount := ceilf(hull.max_health * DOCK_REPAIR)
+	var healed := minf(hull.health + heal_amount, hull.max_health)
+	var leave := func() -> void:
 		close()
 		on_done.call()
+	var a := _card("Full service", "Repair %d hull, %d%% of your max.\n\nHull %d > %d" % [heal_amount, roundi(DOCK_REPAIR * 100.0), ceili(hull.health), ceili(healed)], "", UiKit.GOOD, size, func() -> void:
+		Sound.play(&"heal")
+		hull.heal(heal_amount)
+		leave.call())
+	var b := _card("Armor refit", "+%d max hull and repair %d.\n\nMax hull %d > %d" % [DOCK_GROWTH, DOCK_GROWTH, ceili(hull.max_health), ceili(hull.max_health + DOCK_GROWTH)], "", UiKit.LINE, size, func() -> void:
+		Sound.play(&"upgrade")
+		hull.grow(DOCK_GROWTH)
+		leave.call())
+	var c := _card("Overhaul", "Raise a card you own to level II." if not cards.is_empty() else "Raise a card you own to level II.\n\nNone of yours has one.", "", RARE, size, func() -> void:
+		_show_overhaul(player, cards, on_done), not cards.is_empty())
+	for card: Button in [a, b, c]:
+		row.add_child(card)
+	a.grab_focus.call_deferred()
+	_auto = func() -> void:
+		if hull.health < hull.max_health * 0.65:
+			hull.heal(heal_amount)
+		elif not cards.is_empty():
+			Upgrades.apply(player, cards[0])
+		else:
+			hull.grow(DOCK_GROWTH)
+		leave.call()
+
+
+## The dock's third choice: which card to raise.
+func _show_overhaul(player: Player, cards: Array[StringName], on_done: Callable) -> void:
+	var box := _open("OVERHAUL", "Raise one card to level II")
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	for id in cards:
+		row.add_child(_upgrade_card(id, player, "", func() -> void:
+			Sound.play(&"upgrade")
+			Upgrades.apply(player, id)
+			close()
+			on_done.call()))
+	var back := UiKit.button("Back", func() -> void: _show_dock(player, cards, on_done))
+	box.add_child(_centered(back))
+	(row.get_child(0) as Button).grab_focus.call_deferred()
 
 
 # --- Events -----------------------------------------------------------------------

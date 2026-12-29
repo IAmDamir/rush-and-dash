@@ -1,10 +1,12 @@
 class_name PlayerWeapons
 extends PlayerPart
-## Everything the ship sets off besides the dash itself: blasts, broadsides, the Burning Wake and
-## the bolt it can carry out of a storm. Nothing here ever hurts the player.
+## Everything the ship sets off besides the dash itself: blasts, the Burning Wake and the
+## bolt it can carry out of a storm. Nothing here ever hurts the player.
 
-const BROADSIDE_SPEED := 34.0
-const BROADSIDE_COLOR := Color(1.0, 0.75, 0.4)
+const NOVA_COLOR := Color(0.85, 0.6, 1.0)
+const NOVA_REACH := 6.0       ## of the blast; the pull before it reaches further
+const NOVA_PULL := 9.0
+const NOVA_PULL_II := 12.0
 const WAVE_COLOR := Color(0.6, 0.9, 1.0)
 const BOLT_TIME := 5.0        ## seconds a stolen bolt lasts
 const BOLT_DAMAGE := 45.0
@@ -27,7 +29,7 @@ func tick(delta: float) -> void:
 # --- Blasts ---------------------------------------------------------------------------------
 
 ## Damages and throws back every ship around a point.
-func blast(at: Vector3, radius: float, damage: float, color: Color, skip: Enemy = null) -> void:
+func blast(at: Vector3, radius: float, damage: float, color: Color, skip: Enemy = null, cause: StringName = &"blast") -> void:
 	Sound.play(&"blast", at)
 	Fx.ring(player, at, color, radius, 0.3)
 	Fx.flash(player, at, color, 5.0, radius * 2.5, 0.3)
@@ -38,7 +40,7 @@ func blast(at: Vector3, radius: float, damage: float, color: Color, skip: Enemy 
 		var d := Geo.to(at, e.global_position)
 		if d.length() < radius + e.hit_radius():
 			Fx.number(player, e.global_position, e.shown_damage(damage), color)
-			e.take_ram(damage, d.normalized() * 14.0, &"blast")
+			e.take_ram(damage, d.normalized() * 14.0, cause)
 
 
 func dash_started() -> void:
@@ -63,9 +65,15 @@ func dash_blast() -> void:
 			n.queue_free()
 
 
-func nova() -> void:
-	blast.call_deferred(player.global_position, 8.0, player.power(&"nova"), Color(0.85, 0.6, 1.0))
-	if player.has_upgrade(&"nova") >= 2:
+## Chain Nova: ships are pulled together at a point, then a blast hits all of them.
+func nova(at: Vector3) -> void:
+	var level := player.has_upgrade(&"nova")
+	player.count("novas")
+	GravityWell.collapse.call_deferred(player, at, NOVA_PULL_II if level >= 2 else NOVA_PULL, func() -> void:
+		Fx.warp(at, NOVA_REACH + 2.0, 2.4, 0.45)
+		Game.hitstop(0.05)
+		blast(at, NOVA_REACH, player.power(&"nova"), NOVA_COLOR, null, &"nova"))
+	if level >= 2:
 		player.hull.heal(3.0)
 
 
@@ -93,36 +101,6 @@ func limpet_blast(carrier: Enemy, damage: float) -> void:
 	if player.has_combo(&"scorched_edge"):
 		for i in 7:
 			_set_fire(at + Vector3(cos(TAU * i / 7.0), 0.0, sin(TAU * i / 7.0)) * 2.2)
-
-
-# --- Broadside ------------------------------------------------------------------------------
-
-func broadside_damage() -> float:
-	return player.power(&"broadside")
-
-
-## A perfect hit fires three shots straight out of each side of the ship.
-func fire_broadside(struck: Enemy) -> void:
-	var level := player.has_upgrade(&"broadside")
-	if level == 0:
-		return
-	var at := player.global_position
-	var dir := player.dash.direction
-	var right := Geo.right_of(dir)
-	for side: float in [-1.0, 1.0]:
-		for k in 3:
-			var from := at + right * side * player.hull_width * 0.45 + dir * (float(k) - 1.0) * 1.3
-			_fire_shot(from, right * side * BROADSIDE_SPEED, struck)
-		Fx.flash(player, at + right * side * 2.0, Color(1.0, 0.7, 0.35), 3.5, 7.0, 0.2)
-		if level >= 2:
-			_fire_shot(at + dir * side * 2.4, dir * side * BROADSIDE_SPEED * (1.7 if side > 0.0 else 1.0), struck)
-	Fx.warp(at, 5.0, 1.2, 0.35)
-	player.count("broadsides")
-	Sound.play(&"broadside")
-
-
-func _fire_shot(from: Vector3, velocity: Vector3, struck: Enemy) -> void:
-	PlayerShot.fire(player, from, velocity, broadside_damage(), BROADSIDE_COLOR, struck)
 
 
 # --- Burning Wake ---------------------------------------------------------------------------

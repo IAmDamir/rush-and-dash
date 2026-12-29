@@ -173,9 +173,14 @@ func is_huge() -> bool:
 	return true
 
 
-## During a run the player's dashes end at the part instead of flying on past it.
+## During a run the player may end a dash on top of it.
 func lets_land() -> bool:
 	return mode == Mode.RUN
+
+
+## While its parts can be torn off, a dash at one goes right through to the far side.
+func lets_blink() -> bool:
+	return mode == Mode.RUN or mode == Mode.STUNNED
 
 
 func is_open() -> bool:

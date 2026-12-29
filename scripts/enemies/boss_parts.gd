@@ -54,7 +54,7 @@ func aim(player: Player) -> void:
 	var best_d := INF
 	for i in boss.exposed_points():
 		var at := list[i].where()
-		if not player.strength.would_touch(at, list[i].radius):
+		if not player.strength.would_touch(at, list[i].radius, boss.lets_blink()):
 			continue
 		var d := at.distance_to(player.aim.point)
 		if d < best_d:
@@ -93,7 +93,7 @@ func show_all(age: float) -> void:
 ## White: the part a dash would hit now. Filled: from here with full strength. A bare ring: only
 ## the weak end of a dash gets there. A faint one: out of reach, fly closer.
 func _show_reach(p: BossPart, is_target: bool, player: Player, tint: Color) -> void:
-	var strength := player.strength.forecast(p.where(), boss.mode == TornBoss.Mode.RUN) if player != null else 0.0
+	var strength := player.strength.forecast(p.where(), boss.lets_blink()) if player != null else 0.0
 	p.fill.visible = strength >= 0.99
 	if is_target:
 		p.ring_mat.albedo_color = Color(2.6, 2.6, 2.6, 1.0)

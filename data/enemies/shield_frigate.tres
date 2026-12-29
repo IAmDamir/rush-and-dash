@@ -10,6 +10,7 @@ display_name = "Shield Frigate"
 scene = ExtResource("2_scene")
 description = "Front shield blocks rams. Flank it, or knock another ship into it."
 max_health = 132.0
+hull_growth = 1.35
 mass = 4.0
 knockback_resistance = 1.6
 contact_damage = 14.0

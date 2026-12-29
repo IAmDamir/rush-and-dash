@@ -77,12 +77,13 @@ func sweep() -> void:
 	for boss in Boss.all(self):
 		_hit_points(boss)
 	if not player.is_dashing:
-		return   # landed on a boss's deck
+		return   # a boss's guard stopped us
 	for enemy in overlapping():
 		if not claim(enemy):
 			continue
 		if enemy.is_huge():
-			player.look.cut_hull()   # sparks, even where there is no weak point
+			if not player.dash.is_blink:
+				player.look.cut_hull()   # sparks, even where there is no weak point
 			continue
 		var to_enemy := Geo.to(player.global_position, enemy.global_position)
 		to_enemy = to_enemy.normalized() if to_enemy.length() > 0.01 else player.dash.direction
@@ -101,11 +102,15 @@ func _hit_points(boss: Boss) -> void:
 			continue
 		var pos := boss.point_position(i)
 		var rel := Geo.to(player.global_position, pos)
-		if absf(rel.dot(dash.direction)) > player.hull_length * 0.5 + 0.4:
-			continue
+		var ahead := rel.dot(dash.direction)
 		var radius := boss.point_radius(i)
 		var lateral := Geo.lateral(rel, dash.direction)
-		if lateral > player.strength.half_width() + radius:
+		if ahead > player.hull_length * 0.5 + 0.4:
+			continue
+		if dash.is_blink:   # too fast to look at single frames: the part is on its way for sure
+			if dash.began_over(pos, radius):
+				lateral = 0.0
+		elif ahead < -player.hull_length * 0.5 - 0.4 or lateral > player.strength.half_width() + radius:
 			continue
 		_done[key] = true
 		if boss.guards_point(i, dash.direction, lateral):
@@ -114,17 +119,15 @@ func _hit_points(boss: Boss) -> void:
 			boss.on_guarded(player, dir)
 			return
 		var f := dash.progress_at(pos)
-		var strength := (player.strength.on_deck(f) if boss.lets_land() else player.strength.along(f)) \
-			* player.strength.across(maxf(lateral - radius, 0.0))
-		if boss.marks.use_lock():
-			strength = 1.0
+		var strength := player.strength.along(f) * player.strength.across(maxf(lateral - radius, 0.0))
 		var bonus := boss.point_bonus(i)
 		var dealt := _damage(strength, bonus)
 		var broke := boss.hit_point(i, dealt)
 		boss.on_dash_hit(i, _is_full(strength), player)
+		_light_up(boss)
 		_landed(pos, dealt, _is_full(strength), bonus, broke)
 		if _is_full(strength):
-			player.weapons.fire_broadside(boss)
+			_perfect(boss)
 
 
 static func _is_full(strength: float) -> bool:
@@ -171,11 +174,12 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var thrown := player.ball.grab(enemy) or enemy.throwing.ricochet(crashes(), null, push_dir if is_aimed else Vector3.ZERO)
 	if killed:
 		player.reflexes.dash_killed(enemy, thrown, full)
+	_light_up(enemy)
 	_landed(contact, shown, full, bonus, killed, enemy.global_position)
 	if full:
 		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
 			enemy.throwing.stagger(1.5)
-		player.weapons.fire_broadside(enemy)
+		_perfect(enemy)
 
 
 ## Strength depends on where the ship sits on the dash path, exactly as the wake shows.
@@ -185,10 +189,22 @@ func _strength_on(enemy: Enemy) -> float:
 	if enemy.is_flying() or _sure.has(enemy.get_instance_id()):
 		strength = 1.0   # it shows the blue light, so any dash at it is a perfect one
 		player.count("juggles")
-	var was_locked := enemy.marks.use_lock()
-	if player.dash.is_slung or was_locked:
-		strength = 1.0   # a web or a Target Lock makes it land perfectly
+	if player.dash.is_slung:
+		strength = 1.0   # a web makes it land perfectly
 	return strength
+
+
+## Firebrand: a marked ship catches fire.
+func _light_up(enemy: Enemy) -> void:
+	if enemy.marks.brand_left() > 0.0:
+		enemy.marks.unbrand()
+		enemy.marks.ignite()
+
+
+## What a perfect hit sets off.
+func _perfect(struck: Enemy) -> void:
+	player.magazine.fire_at(struck)
+	player.broadside.perfect_hit()
 
 
 ## How many crashes a ship thrown by Ricochet causes in a row.

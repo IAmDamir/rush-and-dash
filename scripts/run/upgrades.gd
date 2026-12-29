@@ -31,13 +31,16 @@ const IRON_PROW_SHARE := 0.3
 const HEAVY_PERFECT := 1.5  ## Heavy Prow: a perfect hit throws this much harder
 ## Slipstream: a little more than the thrust costs (1/3).
 const PASS_REFUND := 0.4
+const PASS_MORE := 0.15    ## for every further ship passed in one burn of a Ramjet
 const PASS_SAFE := 0.4     ## seconds nothing can hurt the player after slipping past a ship
 ## Damage of one hit of each damaging upgrade. The game code and the cards both read this,
 ## so the numbers shown are always the real ones. {d} in a description is this value.
-const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 30.0,
-	&"drop_charges": 35.0, &"deflector": 30.0, &"broadside": 20.0, &"wing_formation": 30.0,
-	&"momentum_plating": 12.0, &"ramjet": 35.0, &"wrecking_ball": 40.0, &"scrap_armor": 20.0}
-const STACKING_DAMAGE := [&"shockwave", &"chain_reaction", &"nova", &"deflector"]   ## the second level hits this much harder:
+## They are chosen by what they do to a gunboat (72 hull, crippled at 21) and a tether ship (48):
+## a hit, or a full set of hits, has to kill or cripple one of them.
+const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 75.0,
+	&"drop_charges": 35.0, &"magazine": 12.0, &"broadside": 24.0, &"crossfire": 36.0, &"firebrand": 17.0,
+	&"momentum_plating": 12.0, &"ramjet": 36.0, &"wrecking_ball": 40.0, &"scrap_armor": 20.0}
+const STACKING_DAMAGE := [&"shockwave", &"chain_reaction"]   ## the second level hits this much harder:
 const SECOND_LEVEL := 1.4
 const ADRENALINE_BONUS := 1.25
 const ADRENALINE_PACE := 0.06
@@ -52,12 +55,15 @@ const HAIRPIN_TURN := 26.0
 const FOLLOW_TIME := 0.3
 ## Ramjet: share of the thrust speed, turn rate (radians per second), charges per second.
 const RAMJET_SPEED := 0.8
-const RAMJET_TURN := 5.0
-const RAMJET_BURN := 0.9
+const RAMJET_TURN := 10.0
+const RAMJET_BURN := 0.6
+const RAMJET_PULSE := 0.35   ## seconds of burning that count as another thrust
 ## Running Start: a dash this soon after the thrusters stop hits harder.
 const PRIMED_BONUS := 1.25
 const PRIMED_TIME := 1.0
-const LOCK_TIME := 6.0
+## Firebrand: how long a mark lasts, and how many ships can carry one.
+const BRAND_TIME := 6.0
+const BRANDS := 3
 
 const CATALOGUE := {
 	# --- Dash
@@ -99,7 +105,7 @@ const CATALOGUE := {
 		"desc": "Thrust during a dash that hit something, or within 0.3 s after it: the thrust is free, and time slows while you glide. During the dash it also ends the dash."},
 	&"siphon": {"name": "Siphon", "type": Type.REFLEX, "rarity": "common", "max": 1,
 		"stat": "up to +1/2 charge",
-		"desc": "A kill gives back 1/8 of a charge, and 1/8 more for each kill before it in the chain, up to 1/2 a dash. A chain ends after 2 s without a kill."},
+		"desc": "A kill gives back 1/8 of a charge, plus 1/8 for each kill before it in the chain, up to 1/2 a dash. A chain ends after 2 s."},
 	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 2, "after_boss": 2,
 		"stat": "{t} s of slow time",
 		"desc": "When a perfect hit destroys a ship bigger than a drone, time runs at half speed for {t} s. You keep your own speed. Your next dash ends it.",
@@ -107,49 +113,49 @@ const CATALOGUE := {
 			"desc": "Every ship destroyed in slowed time makes it last 0.4 s longer."}},
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2,
 		"stat": "up to +30%",
-		"desc": "Each kill gives +6% speed and dash refill for 4 s. Adds up 5 times.",
+		"desc": "Each kill gives +6% speed and dash refill for 4 s, up to +30%.",
 		"ii": {"stat": "+25% damage",
-			"desc": "While you hold all 5 stacks, perfect dash hits deal 25% more damage."}},
+			"desc": "While you are at +30%, perfect dash hits deal 25% more damage."}},
 	&"chain_reaction": {"name": "Chain Reaction", "type": Type.REFLEX, "rarity": "common", "max": 2,
 		"stat": "{d} damage",
 		"desc": "Ships destroyed by your dash or by a crash explode for {d} damage within 4 m.",
 		"ii": {"stat": "{d} damage",
 			"desc": "Ships destroyed by these explosions explode as well, each for {d} damage."}},
 	&"near_miss": {"name": "Near Miss", "type": Type.REFLEX, "rarity": "rare", "max": 1,
-		"stat": "+1/3 charge",
-		"desc": "Dash or thrust with an enemy shot within 4 m: time slows for 0.9 s and you get 1/3 of a charge back. Works once every 3 s."},
+		"stat": "+1/4 charge",
+		"desc": "Dash or thrust with an enemy shot within 2 m: you get 1/4 of a charge back and time slows for 0.5 s. Each shot pays once."},
 	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "common", "max": 1,
 		"stat": "9 m pull",
 		"desc": "Every dash kill opens a gravity well that pulls ships within 9 m together for 1.5 s."},
 	&"nova": {"name": "Chain Nova", "type": Type.REFLEX, "rarity": "rare", "max": 2,
 		"stat": "{d} damage",
-		"desc": "Every 5th kill in a chain sets off a blast around you: {d} damage within 8 m. A chain ends after 2 s without a kill.",
+		"desc": "Every 5th kill in a chain pulls ships within 9 m to where it died, then blasts them for {d} damage. A chain ends after 2 s.",
 		"ii": {"stat": "{d} damage",
-			"desc": "The blast deals {d} damage and repairs 3 hull."}},
+			"desc": "It pulls from 12 m and repairs 3 hull. {d} damage."}},
 	# --- Arsenal
 	&"drop_charges": {"name": "Limpet Charge", "type": Type.ARSENAL, "rarity": "common", "max": 2,
 		"stat": "{d} damage",
 		"desc": "Your dash sticks a bomb on the first ship it hits. It goes off when that ship crashes or after 0.9 s: {d} damage to every other ship within 5.5 m.",
 		"ii": {"stat": "{d} damage each",
 			"desc": "Every ship your dash hits gets a bomb, up to 4 at a time. {d} damage each."}},
-	&"deflector": {"name": "Deflector", "type": Type.ARSENAL, "rarity": "common", "max": 2,
+	&"magazine": {"name": "Magazine", "type": Type.ARSENAL, "rarity": "common", "max": 2,
 		"stat": "{d} damage a shot",
-		"desc": "Enemy shots you dash through fly on ahead of you and hit ships for {d} damage.",
-		"ii": {"stat": "{d} damage a shot",
-			"desc": "Shots you throw back deal {d} damage, pass through every ship in their way, and you catch them 0.7 m further to the side."}},
+		"desc": "Enemy shots you thrust or dash through are caught and circle your ship, up to 8. Your next perfect hit fires them into that ship for {d} damage each. Spare ones fly at the nearest ships.",
+		"ii": {"stat": "Holds 12",
+			"desc": "You hold up to 12 shots and catch them 0.7 m further out. {d} damage each."}},
 	&"broadside": {"name": "Broadside", "type": Type.ARSENAL, "rarity": "common", "max": 2,
-		"stat": "6 shots, {d} damage",
-		"desc": "A perfect hit fires 3 shots out of each side of your ship, {d} damage each. The angle of your dash is the aim.",
-		"ii": {"stat": "8 shots, {d} damage",
-			"desc": "A perfect hit also fires 1 shot ahead and 1 back, {d} damage each."}},
-	&"wing_formation": {"name": "Wing Formation", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
+		"stat": "{d} damage a row",
+		"desc": "Each thrust loads a row of guns, up to 3. Your next dash fires every loaded row at each ship you pass within 7 m, {d} damage a row. They never fire at a ship you ram.",
+		"ii": {"stat": "10 m reach",
+			"desc": "The guns reach 10 m, and a dash with a perfect hit loads 1 row. {d} damage a row."}},
+	&"crossfire": {"name": "Crossfire", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
 		"stat": "{d} damage a drone",
-		"desc": "2 drones fly beside you and dash when you dash. They hit ships next to your path for {d} damage.",
+		"desc": "Each thrust leaves a drone where it started, up to 2. When you dash, they dash to where you land and hit every ship on their way for {d} damage.",
 		"ii": {"stat": "{d} damage a drone",
-			"desc": "2 more drones join, 4 in all, {d} damage each."}},
-	&"target_lock": {"name": "Target Lock", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
-		"stat": "Always perfect",
-		"desc": "Thrusting past a ship within 4.6 m marks it for 6 s. Your next dash on it always counts as perfect."},
+			"desc": "2 more drones, 4 in all, {d} damage each."}},
+	&"firebrand": {"name": "Firebrand", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
+		"stat": "{d} damage a second",
+		"desc": "Thrusting past a ship within 4.6 m marks it for 6 s, up to 3 ships. Dash a marked ship and it burns for 3 s, {d} damage a second. Crashes spread the fire."},
 	&"shockwave": {"name": "Shockwave", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
 		"stat": "{d} damage",
 		"desc": "Every dash ends in a blast that deals {d} damage within 4.5 m and pushes ships away.",
@@ -157,7 +163,7 @@ const CATALOGUE := {
 			"desc": "The blast deals {d} damage, reaches 5.5 m and destroys enemy shots."}},
 	&"ramjet": {"name": "Ramjet", "type": Type.ARSENAL, "rarity": "rare", "max": 1, "after_boss": 1,
 		"stat": "{d} damage a touch",
-		"desc": "Hold the thrust button to keep burning and steer, for 0.9 charges a second. Any part of your ship deals {d} damage to ships you touch while thrusting. Shots can hit you once you hold on."},
+		"desc": "Hold the thrust button to keep burning and steer, for 0.6 charges a second. Ships you touch take {d} damage. Shots can hit you once you hold on."},
 	&"long_nozzles": {"name": "Long Nozzles", "type": Type.ARSENAL, "rarity": "common", "max": 1,
 		"stat": "+40% thrust",
 		"desc": "Your thrusters carry you 40% further for the same 1/3 of a charge."},
@@ -241,13 +247,13 @@ static func hit_damage(id: StringName, owned: Dictionary) -> float:
 
 ## Pairs of upgrades that do something new together. The game never points these out: the
 ## player finds them by playing.
-const COMBO_DAMAGE := {&"powder_keg": 50.0}
+const COMBO_DAMAGE := {&"powder_keg": 51.0}
 const COMBOS := {
 	&"powder_keg": [&"ricochet", &"chain_reaction"],       # ships destroyed in a crash explode harder
 	&"double_boom": [&"shockwave", &"afterburners"],       # the shockwave also goes off where the dash starts
 	&"scorched_edge": [&"burn_trail", &"drop_charges"],   # a limpet charge leaves a ring of fire
-	&"wolf_pack": [&"wing_formation", &"broadside"],       # a drone that hits fires outward too
-	&"return_to_sender": [&"deflector", &"target_lock"],   # deflected shots home in on a marked ship
+	&"wolf_pack": [&"crossfire", &"broadside"],           # a drone that hits fires outward too
+	&"tracer_rounds": [&"magazine", &"firebrand"],        # shots sent back set ships on fire
 	&"event_horizon": [&"singularity", &"drop_charges"],   # a ship with a charge drags others along
 	&"borrowed_time": [&"bullet_time", &"fast_recharge"],  # charges refill twice as fast in slow motion
 	&"reactive_armor": [&"scrap_armor", &"nova"],          # a breaking plate sets off a Chain Nova
@@ -369,6 +375,15 @@ static func change(id: StringName, player: Player) -> Array[String]:
 	return []
 
 
+## Owned upgrades that can still be raised to level II.
+static func raisable(owned: Dictionary) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id: StringName in owned:
+		if CATALOGUE.has(id) and int(owned[id]) < int(CATALOGUE[id].max):
+			out.append(id)
+	return out
+
+
 ## One offer of each type, for the shop.
 static func roll_each_type(owned: Dictionary, rare_chance: float, rng: RandomNumberGenerator) -> Array[StringName]:
 	var out: Array[StringName] = []
@@ -408,5 +423,5 @@ static func apply(player: Player, id: StringName) -> void:
 				Game.launch_damage_multiplier += 0.3
 		&"reinforced_hull":
 			player.hull.grow(20.0)
-		&"wing_formation":
-			player.add_wingmen()
+		&"crossfire":
+			player.bay.add_pair()

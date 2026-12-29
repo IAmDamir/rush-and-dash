@@ -34,6 +34,8 @@ var _hitstop_until_ms: int = 0
 var _slowmo_until_ms: int = 0
 var _focus_until_ms: int = 0
 var _focus_scale: float = FOCUS_SCALE
+## Nobody is left to hit, and more ships are coming: kill chains hold (see WaveSpawner).
+var is_lull: bool = false
 ## Current threat level, 0-based (see Encounters.THREAT).
 var threat: int = 0
 
@@ -115,6 +117,12 @@ func shake(amount: float) -> void:
 		camera.add_trauma(amount * float(Settings.values.shake))
 
 
+## The camera closes in on a hit (above 0) or opens up (below 0).
+func kick(amount: float) -> void:
+	if is_instance_valid(camera) and camera.has_method("kick"):
+		camera.kick(amount * float(Settings.values.shake))
+
+
 ## Adds to one of the player's counters (Player.stats).
 func count(what: String) -> void:
 	if is_instance_valid(player):
@@ -130,6 +138,7 @@ func reset_run() -> void:
 	kills = 0
 	wave = 0
 	run = null
+	is_lull = false
 	launch_damage_multiplier = 1.0
 	set_threat(0)
 	Fx.flashes.clear()

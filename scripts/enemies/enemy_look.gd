@@ -19,7 +19,7 @@ func spawn_in() -> void:
 
 
 func update() -> void:
-	ship.marks.show_lock()
+	ship.marks.show_brand()
 	var now := ship.current_look()
 	if now != state:
 		state = now

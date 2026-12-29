@@ -2,6 +2,12 @@ class_name PlayerDash
 extends PlayerPart
 ## The dash: straight ahead, through ships, hitting each once. Only shields, rocks and a boss part
 ## stop it. With Hairpin it can turn back for a second pass while the button is held.
+## On an open boss it is a blink: gone in a streak of light, right through the part it is aimed at,
+## and back on the far side. So every strike crosses the boss, and none of it is out of reach.
+
+const BLINK_TIME := 0.1
+const BLINK_PAST := 3.6           ## clear space between the part and the ship after a blink
+const BLINK_EXIT := 6.0           ## speed after it
 
 @export var speed: float = 44.0
 @export var duration: float = 0.24
@@ -12,6 +18,7 @@ var is_active: bool = false
 var direction: Vector3 = Vector3.FORWARD
 var is_primed: bool = false       ## Running Start: it began right after a thrust
 var is_slung: bool = false        ## it went through a sling web
+var is_blink: bool = false        ## through a part of an open boss
 
 var _left: float = 0.0
 var _speed_now: float = 44.0
@@ -61,11 +68,40 @@ func _start() -> void:
 	_overrun = 0.0
 	_start_tip = tip()
 	_length = _speed_now * duration
+	_try_blink()
 	player.look.dash_started(_start_tip)
 	player.weapons.dash_started()
+	player.broadside.dash_started()
+	player.bay.dash_started()
 	player.set_ghost(true)
 	player.energy.renew_budget()
 	player.count("dashes")
+
+
+func _try_blink() -> void:
+	is_blink = false
+	for boss in Boss.all(self):
+		if not boss.lets_blink():
+			continue
+		for i in boss.dash_points(player):
+			var ahead := maxf(Geo.to(player.global_position, boss.point_position(i)).dot(direction), 0.0)
+			_length = minf(ahead + player.hull_length * 0.5 + BLINK_PAST, maxf(Geo.to_edge(player.global_position, direction) - 1.5, 1.0))
+			_left = BLINK_TIME + 0.005
+			_speed_now = _length / BLINK_TIME
+			_hold_left = 0.0
+			player.velocity = direction * _speed_now
+			is_blink = true
+			return
+
+
+## Where this dash leaves the ship.
+func landing() -> Vector3:
+	return _start_tip + direction * (_length - player.hull_length * 0.5)
+
+
+## True if the ship was already over this spot when the dash began.
+func began_over(at: Vector3, radius: float) -> bool:
+	return Geo.to(_start_tip - direction * player.hull_length * 0.5, at).length() < player.hull_length * 0.5 + radius
 
 
 ## The point of the prow.
@@ -92,13 +128,14 @@ func fly(delta: float) -> void:
 	_left -= delta
 	player.velocity = direction * _speed_now
 	player.weapons.leave_fire(delta)
-	player.look.dash_afterimage(delta)
+	player.look.dash_sparks(delta)
 	if _left > 0.0:
 		return
 	if holds_on():
 		_turn_back(delta)
 	elif _overrun < _overrun_limit():
 		_overrun += delta   # never stop inside a ship: run on briefly until clear
+		_speed_now = minf(_speed_now, speed)
 	else:
 		end()
 
@@ -106,12 +143,14 @@ func fly(delta: float) -> void:
 func end() -> void:
 	is_active = false
 	player.ball.release()
-	player.look.dash_ended()
+	player.look.dash_ended()   # still knows whether it was a blink
 	player.reflexes.dash_ended()
-	player.velocity = direction * exit_speed
+	player.velocity = direction * (BLINK_EXIT if is_blink else exit_speed)
+	is_blink = false
 	player.set_ghost(false)
 	if player.hits.is_empty() and player.has_upgrade(&"fast_recharge") >= 2:
 		player.energy.refund(0.5)
+	player.broadside.dash_ended()
 	player.weapons.dash_blast()
 
 

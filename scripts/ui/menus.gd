@@ -262,7 +262,7 @@ func _fill_build(list: VBoxContainer) -> void:
 			var name_l := UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, Color.WHITE)
 			name_l.custom_minimum_size.x = 170
 			row.add_child(name_l)
-			var text := UiKit.rich(Upgrades.describe_owned(id, player.upgrades), 14, UiKit.TEXT)
+			var text := UiKit.card_text(Upgrades.describe_owned(id, player.upgrades), 14)
 			text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(text)
 			list.add_child(row)

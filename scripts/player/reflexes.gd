@@ -1,23 +1,25 @@
 class_name Reflexes
 extends PlayerPart
 ## Rewards for quick play: the kill chain and what every kill sets off (Adrenaline, Siphon, Chain
-## Nova, Bullet Time), Near Miss, and the slow motion they start.
+## Nova, Bullet Time), Near Miss, and the slow motion they start. A kill counts by size: a drone
+## half, a frigate or a cruiser two (Enemy.chain_worth).
 
 signal chain_changed(chain: int)
 
-const NEAR_MISS_WAIT := 3.0
-const NEAR_MISS_REACH := 4.0
+const NEAR_MISS_REACH := 2.0      ## from the middle of the ship to the edge of the shot
+const NEAR_MISS_TIME := 0.5
+const NEAR_MISS_REFUND := 0.25
 const ADRENALINE_TIME := 4.0
-const ADRENALINE_MAX := 5
-const NOVA_CHAIN := 5
+const ADRENALINE_MAX := 5.0
+const NOVA_CHAIN := 5.0
 
 @export var chain_timeout: float = 2.0
 
-var chain: int = 0
+var chain: float = 0.0
 var chain_left: float = 0.0
-var adrenaline: int = 0
+var adrenaline: float = 0.0
 var adrenaline_left: float = 0.0
-var near_miss_wait: float = 0.0
+var nova_points: float = 0.0          ## kills of this chain toward the next Chain Nova
 var slowed_by: StringName = &""       ## the upgrade that slows time right now
 
 var _bullet_time: bool = false        ## this dash destroyed something bigger than a drone with a perfect hit
@@ -28,20 +30,19 @@ func _ready() -> void:
 
 
 func tick(delta: float) -> void:
-	if near_miss_wait > 0.0:
-		near_miss_wait = maxf(near_miss_wait - delta, 0.0)
-		if near_miss_wait <= 0.0:
-			player.look.announce_ready(&"near_miss")
-	if adrenaline > 0:
+	if Game.is_lull:
+		return   # stacks do not run out while there is nobody to hit
+	if adrenaline > 0.0:
 		PlayerLook.warn_ending(adrenaline_left, delta)
 		adrenaline_left -= delta
 		if adrenaline_left <= 0.0:
-			adrenaline = 0
-	if chain > 0:
+			adrenaline = 0.0
+	if chain > 0.0:
 		chain_left -= delta
 		if chain_left <= 0.0:
-			chain = 0
-			chain_changed.emit(chain)
+			chain = 0.0
+			nova_points = 0.0
+			chain_changed.emit(0)
 
 
 ## Movement speed factor: slow motion, Adrenaline.
@@ -77,16 +78,29 @@ func slow_time(duration: float, by: StringName, time_scale: float = Game.FOCUS_S
 	Fx.ring(player, player.global_position, Color(0.8, 0.6, 1.0), 6.0, 0.25)
 
 
+## The enemy shots close enough for a Near Miss. Each one counts once.
+func close_shots() -> Array[EnemyBullet]:
+	var out: Array[EnemyBullet] = []
+	for n in get_tree().get_nodes_in_group("enemy_bullets"):
+		var b := n as EnemyBullet
+		if b != null and not b.was_dodged and not b.is_queued_for_deletion() \
+				and Geo.to(player.global_position, b.global_position).length() < NEAR_MISS_REACH + EnemyBullet.RADIUS:
+			out.append(b)
+	return out
+
+
 ## A dash or thrust right next to an enemy shot.
 func check_near_miss() -> void:
-	if player.has_upgrade(&"near_miss") == 0 or near_miss_wait > 0.0:
+	if player.has_upgrade(&"near_miss") == 0:
 		return
-	for n in get_tree().get_nodes_in_group("enemy_bullets"):
-		if (n as Node3D).global_position.distance_to(player.global_position) < NEAR_MISS_REACH:
-			near_miss_wait = NEAR_MISS_WAIT
-			player.energy.refund(0.34)
-			slow_time(0.9, &"near_miss")
-			return
+	var close := close_shots()
+	if close.is_empty():
+		return
+	for b in close:
+		b.was_dodged = true
+	player.energy.refund(NEAR_MISS_REFUND)
+	slow_time(NEAR_MISS_TIME, &"near_miss")
+	player.count("near_misses")
 
 
 # --- The dash -------------------------------------------------------------------------------
@@ -120,12 +134,16 @@ func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 	if player.is_dead:
 		return
-	chain += 1
+	var worth := ship.chain_worth()
+	var before := int(chain)
+	chain += worth
 	chain_left = chain_timeout
-	player.stats["best_chain"] = maxi(int(player.stats.get("best_chain", 0)), chain)
-	if chain >= 2:
-		Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(chain, 12))   # a chain climbs in pitch
-	chain_changed.emit(chain)
+	var now := int(chain)
+	player.stats["best_chain"] = maxi(int(player.stats.get("best_chain", 0)), now)
+	if now > before:
+		if now >= 2:
+			Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(now, 12))   # a chain climbs in pitch
+		chain_changed.emit(now)
 	var reaction := player.has_upgrade(&"chain_reaction")
 	if (reaction > 0 and cause == &"collision") or (reaction >= 2 and cause == &"blast"):
 		player.weapons.arm_wreck(ship)
@@ -133,10 +151,13 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 		Game.extend_focus(0.4)
 	player.energy.earn(ship.dash_refund() + _siphoned())
 	if player.has_upgrade(&"adrenaline") > 0:
-		adrenaline = mini(adrenaline + 1, ADRENALINE_MAX)
+		adrenaline = minf(adrenaline + worth, ADRENALINE_MAX)
 		adrenaline_left = ADRENALINE_TIME
-	if player.has_upgrade(&"nova") > 0 and chain % NOVA_CHAIN == 0:
-		player.weapons.nova()
+	if player.has_upgrade(&"nova") > 0 and cause != &"nova":   # its own kills do not feed the next one
+		nova_points += worth
+		if nova_points >= NOVA_CHAIN:
+			nova_points -= NOVA_CHAIN
+			player.weapons.nova(ship.global_position)
 
 
 ## Siphon: every kill in a chain pays more than the one before.

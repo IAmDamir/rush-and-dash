@@ -40,7 +40,7 @@ func soften(amount: float, at: Vector3) -> float:
 	if player.has_upgrade(&"scrap_armor") >= 2:
 		player.weapons.blast.call_deferred(player.global_position, SHARD_REACH, player.power(&"scrap_armor"), COLOR)
 	if player.has_combo(&"reactive_armor"):
-		player.weapons.nova()
+		player.weapons.nova(player.global_position)
 	return amount * SHARE
 
 

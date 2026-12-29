@@ -209,3 +209,8 @@ func _fire_burst() -> void:
 		bullet.global_position = global_position + dir * (hull_length * 0.6)
 		bullet.reset_physics_interpolation()
 	_shield_mat.albedo_color = Color(0.7, 0.45, 1.0, 0.45)
+
+
+## A big ship: two kills for the chain.
+func chain_worth() -> float:
+	return 2.0

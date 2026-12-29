@@ -24,6 +24,8 @@ var held: bool = false
 var hot: bool = false
 ## Thrown at the player, until the player knocks it back.
 var hostile: bool = false
+## Red hot: a dash breaks it instead of sending it back.
+var slag: bool = false
 ## Knocked back while it was hostile or glowing: the boss gets its own rock in return.
 var returned: bool = false
 ## A boss is about to throw it: in how many seconds, and how fast.
@@ -72,7 +74,7 @@ func glow() -> Dictionary:
 
 func _update_look() -> void:
 	var player := Game.player as Player
-	var now := &"magnetized" if hot or hostile else &"dashable"
+	var now := (&"slag" if slag else &"magnetized") if hot or hostile else &"dashable"
 	if is_thrown() and not hostile:
 		now = &"dash_now"
 	elif is_instance_valid(player) and dash_meets(player):
@@ -85,6 +87,8 @@ func _update_look() -> void:
 ## True if a dash started now would hit it, or would be met by it: a rock on its way to the
 ## player shows the light early enough to act on it.
 func dash_meets(player: Player) -> bool:
+	if slag and (hot or hostile):
+		return false
 	if player.strength.would_strike(global_position, radius):
 		return true
 	if player.is_dead or player.energy.charge < 1.0:
@@ -98,6 +102,12 @@ func dash_meets(player: Player) -> bool:
 		var speed := linear_velocity.length()
 		return linear_velocity.dot(way) > speed * 0.97 and gap / maxf(speed, 1.0) < TornBoss.MIN_BLUE
 	return hot and thrown_in + gap / throw_speed < TornBoss.MIN_BLUE
+
+
+## The magnet holds it or threw it: it passes through other rocks and ships, so nothing gets in the
+## way of the attack. The dash finds it all the same, see DashThings.
+func is_magnetic() -> bool:
+	return not _gone and (held or hostile)
 
 
 ## Cover for the player. A rock a boss carries or throws does not get in the way of its own shots.
@@ -117,6 +127,7 @@ func hold() -> void:
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
 	thrown_in = INF
+	_solid(false)
 
 
 func carry_to(at: Vector3) -> void:
@@ -125,11 +136,13 @@ func carry_to(at: Vector3) -> void:
 
 
 func throw_at_player(dir: Vector3, speed: float) -> void:
+	var is_slag := slag
 	punt(dir)
 	returned = false
 	hostile = true
-	_solid(true)
-	_thrown_left = 2.0
+	slag = is_slag
+	_solid(false)
+	_thrown_left = 4.0
 	linear_velocity = dir.normalized() * speed
 	linear_damp = 0.0
 
@@ -139,7 +152,7 @@ func _bruise(delta: float) -> void:
 	_bruise_wait -= delta
 	var player := Game.player as Player
 	var boss := get_tree().get_first_node_in_group("boss") as TornBoss
-	if hostile and boss != null and is_instance_valid(player) and not player.is_dashing and boss.striking(player):
+	if hostile and not slag and boss != null and is_instance_valid(player) and not player.is_dashing and boss.striking(player):
 		# The dash began on blue and ended a little short: the prow still sends it back.
 		var gap := Geo.to(player.global_position, global_position)
 		if gap.length() < radius + player.hull_length * 0.5 + 0.8:
@@ -166,7 +179,8 @@ func _bruise(delta: float) -> void:
 func punt(dir: Vector3) -> void:
 	if _gone:
 		return
-	returned = hostile or hot
+	returned = (hostile or hot) and not slag
+	slag = false
 	held = false
 	hot = false
 	hostile = false
@@ -192,7 +206,12 @@ func _physics_process(delta: float) -> void:
 	if _gone or _thrown_left <= 0.0:
 		return
 	if Vector2(global_position.x, global_position.z).length() > Game.ARENA_RADIUS + 1.0:
-		_fall()
+		var boss := get_tree().get_first_node_in_group("boss") as Lodestone
+		if hostile and boss != null:
+			boss.rock_missed(global_position)
+			_shatter()
+		else:
+			_fall()
 		return
 	_thrown_left -= delta
 	if _thrown_left <= 0.0 or linear_velocity.length() < 7.0:
@@ -268,6 +287,13 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	Game.hitstop(0.05)
 	e.take_ram(SHIP_DAMAGE, (dir * 0.7 + to * 0.5) * 24.0, &"rock")
 	linear_velocity *= 0.7
+
+
+## A dash went through a red hot one.
+func break_up() -> void:
+	Game.hitstop(0.04)
+	Game.shake(0.3)
+	_shatter()
 
 
 func _shatter() -> void:

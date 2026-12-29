@@ -6,6 +6,8 @@ extends PlayerPart
 const ENGINE_COLOR := Color(0.45, 0.85, 1.0)
 const DASH_COLOR := Color(0.4, 0.85, 1.0)
 const FULL_COLOR := Color(0.55, 1.0, 1.0)
+const BOW: Shader = preload("res://shaders/bow_shock.gdshader")
+const STRETCH := Vector3(0.74, 1.0, 1.42)     ## the ship in the first moment of a dash
 
 ## The special state shown on the ship and around it, see StateLook.
 var state: StringName = &""
@@ -17,7 +19,9 @@ var _engine: CPUParticles3D
 var _engine_light: OmniLight3D
 var _trail: DashTrail
 var _bow_shock: MeshInstance3D
-var _bow_shock_mat: StandardMaterial3D
+var _bow_shock_mat: ShaderMaterial
+var _shape_tween: Tween
+var _dash_from: Vector3 = Vector3.ZERO
 var _iron: MeshInstance3D             ## Iron Prow, seen on the nose
 var _iron_mat: StandardMaterial3D
 var _was_full: bool = false
@@ -64,9 +68,28 @@ func dash_started(tip: Vector3) -> void:
 	_trail.begin_leg()
 	_trail.add_point(tip, player.dash.direction, player.strength.weakest)
 	Sound.play(&"dash")
-	Game.shake(0.12)
-	Fx.ring(player, player.global_position, DASH_COLOR, 2.0, 0.2)
-	Fx.flash(player, player.global_position, Color(0.4, 0.8, 1.0), 2.5, 7.0, 0.2)
+	Game.shake(0.16)
+	Game.kick(-0.7)
+	# The blast it leaps off from.
+	var at := player.global_position
+	var back := -player.dash.direction
+	_dash_from = at
+	Fx.sparks(player, at + back * player.hull_length * 0.4, back, DASH_COLOR, 22, 24.0, 32.0)
+	Fx.flash(player, at, Color(0.4, 0.8, 1.0), 4.5, 9.0, 0.25)
+	Fx.warp(at, 5.0, 1.3, 0.35)
+	if player.dash.is_blink:
+		player.visual.visible = false
+	else:
+		_reshape(STRETCH, 0.34)
+
+
+## Pulls the ship out of shape, then lets it spring back.
+func _reshape(to: Vector3, duration: float) -> void:
+	if _shape_tween != null:
+		_shape_tween.kill()
+	player.visual.scale = to
+	_shape_tween = player.create_tween()
+	_shape_tween.tween_property(player.visual, "scale", Vector3.ONE, duration).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func hairpin_started() -> void:
@@ -80,15 +103,38 @@ func hairpin_started() -> void:
 func dash_ended() -> void:
 	_trail.finish()
 	_set_bow_shock(0.0)
+	if player.is_dead:
+		return
+	if player.dash.is_blink:
+		_arrive()
+	else:
+		Fx.sparks(player, player.dash.tip(), player.dash.direction, DASH_COLOR, 8, 13.0, 40.0, 0.7)
 
 
-## The trail is bright where the dash is at full strength and dim elsewhere.
-func dash_afterimage(delta: float) -> void:
+## Back from a blink: one cut of light along the whole way, and the ship bursts out of its end.
+func _arrive() -> void:
+	var at := player.global_position
+	var way := Geo.to(_dash_from, at)
+	player.visual.visible = true
+	_reshape(STRETCH, 0.3)
+	Fx.slash(player, _dash_from + way * 0.5, player.dash.direction, FULL_COLOR, way.length() + 9.0, 2.2, 0.26)
+	Fx.ring(player, at, FULL_COLOR, 4.4, 0.32)
+	Fx.sparks(player, at, player.dash.direction, FULL_COLOR, 18, 22.0, 38.0)
+	Fx.flash(player, at, Color(0.5, 0.95, 1.0), 5.0, 10.0, 0.3)
+	Fx.warp(at, 6.0, 1.4, 0.35)
+	flash_hull(Color(0.6, 1.0, 1.0))
+
+
+## At full strength the air ahead burns: sparks peel off both sides of the prow.
+func dash_sparks(delta: float) -> void:
 	_ghost_wait -= delta
-	if _ghost_wait <= 0.0:
-		_ghost_wait = 0.025
-		var full := player.dash.tip_strength() >= 0.99
-		_afterimage(FULL_COLOR if full else Color(0.25, 0.45, 0.8), 0.22 if full else 0.14)
+	if _ghost_wait > 0.0 or player.dash.is_blink or player.dash.tip_strength() < 0.99:
+		return
+	_ghost_wait = 0.035
+	var dir := player.dash.direction
+	for side: float in [-1.0, 1.0]:
+		var out := (Geo.right_of(dir) * side - dir * 0.7).normalized()
+		Fx.sparks(player, player.dash.tip() + Geo.right_of(dir) * side * 0.5, out, FULL_COLOR, 3, 15.0, 16.0, 0.8)
 
 
 func _afterimage(color: Color, duration: float) -> void:
@@ -104,11 +150,9 @@ func show_dash() -> void:
 	_set_bow_shock(clampf((strength - 0.8) / 0.2, 0.0, 1.0))
 	var full := strength >= 0.99
 	if full and not _was_full:
-		Fx.ring(player, tip, Color(0.6, 1.0, 1.0), 2.3, 0.2)
 		Fx.flash(player, tip, Color(0.5, 0.95, 1.0), 4.0, 8.0, 0.22)
+		Fx.warp(tip, 4.0, 1.2, 0.3)
 		Game.shake(0.1)
-	elif _was_full and not full:
-		Fx.burst(player, tip, Color(0.5, 0.75, 1.0), 10, 7.0, 0.1)
 	_was_full = full
 
 
@@ -124,15 +168,25 @@ func dash_hit(at: Vector3, damage: float, full: bool, bonus: float, killed: bool
 	if full:
 		Sound.play(&"perfect", at)
 		Fx.number(player, at, damage, Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.75, 1.0, 1.0), true)
-		Fx.ring(player, at, Color(0.5, 0.95, 1.0), 4.0, 0.3)
-		Fx.burst(player, at, Color(0.7, 1.0, 1.0), 18, 16.0, 0.16)
-		Fx.flash(player, at, Color(0.55, 0.9, 1.0), 6.0, 9.0, 0.25)
-		Game.hitstop(0.085 if killed else 0.06)
-		Game.shake(0.5 if killed else 0.35)
+		var dir := player.dash.direction
+		# The cut goes right through, and what it cut loose flies on ahead.
+		Fx.slash(player, at + dir * 1.5, dir, FULL_COLOR, 15.0 if killed else 10.0, 1.7 if killed else 1.2, 0.3)
+		if killed:
+			var tilt := deg_to_rad(randf_range(48.0, 72.0)) * (1.0 if randf() < 0.5 else -1.0)
+			Fx.slash(player, at, dir.rotated(Vector3.UP, tilt), Color(1.0, 0.85, 0.5), 8.0, 0.9, 0.24)
+			Game.kick(1.2)
+		Fx.sparks(player, at, dir, FULL_COLOR, 26 if killed else 16, 34.0, 26.0, 1.3)
+		if killed:
+			Fx.ring(player, at, Color(0.5, 0.95, 1.0), 6.5, 0.36)
+		Fx.flash(player, at, Color(0.55, 0.9, 1.0), 7.0, 11.0, 0.28)
+		Fx.warp(at, 7.0 if killed else 5.0, 1.8, 0.4)
+		Game.kick(0.6)
+		Game.hitstop(0.1 if killed else 0.07)
+		Game.shake(0.55 if killed else 0.4)
 	else:
 		Sound.play(&"hit", at)
 		Fx.number(player, at, damage, Color(0.6, 0.68, 0.8), false)
-		Fx.burst(player, at, Color(0.45, 0.55, 0.75), 8, 8.0, 0.12)
+		Fx.sparks(player, at, player.dash.direction, Color(0.45, 0.55, 0.75), 7, 14.0, 45.0, 0.7)
 		Fx.flash(player, at, Color(0.4, 0.55, 0.9), 2.0, 5.0, 0.15)
 		Game.hitstop(0.04 if killed else 0.025)
 		Game.shake(0.3 if killed else 0.15)
@@ -145,6 +199,13 @@ func thrust_started() -> void:
 	_ghost_wait = 0.0
 	Game.shake(0.06)
 	Fx.burst(player, player.global_position - player.thrusters.direction * 1.2, Color(0.7, 0.9, 1.0), 10, 8.0, 0.12)
+
+
+## Ramjet: this moment counts as another thrust.
+func ramjet_pulse() -> void:
+	Sound.play(&"thrust", null, -5.0, 1.25)
+	Fx.ring(player, player.global_position, StateLook.tint(&"ramming"), 3.0, 0.2)
+	Fx.warp(player.global_position, 3.0, 0.8, 0.25)
 
 
 func thrust_afterimage(delta: float) -> void:
@@ -201,14 +262,6 @@ func blow_up() -> void:
 
 # --- Special states -------------------------------------------------------------------------
 
-## An ability with a cooldown can be used again: heard, and seen on the ship and the floor.
-func announce_ready(id: StringName) -> void:
-	var tint: Color = Upgrades.TYPE_COLORS[Upgrades.type_of(id)]
-	Sound.play(&"ready", null, -2.0, 1.35)
-	Fx.ring(player, player.global_position, tint, 4.2, 0.35)
-	Fx.flash(player, player.global_position, tint, 2.5, 6.0, 0.35)
-
-
 ## A low tone at the moment an effect has only a second left.
 static func warn_ending(left: float, delta: float) -> void:
 	if left > AbilityStates.ENDING and left - delta <= AbilityStates.ENDING:
@@ -233,8 +286,10 @@ func _current_state() -> StringName:
 		return _blink(&"timeless", Game.focus_left(), AbilityStates.ENDING_SHORT)
 	if player.hull.health <= player.hull.max_health * 0.25:
 		return &"failing"
-	if player.reflexes.adrenaline >= 3:
+	if player.reflexes.adrenaline >= 3.0:
 		return _blink(&"haste", player.reflexes.adrenaline_left, AbilityStates.ENDING)
+	if player.broadside.rows > 0 or player.magazine.held > 0:
+		return &"loaded"
 	return &""
 
 
@@ -266,7 +321,7 @@ func _update_engine() -> void:
 	var is_slipping := player.thrusters.is_slipping()
 	var is_bursting := player.is_dashing or player.is_boosting
 	_engine_light.light_energy = 2.5 if player.is_dashing else 1.8 if is_slipping else lerpf(0.4, 0.9, share)
-	_engine.emitting = share > 0.1 or is_bursting
+	_engine.emitting = (share > 0.1 or is_bursting) and not player.is_dashing   # there the wake is the flame
 	_engine.speed_scale = 1.5 if is_bursting or is_slipping else lerpf(0.6, 1.0, share)
 
 
@@ -279,10 +334,12 @@ func _build_engine() -> void:
 	player.add_child(_engine_light)
 	_engine = CPUParticles3D.new()
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.35, 0.35)
+	quad.size = Vector2(0.7, 0.7)
 	_engine.mesh = quad
 	var mat := MeshKit.light(Color.WHITE)
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = _soft_dot()
 	mat.vertex_color_use_as_albedo = true
 	_engine.material_override = mat
 	_engine.amount = 40
@@ -305,31 +362,44 @@ func _build_engine() -> void:
 	player.visual.add_child(_engine)
 
 
-## A thin V wrapped around the nose, bright at the nose and gone at the ends.
+## Bright in the middle, gone at the edge.
+static func _soft_dot() -> GradientTexture2D:
+	var fade := Gradient.new()
+	fade.set_color(0, Color.WHITE)
+	fade.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var dot := GradientTexture2D.new()
+	dot.gradient = fade
+	dot.width = 32
+	dot.height = 32
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.fill_to = Vector2(0.5, 0.0)
+	return dot
+
+
+## The shock front ahead of the nose, see bow_shock.gdshader.
 func _build_bow_shock() -> void:
-	var z := -player.hull_length * 0.5
-	var points: Array[Vector3] = [Vector3(0, 0, z - 1.1), Vector3(0, 0, z - 0.45),
-		Vector3(1.75, 0, z + 2.5), Vector3(1.1, 0, z + 1.6)]
+	const HALF := 2.9
+	const AHEAD := 1.3
+	const LONG := 7.0
+	_bow_shock_mat = ShaderMaterial.new()
+	_bow_shock_mat.shader = BOW
 	var im := ImmediateMesh.new()
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for side: float in [-1.0, 1.0]:
-		for k: int in [0, 1, 2, 1, 3, 2]:
-			var p := points[k]
-			im.surface_set_color(Color(1, 1, 1, 1.0 if k < 2 else 0.0))
-			im.surface_add_vertex(Vector3(p.x * side, 0.0, p.z))
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for z: float in [-AHEAD, LONG - AHEAD]:
+		for x: float in [-HALF, HALF]:
+			im.surface_set_uv(Vector2(x, z + 0.55))
+			im.surface_add_vertex(Vector3(x, 0.0, z - player.hull_length * 0.5))
 	im.surface_end()
-	_bow_shock_mat = MeshKit.light(Color.WHITE, true)
-	_bow_shock_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_bow_shock_mat.vertex_color_use_as_albedo = true
 	_bow_shock = MeshInstance3D.new()
 	_bow_shock.mesh = im
 	_bow_shock.material_override = _bow_shock_mat
-	_bow_shock.position.y = 0.25
+	_bow_shock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_bow_shock.position.y = 0.35
 	_bow_shock.visible = false
 	player.visual.add_child(_bow_shock)
 
 
 func _set_bow_shock(amount: float) -> void:
 	_bow_shock.visible = amount > 0.01
-	_bow_shock_mat.albedo_color = Color(1.2, 2.6, 2.8, amount)
-	_bow_shock.scale = Vector3.ONE * lerpf(0.8, 1.1, amount)
+	_bow_shock_mat.set_shader_parameter("amount", amount)

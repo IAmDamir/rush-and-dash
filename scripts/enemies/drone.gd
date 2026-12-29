@@ -122,3 +122,8 @@ func _separation() -> Vector3:
 		if l > 0.01 and l < separation_radius:
 			push += d / l * (1.0 - l / separation_radius)
 	return push
+
+
+## A small ship: half a kill for the chain.
+func chain_worth() -> float:
+	return 0.5

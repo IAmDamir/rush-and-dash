@@ -100,3 +100,7 @@ func burnable_points() -> Array[int]:
 ## Fire the player rolled out of a vent reached weak point `i`.
 func burn_point(_i: int, amount: float) -> void:
 	take_damage(amount, &"vent")
+
+
+func chain_worth() -> float:
+	return 2.0

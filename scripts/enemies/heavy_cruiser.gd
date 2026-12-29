@@ -126,3 +126,8 @@ func _fire_volley() -> void:
 
 func is_about_to_fire() -> bool:
 	return _telegraphing
+
+
+## A big ship: two kills for the chain.
+func chain_worth() -> float:
+	return 2.0
