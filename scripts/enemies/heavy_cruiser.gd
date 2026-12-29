@@ -37,17 +37,17 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_cruiser(_visual, hull_length, hull_width, hull_height)
-	_hull_material = (parts[0] as MeshInstance3D).material_override
+	var parts := ShipMeshes.build_cruiser(visual, hull_length, hull_width, hull_height)
+	look.hull_material = (parts[0] as MeshInstance3D).material_override
 	_ring_mat = parts[1]
 	# Two armor layers along the wedge's side edges: front pair breaks first, then the rear pair.
 	var plate := Vector3(0.3, hull_height * 1.25, hull_length * 0.3)
 	var yaw := rad_to_deg(atan2(hull_width * 0.5, hull_length))
 	for f: float in [-0.12, 0.22]:   # fraction of length from the center; negative = toward the nose
 		var half_w := hull_width * 0.5 * (f + 0.5) + 0.16
-		add_armor_layer([
-			ShipMeshes.armor_plate(_visual, plate, Vector3(-half_w, hull_height * 0.3, hull_length * f), -yaw),
-			ShipMeshes.armor_plate(_visual, plate, Vector3(half_w, hull_height * 0.3, hull_length * f), yaw),
+		armor.add_layer([
+			ShipMeshes.armor_plate(visual, plate, Vector3(-half_w, hull_height * 0.3, hull_length * f), -yaw),
+			ShipMeshes.armor_plate(visual, plate, Vector3(half_w, hull_height * 0.3, hull_length * f), yaw),
 		])
 
 
@@ -64,8 +64,7 @@ func _ai(delta: float) -> void:
 	if not is_instance_valid(player) or player.is_dead:
 		_steer(Vector3.ZERO, 1.5)
 		return
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
+	var to_player := Geo.to(global_position, player.global_position)
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
 	var desired := Vector3.ZERO
@@ -73,7 +72,7 @@ func _ai(delta: float) -> void:
 		desired = dir * move_speed
 	elif dist < preferred_range - 3.0:
 		desired = -dir * move_speed * 0.6
-	var flat := Vector3(global_position.x, 0.0, global_position.z)
+	var flat := Geo.flat(global_position)
 	if flat.length() > Game.ARENA_RADIUS - 6.0:
 		desired += -flat.normalized() * move_speed
 	_steer(desired, 1.5)
@@ -92,8 +91,8 @@ func _ai(delta: float) -> void:
 ## The cruiser commands the drones: when it winds up a volley, every drone in reach dives
 ## with it, so the ring of shots and the swarm arrive together.
 func _rally() -> void:
-	_call_drones(global_position, rally_range, 99, 0.25, 0.06, Color(1.0, 0.4, 0.2))
-	if not teamwork():
+	Teamwork.call_drones(self, global_position, rally_range, 99, 0.25, 0.06, Color(1.0, 0.4, 0.2))
+	if not Teamwork.is_on():
 		return
 	var guns := 0
 	for n in get_tree().get_nodes_in_group("gunboats"):
@@ -123,3 +122,7 @@ func _fire_volley() -> void:
 		bullet.reset_physics_interpolation()
 	Game.shake(0.15)
 	Fx.flash(self, global_position, Color(1.0, 0.4, 0.2), 5.0, 12.0, 0.3)
+
+
+func is_about_to_fire() -> bool:
+	return _telegraphing

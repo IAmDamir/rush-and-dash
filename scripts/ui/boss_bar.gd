@@ -1,4 +1,4 @@
-class_name BossParts
+class_name BossBar
 extends Control
 ## Boss bar for a boss that is torn apart: one block per part, a wider gap between armor
 ## stages. A block drains as its part loses hull and stays empty once it is gone.

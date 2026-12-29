@@ -48,8 +48,8 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_frigate(_visual, hull_length, hull_width, hull_height, hull_length * 0.62, shield_half_angle)
-	_hull_material = (parts[0] as MeshInstance3D).material_override
+	var parts := ShipMeshes.build_frigate(visual, hull_length, hull_width, hull_height, hull_length * 0.62, shield_half_angle)
+	look.hull_material = (parts[0] as MeshInstance3D).material_override
 	_shield = parts[1]
 	_shield_mat = parts[2]
 	_cover_ring = MeshInstance3D.new()
@@ -59,19 +59,16 @@ func _build_visual() -> void:
 	torus.rings = 48
 	torus.ring_segments = 4
 	_cover_ring.mesh = torus
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ring_mat.albedo_color = Color(1.0, 0.65, 1.6, 0.4)
+	var ring_mat := MeshKit.light(Color(1.0, 0.65, 1.6, 0.4))
 	_cover_ring.material_override = ring_mat
 	_cover_ring.position.y = -0.5
-	_visual.add_child(_cover_ring)
+	visual.add_child(_cover_ring)
 	# One armor layer: a slab on the outer face of each side pod.
 	var plate := Vector3(0.24, hull_height * 1.15, hull_length * 0.5)
 	var x := hull_width * 0.625 + 0.12
-	add_armor_layer([
-		ShipMeshes.armor_plate(_visual, plate, Vector3(-x, 0.05, hull_length * 0.18), 0.0),
-		ShipMeshes.armor_plate(_visual, plate, Vector3(x, 0.05, hull_length * 0.18), 0.0),
+	armor.add_layer([
+		ShipMeshes.armor_plate(visual, plate, Vector3(-x, 0.05, hull_length * 0.18), 0.0),
+		ShipMeshes.armor_plate(visual, plate, Vector3(x, 0.05, hull_length * 0.18), 0.0),
 	])
 
 
@@ -133,12 +130,11 @@ func _update_cover(delta: float) -> void:
 	if _shield_down_left > 0.0 or _cover_wait > 0.0:
 		return
 	_cover_wait = 0.12
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or e is ShieldFrigate or not e.can_fall():
+	for e in Enemy.alive(self):
+		if e is ShieldFrigate or not e.can_fall():
 			continue
 		if e.global_position.distance_to(global_position) < cover_radius:
-			e.cover()
+			e.marks.cover()
 
 
 func _ai(delta: float) -> void:
@@ -146,8 +142,7 @@ func _ai(delta: float) -> void:
 	if not is_instance_valid(player) or player.is_dead:
 		_steer(Vector3.ZERO, 2.0)
 		return
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
+	var to_player := Geo.to(global_position, player.global_position)
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
 	var desired := Vector3.ZERO
@@ -157,12 +152,11 @@ func _ai(delta: float) -> void:
 		desired = -dir * move_speed * 0.7
 	var ward := _find_ward()
 	if ward != null:
-		var guard := player.global_position - ward.global_position
-		guard.y = 0.0
+		var guard := Geo.to(ward.global_position, player.global_position)
 		var spot := ward.global_position + guard.normalized() * 4.0 - global_position
 		spot.y = 0.0
 		desired = spot.limit_length(1.0) * move_speed * 1.5   # tether ships are faster
-	var flat := Vector3(global_position.x, 0.0, global_position.z)
+	var flat := Geo.flat(global_position)
 	if flat.length() > Game.ARENA_RADIUS - 5.0:
 		desired += -flat.normalized() * move_speed
 	_fire_timer -= delta
@@ -185,7 +179,7 @@ func _ai(delta: float) -> void:
 ## The nearest tether ship, which this frigate shields from the player.
 func _find_ward() -> Enemy:
 	var best: Enemy = null
-	if not teamwork():
+	if not Teamwork.is_on():
 		return best
 	var best_d := 22.0
 	for n in get_tree().get_nodes_in_group("tether_ships"):

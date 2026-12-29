@@ -1,0 +1,335 @@
+class_name PlayerLook
+extends PlayerPart
+## How the ship looks and sounds: engine, wake, the cone on the prow while the dash is at full
+## strength, the gauge around the ship, and the special state it is in.
+
+const ENGINE_COLOR := Color(0.45, 0.85, 1.0)
+const DASH_COLOR := Color(0.4, 0.85, 1.0)
+const FULL_COLOR := Color(0.55, 1.0, 1.0)
+
+## The special state shown on the ship and around it, see StateLook.
+var state: StringName = &""
+var gauge: ShipGauge
+
+var _hull: MeshInstance3D
+var _hull_material: StandardMaterial3D
+var _engine: CPUParticles3D
+var _engine_light: OmniLight3D
+var _trail: DashTrail
+var _bow_shock: MeshInstance3D
+var _bow_shock_mat: StandardMaterial3D
+var _iron: MeshInstance3D             ## Iron Prow, seen on the nose
+var _iron_mat: StandardMaterial3D
+var _was_full: bool = false
+var _ghost_wait: float = 0.0          ## until the next afterimage
+var _seen: Dictionary = {}            ## state -> when it last showed, so a blink is not a new state
+
+
+func build() -> void:
+	_hull = ShipMeshes.build_player_ship(player.visual, player.hull_length, player.hull_width, player.hull_height)
+	_hull_material = _hull.material_override
+	_build_engine()
+	_trail = DashTrail.new()
+	_trail.ship = player
+	_trail.hull_length = player.hull_length
+	_trail.weak = player.strength.weakest
+	player.add_child(_trail)
+	_build_bow_shock()
+	_iron_mat = MeshKit.solid(Color(0.62, 0.7, 0.66), PlayerHull.COLOR, 0.25)
+	_iron = MeshKit.cylinder(player.visual, 0.0, 0.62, 1.0, Vector3(0.0, 0.1, -player.hull_length * 0.44), _iron_mat, 4)
+	_iron.rotation = Vector3(-PI * 0.5, 0.0, 0.0)
+	_iron.visible = false
+	gauge = ShipGauge.new()
+	gauge.player = player
+	player.add_child(gauge)
+
+
+## The gauge shows itself again as soon as the ship flies.
+func show_gauge(on: bool) -> void:
+	gauge.visible = on
+
+
+func update() -> void:
+	_iron.visible = player.has_upgrade(&"iron_prow") > 0
+	_update_engine()
+	_update_state()
+
+
+# --- The dash -------------------------------------------------------------------------------
+
+func dash_started(tip: Vector3) -> void:
+	_was_full = false
+	_ghost_wait = 0.0
+	_trail.core = player.strength.core_half
+	_trail.begin_leg()
+	_trail.add_point(tip, player.dash.direction, player.strength.weakest)
+	Sound.play(&"dash")
+	Game.shake(0.12)
+	Fx.ring(player, player.global_position, DASH_COLOR, 2.0, 0.2)
+	Fx.flash(player, player.global_position, Color(0.4, 0.8, 1.0), 2.5, 7.0, 0.2)
+
+
+func hairpin_started() -> void:
+	_trail.begin_leg()
+	Sound.play(&"thrust", null, 0.0, 1.3)
+	Fx.ring(player, player.global_position, FULL_COLOR, 4.0, 0.25)
+	Fx.flash(player, player.global_position, Color(0.5, 0.95, 1.0), 4.0, 9.0, 0.25)
+	Game.shake(0.15)
+
+
+func dash_ended() -> void:
+	_trail.finish()
+	_set_bow_shock(0.0)
+
+
+## The trail is bright where the dash is at full strength and dim elsewhere.
+func dash_afterimage(delta: float) -> void:
+	_ghost_wait -= delta
+	if _ghost_wait <= 0.0:
+		_ghost_wait = 0.025
+		var full := player.dash.tip_strength() >= 0.99
+		_afterimage(FULL_COLOR if full else Color(0.25, 0.45, 0.8), 0.22 if full else 0.14)
+
+
+func _afterimage(color: Color, duration: float) -> void:
+	Fx.afterimage(player, _hull.mesh, _hull.global_transform, color, duration)
+
+
+## Follows the strength of the dash: the wake, the cone on the prow, and a pop when the prow
+## enters and leaves the full-strength zone.
+func show_dash() -> void:
+	var strength := player.dash.tip_strength()
+	var tip := player.dash.tip()
+	_trail.add_point(tip, player.dash.direction, strength)
+	_set_bow_shock(clampf((strength - 0.8) / 0.2, 0.0, 1.0))
+	var full := strength >= 0.99
+	if full and not _was_full:
+		Fx.ring(player, tip, Color(0.6, 1.0, 1.0), 2.3, 0.2)
+		Fx.flash(player, tip, Color(0.5, 0.95, 1.0), 4.0, 8.0, 0.22)
+		Game.shake(0.1)
+	elif _was_full and not full:
+		Fx.burst(player, tip, Color(0.5, 0.75, 1.0), 10, 7.0, 0.1)
+	_was_full = full
+
+
+## The dash cuts into the hull of a huge ship.
+func cut_hull() -> void:
+	Fx.burst(player, player.global_position, Color(1.0, 0.8, 0.5), 14, 12.0, 0.14)
+	Sound.play(&"crash")
+	Game.shake(0.2)
+
+
+## A weak hit looks duller and smaller, so the difference is felt.
+func dash_hit(at: Vector3, damage: float, full: bool, bonus: float, killed: bool) -> void:
+	if full:
+		Sound.play(&"perfect", at)
+		Fx.number(player, at, damage, Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.75, 1.0, 1.0), true)
+		Fx.ring(player, at, Color(0.5, 0.95, 1.0), 4.0, 0.3)
+		Fx.burst(player, at, Color(0.7, 1.0, 1.0), 18, 16.0, 0.16)
+		Fx.flash(player, at, Color(0.55, 0.9, 1.0), 6.0, 9.0, 0.25)
+		Game.hitstop(0.085 if killed else 0.06)
+		Game.shake(0.5 if killed else 0.35)
+	else:
+		Sound.play(&"hit", at)
+		Fx.number(player, at, damage, Color(0.6, 0.68, 0.8), false)
+		Fx.burst(player, at, Color(0.45, 0.55, 0.75), 8, 8.0, 0.12)
+		Fx.flash(player, at, Color(0.4, 0.55, 0.9), 2.0, 5.0, 0.15)
+		Game.hitstop(0.04 if killed else 0.025)
+		Game.shake(0.3 if killed else 0.15)
+
+
+# --- Thrusters and hull ---------------------------------------------------------------------
+
+func thrust_started() -> void:
+	Sound.play(&"thrust")
+	_ghost_wait = 0.0
+	Game.shake(0.06)
+	Fx.burst(player, player.global_position - player.thrusters.direction * 1.2, Color(0.7, 0.9, 1.0), 10, 8.0, 0.12)
+
+
+func thrust_afterimage(delta: float) -> void:
+	_ghost_wait -= delta
+	if _ghost_wait <= 0.0:
+		_ghost_wait = 0.04
+		_afterimage(Color(0.8, 0.9, 1.0), 0.15)
+
+
+func hurt(at: Vector3, amount: float) -> void:
+	Fx.number(player, at, amount, Color(1.0, 0.4, 0.3))
+	Sound.play(&"hurt")
+	Fx.burst(player, at, Color(1.0, 0.5, 0.3), 10, 9.0, 0.14)
+	Fx.flash(player, at, Color(1.0, 0.3, 0.2), 3.0, 7.0, 0.25)
+	Game.shake(0.35)
+	Game.hitstop(0.04)
+	flash_hull(Color(1.0, 0.3, 0.2))
+
+
+## A shot glanced off the Iron Prow.
+func prow_blocked() -> void:
+	var tip := player.global_position + player.get_forward() * player.hull_length * 0.5
+	Sound.play(&"deflect", tip)
+	Fx.burst(player, tip, PlayerHull.COLOR, 10, 10.0, 0.12)
+	Fx.flash(player, tip, PlayerHull.COLOR, 3.0, 6.0, 0.2)
+	MeshKit.flash(_iron_mat, player, PlayerHull.COLOR, 3.0, 0.25)
+
+
+## Overdraw: a piece of the hull burns up for this dash.
+func hull_paid(price: float) -> void:
+	Fx.number(player, player.global_position, price, Color(1.0, 0.45, 0.35))
+	Sound.play(&"tear", null, -8.0, 1.4)
+	Fx.burst(player, player.global_position, Color(1.0, 0.5, 0.3), 14, 10.0, 0.16)
+	Fx.flash(player, player.global_position, Color(1.0, 0.35, 0.2), 3.5, 8.0, 0.25)
+	flash_hull(Color(1.0, 0.4, 0.2))
+
+
+func flash_hull(color: Color) -> void:
+	MeshKit.flash(_hull_material, player, color, 2.5, 0.25)
+
+
+func blow_up() -> void:
+	Sound.play(&"explosion")
+	dash_ended()
+	Fx.burst(player, player.global_position, Color(0.6, 0.9, 1.0), 40, 18.0, 0.3)
+	Fx.burst(player, player.global_position, Color(1.0, 0.6, 0.3), 30, 12.0, 0.25)
+	Fx.ring(player, player.global_position, Color(1.0, 0.7, 0.4), 7.0, 0.5)
+	Fx.flash(player, player.global_position, Color(1.0, 0.6, 0.35), 5.0, 14.0, 0.6)
+	Game.shake(0.9)
+	Game.slowmo(0.6)
+	player.visual.visible = false
+	_engine.emitting = false
+
+
+# --- Special states -------------------------------------------------------------------------
+
+## An ability with a cooldown can be used again: heard, and seen on the ship and the floor.
+func announce_ready(id: StringName) -> void:
+	var tint: Color = Upgrades.TYPE_COLORS[Upgrades.type_of(id)]
+	Sound.play(&"ready", null, -2.0, 1.35)
+	Fx.ring(player, player.global_position, tint, 4.2, 0.35)
+	Fx.flash(player, player.global_position, tint, 2.5, 6.0, 0.35)
+
+
+## A low tone at the moment an effect has only a second left.
+static func warn_ending(left: float, delta: float) -> void:
+	if left > AbilityStates.ENDING and left - delta <= AbilityStates.ENDING:
+		Sound.play(&"ready", null, -6.0, 0.7)
+
+
+## The one special state the ship shows right now. What endangers the player comes first.
+func _current_state() -> StringName:
+	if player.is_tethered():
+		return &"hooked"
+	if player.weapons.bolt_left > 0.0:
+		return _blink(&"charged", player.weapons.bolt_left, AbilityStates.ENDING)
+	if player.thrusters.is_ramming():
+		return &"ramming"
+	if player.dash.has_turned():
+		return &"hairpin"
+	if player.is_dashing and player.dash.is_primed:
+		return &"primed"
+	if player.thrusters.primed_left > 0.0:
+		return _blink(&"primed", player.thrusters.primed_left, AbilityStates.ENDING_SHORT)
+	if Game.is_focused():
+		return _blink(&"timeless", Game.focus_left(), AbilityStates.ENDING_SHORT)
+	if player.hull.health <= player.hull.max_health * 0.25:
+		return &"failing"
+	if player.reflexes.adrenaline >= 3:
+		return _blink(&"haste", player.reflexes.adrenaline_left, AbilityStates.ENDING)
+	return &""
+
+
+## A state about to end flickers on the hull.
+func _blink(id: StringName, left: float, warn: float) -> StringName:
+	return &"" if left < warn and fmod(left, 0.16) < 0.07 else id
+
+
+func _update_state() -> void:
+	var now := _current_state()
+	var is_new := player.clock - float(_seen.get(now, -9.0)) > 0.3
+	_seen[now] = player.clock
+	if now == state:
+		return
+	state = now
+	StateLook.apply(player.visual, now)
+	_engine_light.light_color = StateLook.tint(now) if now != &"" else ENGINE_COLOR
+	if now != &"" and is_new:
+		# The world feels the change too: a flash on the floor and a ripple.
+		var is_slow := now == &"timeless"
+		Fx.flash(player, player.global_position, StateLook.tint(now), 2.5, 7.0, 0.3)
+		Fx.warp(player.global_position, 14.0 if is_slow else 3.5, 1.4 if is_slow else 0.7, 0.5)
+
+
+# --- Meshes ---------------------------------------------------------------------------------
+
+func _update_engine() -> void:
+	var share := clampf(player.velocity.length() / player.flight.max_speed, 0.0, 1.0)
+	var is_slipping := player.thrusters.is_slipping()
+	var is_bursting := player.is_dashing or player.is_boosting
+	_engine_light.light_energy = 2.5 if player.is_dashing else 1.8 if is_slipping else lerpf(0.4, 0.9, share)
+	_engine.emitting = share > 0.1 or is_bursting
+	_engine.speed_scale = 1.5 if is_bursting or is_slipping else lerpf(0.6, 1.0, share)
+
+
+func _build_engine() -> void:
+	_engine_light = OmniLight3D.new()
+	_engine_light.light_color = ENGINE_COLOR
+	_engine_light.omni_range = 5.0
+	_engine_light.light_energy = 0.6
+	_engine_light.position = Vector3(0.0, 0.8, player.hull_length * 0.55)
+	player.add_child(_engine_light)
+	_engine = CPUParticles3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.35, 0.35)
+	_engine.mesh = quad
+	var mat := MeshKit.light(Color.WHITE)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.vertex_color_use_as_albedo = true
+	_engine.material_override = mat
+	_engine.amount = 40
+	_engine.lifetime = 0.35
+	_engine.local_coords = false
+	_engine.direction = Vector3(0, 0, 1)
+	_engine.spread = 12.0
+	_engine.gravity = Vector3.ZERO
+	_engine.initial_velocity_min = 4.0
+	_engine.initial_velocity_max = 7.0
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.7, 0.95, 1.0, 0.9))
+	grad.set_color(1, Color(0.2, 0.5, 1.0, 0.0))
+	_engine.color_ramp = grad
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 1.0))
+	curve.add_point(Vector2(1.0, 0.2))
+	_engine.scale_amount_curve = curve
+	_engine.position = Vector3(0.0, 0.0, player.hull_length * 0.42)
+	player.visual.add_child(_engine)
+
+
+## A thin V wrapped around the nose, bright at the nose and gone at the ends.
+func _build_bow_shock() -> void:
+	var z := -player.hull_length * 0.5
+	var points: Array[Vector3] = [Vector3(0, 0, z - 1.1), Vector3(0, 0, z - 0.45),
+		Vector3(1.75, 0, z + 2.5), Vector3(1.1, 0, z + 1.6)]
+	var im := ImmediateMesh.new()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for side: float in [-1.0, 1.0]:
+		for k: int in [0, 1, 2, 1, 3, 2]:
+			var p := points[k]
+			im.surface_set_color(Color(1, 1, 1, 1.0 if k < 2 else 0.0))
+			im.surface_add_vertex(Vector3(p.x * side, 0.0, p.z))
+	im.surface_end()
+	_bow_shock_mat = MeshKit.light(Color.WHITE, true)
+	_bow_shock_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_bow_shock_mat.vertex_color_use_as_albedo = true
+	_bow_shock = MeshInstance3D.new()
+	_bow_shock.mesh = im
+	_bow_shock.material_override = _bow_shock_mat
+	_bow_shock.position.y = 0.25
+	_bow_shock.visible = false
+	player.visual.add_child(_bow_shock)
+
+
+func _set_bow_shock(amount: float) -> void:
+	_bow_shock.visible = amount > 0.01
+	_bow_shock_mat.albedo_color = Color(1.2, 2.6, 2.8, amount)
+	_bow_shock.scale = Vector3.ONE * lerpf(0.8, 1.1, amount)

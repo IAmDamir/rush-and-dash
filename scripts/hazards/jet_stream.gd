@@ -17,6 +17,7 @@ var _mat: ShaderMaterial
 var _on: float = 0.0
 var _removing: bool = false
 var _gust_wait: float = 0.0
+var _mark: GroundMark
 
 static var _shader: Shader = null
 
@@ -24,6 +25,7 @@ static var _shader: Shader = null
 func _ready() -> void:
 	add_to_group("sector_hazards")
 	add_to_group("dashables")
+	_mark = GroundMark.put_on(self, GroundMark.Kind.JET, WIDTH * 0.5, dir)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if _shader == null:
 		_shader = Shader.new()
@@ -63,8 +65,7 @@ void fragment() {
 
 ## 0 outside the lane, 1 in its middle.
 func strength_at(p: Vector3) -> float:
-	var rel := p - global_position
-	rel.y = 0.0
+	var rel := Geo.to(global_position, p)
 	var off := absf((rel - dir * rel.dot(dir)).length())
 	return smoothstep(WIDTH * 0.5, WIDTH * 0.5 - 1.2, off) * _on
 
@@ -76,7 +77,7 @@ func on_dash(player: Player, dash: Vector3) -> void:
 	if dash.dot(dir) < 0.0:
 		dir = -dir
 		rotation.y = atan2(dir.x, dir.z)
-	player.stats["gusts"] = int(player.stats.get("gusts", 0)) + 1
+	player.count("gusts")
 	Sound.play(&"wind")
 	_on = 2.2   # the lane flares, then settles
 	Game.shake(0.2)
@@ -85,9 +86,8 @@ func on_dash(player: Player, dash: Vector3) -> void:
 		Fx.ring(self, at, Color(0.7, 0.92, 1.0), 3.4 - 0.5 * k, 0.3 + 0.1 * k)
 		Fx.flash(self, at, Color(0.6, 0.85, 1.0), 3.0, 8.0, 0.4)
 	Fx.warp(player.global_position + dir * 4.0, 9.0, 1.8, 0.5)
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or not e.can_fall() or strength_at(e.global_position) < 0.3:
+	for e in Enemy.alive(self):
+		if not e.can_fall() or strength_at(e.global_position) < 0.3:
 			continue
 		var ahead := (e.global_position - player.global_position).dot(dir)
 		if ahead > 0.0 and ahead < GUST_REACH:
@@ -98,6 +98,8 @@ func _physics_process(delta: float) -> void:
 	_gust_wait = maxf(_gust_wait - delta, 0.0)
 	_on = move_toward(_on, 0.0 if _removing else 1.0, delta * 1.4)
 	_mat.set_shader_parameter("amount", _on)
+	_mark.heat = _on
+	_mark.dir = dir
 	if _removing:
 		if _on <= 0.0:
 			queue_free()
@@ -105,9 +107,8 @@ func _physics_process(delta: float) -> void:
 	var player := Game.player as Player
 	if is_instance_valid(player) and not player.is_dead and not player.is_dashing:
 		player.velocity += dir * PLAYER_PUSH * strength_at(player.global_position) * delta
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or not e.can_fall():
+	for e in Enemy.alive(self):
+		if not e.can_fall():
 			continue
 		var push := THROWN_PUSH if e.is_launched() else SHIP_PUSH
 		e.apply_central_force(dir * push * strength_at(e.global_position) * e.mass)
@@ -115,3 +116,4 @@ func _physics_process(delta: float) -> void:
 
 func remove() -> void:
 	_removing = true
+	_mark.leave()

@@ -42,8 +42,8 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_tether_ship(_visual, hull_radius, hull_height)
-	_hull_material = (parts[0] as MeshInstance3D).material_override
+	var parts := ShipMeshes.build_tether_ship(visual, hull_radius, hull_height)
+	look.hull_material = (parts[0] as MeshInstance3D).material_override
 	_glow = parts[1]
 
 
@@ -52,10 +52,7 @@ func _make_line(color: Color, width: float) -> MeshInstance3D:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(width, width, 1.0)
 	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, color.a)
+	var mat := MeshKit.light(Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, color.a))
 	mi.material_override = mat
 	mi.top_level = true
 	mi.visible = false
@@ -71,7 +68,7 @@ func _process(_delta: float) -> void:
 	_aim_line.visible = _aiming and not is_dead and is_instance_valid(player)
 	if _aim_line.visible:
 		_place_line(_aim_line, from, player.get_global_transform_interpolated().origin)
-	var tethered := is_instance_valid(_tethered_player) and _tethered_player.is_tethered_to(self)
+	var tethered := is_instance_valid(_tethered_player) and _tethered_player.tether.is_held_by(self)
 	_tether_line.visible = tethered and not is_dead
 	if _tether_line.visible:
 		_place_line(_tether_line, from, _tethered_player.get_global_transform_interpolated().origin)
@@ -94,11 +91,10 @@ func _ai(delta: float) -> void:
 		_aiming = false
 		_steer(Vector3.ZERO, 2.0)
 		return
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
+	var to_player := Geo.to(global_position, player.global_position)
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
-	var tangent := Vector3(-dir.z, 0.0, dir.x) * _strafe_sign
+	var tangent := Geo.right_of(dir) * _strafe_sign
 	var desired: Vector3
 	if dist > preferred_range + 3.0:
 		desired = dir * move_speed
@@ -111,12 +107,11 @@ func _ai(delta: float) -> void:
 		_mine_wait = 0.5
 		_mine = _find_mine(player.global_position)
 	if is_instance_valid(_mine) and not _mine.exploded:
-		var out := _mine.global_position - player.global_position
-		out.y = 0.0
+		var out := Geo.to(player.global_position, _mine.global_position)
 		var spot := player.global_position + out.normalized() * preferred_range - global_position
 		spot.y = 0.0
 		desired = spot.limit_length(1.0) * move_speed * 1.2
-	var flat := Vector3(global_position.x, 0.0, global_position.z)
+	var flat := Geo.flat(global_position)
 	if flat.length() > Game.ARENA_RADIUS - 4.0:
 		desired += -flat.normalized() * move_speed
 	if _aiming:
@@ -139,7 +134,7 @@ func _ai(delta: float) -> void:
 ## The mine nearest to the player that a pull could drag them over.
 func _find_mine(at: Vector3) -> Mine:
 	var best: Mine = null
-	if not teamwork():
+	if not Teamwork.is_on():
 		return best
 	var best_d := preferred_range - 2.0
 	for n in get_tree().get_nodes_in_group("mines"):
@@ -168,10 +163,10 @@ func _fire(dir: Vector3) -> void:
 func on_tether_attached(player: Player) -> void:
 	_tethered_player = player
 	if is_instance_valid(_mine):
-		_note_team("hooked_behind_mine")
-	if teamwork():
-		_note_team("hook_dive")
-		_call_drones(player.global_position, 22.0, 4, 0.1, 0.12, Color(0.5, 1.0, 0.4))
+		Teamwork.note("hooked_behind_mine")
+	if Teamwork.is_on():
+		Teamwork.note("hook_dive")
+		Teamwork.call_drones(self, player.global_position, 22.0, 4, 0.1, 0.12, Color(0.5, 1.0, 0.4))
 
 
 ## After a hit it always aims for the full time again, and never much later.
@@ -189,5 +184,5 @@ func die(cause: StringName) -> void:
 	_aim_line.visible = false
 	_tether_line.visible = false
 	if is_instance_valid(_tethered_player):
-		_tethered_player.clear_tether(self)
+		_tethered_player.tether.let_go(self)
 	super.die(cause)

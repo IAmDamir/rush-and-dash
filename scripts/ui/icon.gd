@@ -102,9 +102,6 @@ func _draw() -> void:
 			_arc(0.5, 0.5, 0.36, -30.0, 250.0)
 			_arrow_tip(0.42, 0.14, 0.0)
 			_dot(0.5, 0.5, 0.13)
-		&"heavy_prow":        # a prow against a wall
-			_shape([0.04, 0.12, 0.72, 0.5, 0.04, 0.88, 0.22, 0.5])
-			_line([0.86, 0.08, 0.86, 0.92], tint, 0.13)
 		&"focus_lens":        # a lens gathers rays
 			_arc(0.79, 0.5, 0.5, 134.0, 226.0)
 			_arc(0.09, 0.5, 0.5, -46.0, 46.0)
@@ -117,15 +114,6 @@ func _draw() -> void:
 			_shape([0.15, 0.37, 0.28, 0.37, 0.28, 0.63, 0.15, 0.63])
 			_line([0.42, 0.5, 0.72, 0.5])
 			_line([0.57, 0.35, 0.57, 0.65])
-		&"ricochet":          # from ship to ship
-			_line([0.02, 0.9, 0.34, 0.32, 0.6, 0.7, 0.84, 0.26])
-			_arrow_tip(0.88, 0.18, -60.0)
-			_dot(0.34, 0.24, 0.13)
-			_dot(0.6, 0.8, 0.13)
-		&"shockwave":         # rings
-			_dot(0.5, 0.5, 0.13)
-			_arc(0.5, 0.5, 0.27)
-			_arc(0.5, 0.5, 0.44, 0.0, 360.0, soft)
 		&"burn_trail":        # a flame
 			_shape([0.54, 0.02, 0.74, 0.32, 0.86, 0.6, 0.76, 0.84, 0.5, 0.97, 0.24, 0.84, 0.14, 0.6, 0.27, 0.34, 0.4, 0.46])
 			_shape([0.52, 0.52, 0.64, 0.7, 0.6, 0.84, 0.5, 0.88, 0.4, 0.84, 0.36, 0.7], HOLE)
@@ -133,10 +121,11 @@ func _draw() -> void:
 			_fill(_around(0.5, 0.5, 0.34, 6), soft)
 			_line([0.2, 0.96, 0.8, 0.04], HOLE, 0.2)
 			_line([0.16, 1.0, 0.84, 0.0], tint, 0.09)
-		&"overrun":           # past the usual end
-			_line([0.0, 0.5, 0.74, 0.5], tint, 0.12)
-			_line([0.4, 0.16, 0.4, 0.84], soft, 0.09)
-			_arrow_tip(0.84, 0.5, 0.0, 0.2)
+		&"hairpin":           # out, round and back
+			_line([0.24, 1.0, 0.24, 0.36], tint, 0.12)
+			_arc(0.48, 0.36, 0.24, -180.0, 0.0, tint, 0.12)
+			_line([0.72, 0.36, 0.72, 0.66], tint, 0.12)
+			_arrow_tip(0.72, 0.78, 90.0, 0.21)
 		# Reflex
 		&"follow_up":         # turn away after a hit
 			_fill(_around(0.24, 0.28, 0.2, 6), soft)
@@ -178,6 +167,10 @@ func _draw() -> void:
 				var way := Vector2.from_angle(TAU * i / 8.0)
 				_line([0.5 + way.x * 0.28, 0.5 + way.y * 0.28, 0.5 + way.x * 0.48, 0.5 + way.y * 0.48])
 		# Arsenal
+		&"shockwave":         # rings
+			_dot(0.5, 0.5, 0.13)
+			_arc(0.5, 0.5, 0.27)
+			_arc(0.5, 0.5, 0.44, 0.0, 360.0, soft)
 		&"drop_charges":      # a bomb
 			_dot(0.42, 0.62, 0.33)
 			_line([0.62, 0.36, 0.72, 0.24, 0.8, 0.26], tint, 0.09)
@@ -215,6 +208,43 @@ func _draw() -> void:
 			_line([0.6, 0.98, 0.54, 0.74, 0.62, 0.5], tint, 0.07)
 			_line([0.84, 0.98, 0.8, 0.74, 0.84, 0.5], tint, 0.07)
 		# Hull
+		&"heavy_prow":        # a prow against a wall
+			_shape([0.04, 0.12, 0.72, 0.5, 0.04, 0.88, 0.22, 0.5])
+			_line([0.86, 0.08, 0.86, 0.92], tint, 0.13)
+		&"ricochet":          # from ship to ship
+			_line([0.02, 0.9, 0.34, 0.32, 0.6, 0.7, 0.84, 0.26])
+			_arrow_tip(0.88, 0.18, -60.0)
+			_dot(0.34, 0.24, 0.13)
+			_dot(0.6, 0.8, 0.13)
+		&"wrecking_ball":     # a ship pushes another
+			_ship(0.5, 0.74, 0.27)
+			_fill(_around(0.5, 0.24, 0.23, 6))
+			_line([0.08, 0.42, 0.14, 0.14], soft)
+			_line([0.92, 0.42, 0.86, 0.14], soft)
+		&"scrap_armor":       # three plates, bolted
+			for y: float in [0.06, 0.38, 0.7]:
+				_shape([0.12, y, 0.88, y, 0.8, y + 0.24, 0.2, y + 0.24])
+				_dot(0.3, y + 0.12, 0.05, HOLE)
+				_dot(0.7, y + 0.12, 0.05, HOLE)
+		&"iron_prow":         # shots stop at the nose
+			_ship(0.5, 0.68, 0.32)
+			_line([0.12, 0.52, 0.5, 0.18, 0.88, 0.52], tint, 0.13)
+			_dot(0.22, 0.12, 0.08, soft)
+			_dot(0.78, 0.12, 0.08, soft)
+		&"reclaim":           # a gauge that comes back
+			_arc(0.5, 0.5, 0.4, 100.0, 260.0, tint, 0.13)
+			_arc(0.5, 0.5, 0.4, 280.0, 360.0, soft, 0.13)
+			_line([0.5, 0.3, 0.5, 0.7], tint, 0.11)
+			_line([0.3, 0.5, 0.7, 0.5], tint, 0.11)
+		&"red_line":          # a dial in the red
+			_arc(0.5, 0.64, 0.42, 180.0, 300.0, soft, 0.1)
+			_arc(0.5, 0.64, 0.42, 306.0, 360.0, tint, 0.17)
+			_line([0.5, 0.64, 0.78, 0.4], tint, 0.09)
+			_dot(0.5, 0.64, 0.1)
+		&"overdraw":          # an empty cell and a drop of hull
+			_line([0.06, 0.1, 0.66, 0.1, 0.66, 0.46, 0.06, 0.46, 0.06, 0.06], soft)
+			_line([0.78, 0.2, 0.78, 0.36], soft, 0.1)
+			_shape([0.62, 0.44, 0.82, 0.74, 0.76, 0.9, 0.62, 0.97, 0.48, 0.9, 0.42, 0.74])
 		&"reinforced_hull":   # a shield with a plus
 			_line([0.12, 0.1, 0.88, 0.1, 0.85, 0.56, 0.5, 0.93, 0.15, 0.56, 0.12, 0.06])
 			_line([0.5, 0.26, 0.5, 0.66], tint, 0.12)
@@ -223,12 +253,6 @@ func _draw() -> void:
 			_ship(0.5, 0.56, 0.3)
 			_line([0.32, 0.1, 0.08, 0.88], tint, 0.12)
 			_line([0.68, 0.1, 0.92, 0.88], tint, 0.12)
-		&"salvager":          # a nut
-			_fill(_around(0.5, 0.5, 0.47, 6, 0.0))
-			_dot(0.5, 0.5, 0.2, HOLE)
-		&"barrier":           # a ship in a bubble
-			_arc(0.5, 0.5, 0.44)
-			_ship(0.5, 0.54, 0.24)
 		&"last_stand":        # a heart
 			var heart := PackedVector2Array()
 			for i in 32:

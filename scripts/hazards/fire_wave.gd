@@ -18,14 +18,14 @@ var _age: float = 0.0
 static func roll(from: Node, at: Vector3, dir: Vector3) -> void:
 	var w := FireWave.new()
 	w._dir = dir
-	w.position = Vector3(at.x, 0.0, at.z)
+	w.position = Geo.flat(at)
 	from.get_tree().current_scene.add_child(w)
 	w.reset_physics_interpolation()
 
 
 func _ready() -> void:
 	add_to_group("glows")
-	rotation.y = atan2(-_dir.x, -_dir.z)
+	rotation.y = Geo.yaw(_dir)
 	for k in 5:
 		var f := MeshInstance3D.new()
 		var cone := CylinderMesh.new()
@@ -34,10 +34,7 @@ func _ready() -> void:
 		cone.height = 2.6 if k == 2 else 1.9
 		cone.radial_segments = 8
 		f.mesh = cone
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_color = Color(2.3, 1.0, 0.25, 0.7) if k % 2 == 0 else Color(2.6, 1.8, 0.7, 0.7)
+		var m := MeshKit.light(Color(2.3, 1.0, 0.25, 0.7) if k % 2 == 0 else Color(2.6, 1.8, 0.7, 0.7))
 		f.material_override = m
 		var x := float(k - 2)
 		# A crescent leaning into the way it rolls.
@@ -86,12 +83,11 @@ func _physics_process(delta: float) -> void:
 			continue
 		if e == null or e.is_dead or _hit.has(e.get_instance_id()):
 			continue
-		var off := e.global_position - global_position
-		off.y = 0.0
+		var off := Geo.to(global_position, e.global_position)
 		if off.length() > RADIUS + e.hit_radius() * 0.7:
 			continue
 		_hit[e.get_instance_id()] = true
-		e.set_burning()
+		e.marks.burn()
 		Fx.number(self, e.global_position, e.shown_damage(DAMAGE), Color(1.0, 0.65, 0.3))
 		Fx.flash(self, e.global_position, Color(1.0, 0.5, 0.2), 4.0, 8.0, 0.25)
 		e.take_ram(DAMAGE, _dir * 15.0, &"vent")

@@ -1,0 +1,221 @@
+class_name DashHits
+extends PlayerPart
+## What the dash hits. Every ship the hull sweeps over is hit once and flung aside; a boss is hit
+## on its weak points. How hard is up to DashStrength.
+
+const BASE_DAMAGE := 60.0
+const LIMPETS_II := 4
+
+@export var damage: float = BASE_DAMAGE       ## one dash kills a basic ship; armored ships lose a plate
+@export var knockback: float = 30.0
+
+var _done: Dictionary = {}        ## instance ids and boss points hit by this dash
+var _sure: Dictionary = {}        ## ids of ships that glowed blue when the dash began
+var _limpets: int = 0             ## Limpet Charges planted by this dash
+var _query := PhysicsShapeQueryParameters3D.new()
+
+
+func set_shape(shape: Shape3D) -> void:
+	_query.shape = shape
+	_query.collision_mask = Player.ENEMY_LAYER | Player.CHARGE_LAYER
+
+
+func begin() -> void:
+	_done.clear()
+	_sure.clear()
+	_limpets = 0
+	for n in get_tree().get_nodes_in_group("enemies"):
+		if (n as Enemy).is_flying():
+			_sure[n.get_instance_id()] = true
+
+
+## A second pass can hit every ship again, except one it is still inside of.
+func begin_second_pass() -> void:
+	_done.clear()
+	for e in overlapping():
+		_done[e.get_instance_id()] = true
+
+
+func is_empty() -> bool:
+	return _done.is_empty()
+
+
+func has(e: Enemy) -> bool:
+	return _done.has(e.get_instance_id())
+
+
+## Marks a ship as hit. False if it already was.
+func claim(e: Enemy) -> bool:
+	if has(e):
+		return false
+	_done[e.get_instance_id()] = true
+	return true
+
+
+## True for a ship in this dash's own lane, or already hit by it.
+func reaches(e: Enemy) -> bool:
+	var lateral := Geo.lateral(Geo.to(player.global_position, e.global_position), player.dash.direction)
+	return has(e) or lateral < player.hull_width * 0.5 + e.hit_radius() * 0.6
+
+
+func overlapping() -> Array[Enemy]:
+	var out: Array[Enemy] = []
+	_query.transform = player.shape.global_transform
+	for r in player.get_world_3d().direct_space_state.intersect_shape(_query, 16):
+		var e := r.collider as Enemy
+		if e != null and not e.is_dead:
+			out.append(e)
+	return out
+
+
+func inside_a_ship() -> bool:
+	return overlapping().any(func(e: Enemy) -> bool: return not e.lets_land())
+
+
+## Hits everything the dashing hull overlaps that this dash hasn't hit yet.
+func sweep() -> void:
+	for boss in Boss.all(self):
+		_hit_points(boss)
+	if not player.is_dashing:
+		return   # landed on a boss's deck
+	for enemy in overlapping():
+		if not claim(enemy):
+			continue
+		if enemy.is_huge():
+			player.look.cut_hull()   # sparks, even where there is no weak point
+			continue
+		var to_enemy := Geo.to(player.global_position, enemy.global_position)
+		to_enemy = to_enemy.normalized() if to_enemy.length() > 0.01 else player.dash.direction
+		ram(enemy, to_enemy, player.global_position.lerp(enemy.global_position, 0.5))
+		if not player.is_dashing:
+			return  # a shield stopped us
+
+
+## Hits every open weak point of the boss that the dashing hull reaches this frame. The
+## strength is measured at the weak point itself.
+func _hit_points(boss: Boss) -> void:
+	var dash := player.dash
+	for i in boss.dash_points(player):
+		var key := "point%d" % i
+		if _done.has(key):
+			continue
+		var pos := boss.point_position(i)
+		var rel := Geo.to(player.global_position, pos)
+		if absf(rel.dot(dash.direction)) > player.hull_length * 0.5 + 0.4:
+			continue
+		var radius := boss.point_radius(i)
+		var lateral := Geo.lateral(rel, dash.direction)
+		if lateral > player.strength.half_width() + radius:
+			continue
+		_done[key] = true
+		if boss.guards_point(i, dash.direction, lateral):
+			var dir := dash.direction
+			dash.stop(-dir * 18.0)
+			boss.on_guarded(player, dir)
+			return
+		var f := dash.progress_at(pos)
+		var strength := (player.strength.on_deck(f) if boss.lets_land() else player.strength.along(f)) \
+			* player.strength.across(maxf(lateral - radius, 0.0))
+		if boss.marks.use_lock():
+			strength = 1.0
+		var bonus := boss.point_bonus(i)
+		var dealt := _damage(strength, bonus)
+		var broke := boss.hit_point(i, dealt)
+		boss.on_dash_hit(i, _is_full(strength), player)
+		_landed(pos, dealt, _is_full(strength), bonus, broke)
+		if _is_full(strength):
+			player.weapons.fire_broadside(boss)
+
+
+static func _is_full(strength: float) -> bool:
+	return strength >= 0.99
+
+
+func _damage(strength: float, bonus: float) -> float:
+	var out := damage * strength * bonus
+	if _is_full(strength):
+		out *= 1.0 + Upgrades.OVERCHARGE_BONUS * player.has_upgrade(&"overcharge")
+		if player.reflexes.is_racing() and player.has_upgrade(&"adrenaline") >= 2:
+			out *= Upgrades.ADRENALINE_BONUS
+	if player.dash.is_primed:
+		out *= Upgrades.PRIMED_BONUS
+	return out
+
+
+## The dash meets a ship.
+func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
+	if enemy.blocks_ram(to_enemy):
+		player.contacts.shield_bounce(enemy, to_enemy, contact)
+		return
+	var bonus := enemy.ram_damage_multiplier(to_enemy)
+	var strength := _strength_on(enemy)
+	var full := _is_full(strength)
+	var dealt := _damage(strength, bonus)
+	if full and player.has_upgrade(&"overcharge") >= 2:
+		enemy.marks.uncover()
+	var shown := dealt * enemy.cover_factor()
+	if enemy.marks.is_covered():
+		player.count("covered_hits")
+	# Fling the ship aside, away from the dash line, and a little forward: bowling pins.
+	var dir := player.dash.direction
+	var side := to_enemy - dir * to_enemy.dot(dir)
+	var is_aimed := side.length() >= 0.15
+	if not is_aimed:
+		side = Geo.right_of(dir) * (1.0 if randf() < 0.5 else -1.0)
+	var push_dir := (side.normalized() * 0.75 + dir * 0.5).normalized()
+	_plant_limpet(enemy)
+	var force := knockback * lerpf(0.6, 1.0, strength)
+	if full and player.has_upgrade(&"heavy_prow") > 0:
+		force *= Upgrades.HEAVY_PERFECT
+	var killed := enemy.take_ram(dealt, push_dir * force)
+	var thrown := player.ball.grab(enemy) or enemy.throwing.ricochet(crashes(), null, push_dir if is_aimed else Vector3.ZERO)
+	if killed:
+		player.reflexes.dash_killed(enemy, thrown, full)
+	_landed(contact, shown, full, bonus, killed, enemy.global_position)
+	if full:
+		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
+			enemy.throwing.stagger(1.5)
+		player.weapons.fire_broadside(enemy)
+
+
+## Strength depends on where the ship sits on the dash path, exactly as the wake shows.
+func _strength_on(enemy: Enemy) -> float:
+	var lateral := Geo.lateral(Geo.to(player.global_position, enemy.global_position), player.dash.direction)
+	var strength := player.strength.along(player.dash.progress_at(enemy.global_position)) * player.strength.across(lateral)
+	if enemy.is_flying() or _sure.has(enemy.get_instance_id()):
+		strength = 1.0   # it shows the blue light, so any dash at it is a perfect one
+		player.count("juggles")
+	var was_locked := enemy.marks.use_lock()
+	if player.dash.is_slung or was_locked:
+		strength = 1.0   # a web or a Target Lock makes it land perfectly
+	return strength
+
+
+## How many crashes a ship thrown by Ricochet causes in a row.
+func crashes() -> int:
+	var n := player.has_upgrade(&"ricochet")
+	return n + 1 if n > 0 else 0
+
+
+func _plant_limpet(enemy: Enemy) -> void:
+	var level := player.has_upgrade(&"drop_charges")
+	if level == 0 or _limpets >= (LIMPETS_II if level >= 2 else 1):
+		return
+	_limpets += 1
+	enemy.limpet.plant(player.power(&"drop_charges"))
+	if player.has_combo(&"event_horizon"):
+		GravityWell.open(player, enemy.global_position)
+	player.count("limpets")
+
+
+## A hit landed: everything it pays, and how it looks.
+func _landed(contact: Vector3, dealt: float, full: bool, bonus: float, killed: bool, at: Vector3 = contact) -> void:
+	player.count("prow_hits")
+	player.thrusters.open_follow_up()
+	player.reclaim.dash_landed()
+	if full:
+		player.count("full_hits")
+	player.look.dash_hit(contact, dealt, full, bonus, killed)
+	if full and player.has_upgrade(&"clean_cut") > 0:
+		player.energy.earn(Upgrades.HIT_REFUND)
+	player.weapons.drop_bolt(at)

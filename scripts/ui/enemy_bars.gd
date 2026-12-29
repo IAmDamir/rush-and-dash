@@ -47,7 +47,7 @@ func _draw() -> void:
 		var after := clampf((e.health - perfect * e.cover_factor()) / e.max_health, 0.0, share)
 		draw_rect(Rect2(rect.position, Vector2(width * after, HEIGHT)), HULL)
 		draw_rect(Rect2(rect.position + Vector2(width * after, 0.0), Vector2(width * (share - after), HEIGHT)), CRIPPLED if crippled else PERFECT)
-		if e.is_covered():
+		if e.marks.is_covered():
 			draw_rect(rect.grow(3.0), COVERED, false, 1.5)
 		var text := str(ceili(e.health))
 		var pos := rect.position + Vector2(width + 6.0, HEIGHT + 3.0)

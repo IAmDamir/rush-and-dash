@@ -249,6 +249,7 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	row.add_child(TypeBadge.make(reward, 18.0))
 	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
 	row.add_child(UiKit.label(win, 16, Upgrades.TYPE_COLORS[reward]))
+	row.add_child(UiKit.label(Upgrades.TYPE_PILLARS[reward], 15, DIM))
 	_choice_info.add_child(row)
 	_choice_info.add_child(_ship_icons(offer.kind))
 	var team := Encounters.teamwork(offer.kind, stop)
@@ -374,12 +375,12 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 			show_shop(state, player, offers.filter(func(o: StringName) -> bool: return o != id), on_done))
 		row.add_child(b)
 	var repair_cost := 30
-	var can_repair := state.scrap >= repair_cost and player.health < player.max_health
-	var patched := minf(player.health + 20.0, player.max_health)
-	var rb := _card("Hull patch", "Repair 20 hull.\n\nHull %d > %d" % [ceili(player.health), ceili(patched)], "%d scrap" % repair_cost, UiKit.GOOD, Vector2(140, CARD.y), func() -> void:
+	var can_repair := state.scrap >= repair_cost and player.hull.health < player.hull.max_health
+	var patched := minf(player.hull.health + 20.0, player.hull.max_health)
+	var rb := _card("Hull patch", "Repair 20 hull.\n\nHull %d > %d" % [ceili(player.hull.health), ceili(patched)], "%d scrap" % repair_cost, UiKit.GOOD, Vector2(140, CARD.y), func() -> void:
 		state.scrap -= repair_cost
 		Sound.play(&"heal")
-		player.heal(20.0)
+		player.hull.heal(20.0)
 		show_shop(state, player, offers, on_done), can_repair)
 	row.add_child(rb)
 	box.add_child(_build_chips(player))
@@ -394,9 +395,9 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 				state.scrap -= price_of(id)
 				Upgrades.apply(player, id)
 				break
-		if state.scrap >= repair_cost and player.health < player.max_health * 0.7:
+		if state.scrap >= repair_cost and player.hull.health < player.hull.max_health * 0.7:
 			state.scrap -= repair_cost
-			player.heal(20.0)
+			player.hull.heal(20.0)
 		close()
 		on_done.call()
 
@@ -410,34 +411,30 @@ static func price_of(id: StringName) -> int:
 # --- Repair dock -----------------------------------------------------------------
 
 func show_repair(player: Player, on_done: Callable) -> void:
-	var box := _open("REPAIR DOCK", "Hull %d / %d" % [ceili(player.health), ceili(player.max_health)])
+	var box := _open("REPAIR DOCK", "Hull %d / %d" % [ceili(player.hull.health), ceili(player.hull.max_health)])
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 16)
 	box.add_child(row)
-	var heal_amount := ceilf(player.max_health * 0.3)
-	var healed := minf(player.health + heal_amount, player.max_health)
-	var a := _card("Full service", "Repair %d hull, 30%% of your max.\n\nHull %d > %d" % [heal_amount, ceili(player.health), ceili(healed)], "", UiKit.GOOD, Vector2(270, 150), func() -> void:
+	var heal_amount := ceilf(player.hull.max_health * 0.3)
+	var healed := minf(player.hull.health + heal_amount, player.hull.max_health)
+	var a := _card("Full service", "Repair %d hull, 30%% of your max.\n\nHull %d > %d" % [heal_amount, ceili(player.hull.health), ceili(healed)], "", UiKit.GOOD, Vector2(270, 150), func() -> void:
 		Sound.play(&"heal")
-		player.heal(heal_amount)
+		player.hull.heal(heal_amount)
 		close()
 		on_done.call())
-	var b := _card("Armor refit", "+10 max hull and repair 10.\n\nMax hull %d > %d" % [ceili(player.max_health), ceili(player.max_health + 10.0)], "", UiKit.LINE, Vector2(270, 150), func() -> void:
+	var b := _card("Armor refit", "+10 max hull and repair 10.\n\nMax hull %d > %d" % [ceili(player.hull.max_health), ceili(player.hull.max_health + 10.0)], "", UiKit.LINE, Vector2(270, 150), func() -> void:
 		Sound.play(&"upgrade")
-		player.max_health += 10.0
-		player.heal(10.0)
-		player.refresh_signals()
+		player.hull.grow(10.0)
 		close()
 		on_done.call())
 	row.add_child(a)
 	row.add_child(b)
 	a.grab_focus.call_deferred()
 	_auto = func() -> void:
-		if player.health > player.max_health * 0.8:
-			player.max_health += 10.0
-			player.heal(10.0)
-			player.refresh_signals()
+		if player.hull.health > player.hull.max_health * 0.8:
+			player.hull.grow(10.0)
 		else:
-			player.heal(heal_amount)
+			player.hull.heal(heal_amount)
 		close()
 		on_done.call()
 

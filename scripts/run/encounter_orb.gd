@@ -93,7 +93,7 @@ func _ring(radius: float, thickness: float, color: Color, y: float) -> MeshInsta
 	torus.rings = 40
 	torus.ring_segments = 5
 	mi.mesh = torus
-	mi.material_override = ShipMeshes.make_glow_material(color, 0.95)
+	mi.material_override = MeshKit.glow(color, 0.95)
 	mi.position.y = y
 	return mi
 
@@ -133,7 +133,7 @@ func _build_model(color: Color) -> void:
 		Encounters.Kind.ARMOR:
 			ShipMeshes.build_frigate(_model, 1.5, 0.9, 0.35, 0.95, 60.0)
 		Encounters.Kind.BOSS:
-			ShipMeshes.build_dreadnought(_model, 13.5, 8.0, 1.6)
+			BossMeshes.build_dreadnought(_model, 13.5, 8.0, 1.6)
 			_model.scale = Vector3.ONE * 0.1
 		Encounters.Kind.MIRROR:
 			ShipMeshes.build_player_ship(_model, 1.9, 1.2, 0.3, Color(0.42, 0.18, 0.4), Color(0.16, 0.08, 0.18), Mirror.TINT)
@@ -144,13 +144,13 @@ func _build_model(color: Color) -> void:
 				holder.position = Vector3(sin(turn), 0.0, cos(turn)) * 0.72
 				holder.rotation.y = turn
 				_model.add_child(holder)
-				ShipMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
+				BossMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
 				_bar(Vector3(1.24, 0.07, 0.07), Vector3(sin(turn + PI / 3.0), 0.0, cos(turn + PI / 3.0)) * 0.36, rad_to_deg(turn + PI / 3.0), color)
 		Encounters.Kind.FURNACE:
-			ShipMeshes.build_furnace(_model, Furnace.RING, Furnace.PLATES, Furnace.PLATE_HALF)
+			BossMeshes.build_furnace(_model, Furnace.RING, Furnace.PLATES, Furnace.PLATE_HALF)
 			_model.scale = Vector3.ONE * 0.27
 		Encounters.Kind.LODESTONE:
-			ShipMeshes.build_lodestone(_model, Lodestone.CORE_RADIUS)
+			BossMeshes.build_lodestone(_model, Lodestone.CORE_RADIUS)
 			for i in 5:
 				var turn := TAU * float(i) / 5.0
 				var holder := Node3D.new()
@@ -166,9 +166,9 @@ func _build_model(color: Color) -> void:
 				part.rotation.y = -t
 				_model.add_child(part)
 				if i == 0:
-					ShipMeshes.build_wyrm_head(part)
+					BossMeshes.build_wyrm_head(part)
 				else:
-					ShipMeshes.build_wyrm_car(part, i == 4)
+					BossMeshes.build_wyrm_car(part, i == 4)
 			_model.scale = Vector3.ONE * 0.26
 		Encounters.Kind.STORM:
 			# A lightning bolt lying in the view plane.
@@ -180,16 +180,7 @@ func _build_model(color: Color) -> void:
 			_bar(Vector3(1.2, 0.3, 0.35), Vector3.ZERO, 0.0, color)
 		Encounters.Kind.SHOP:
 			for i in 3:
-				var coin := MeshInstance3D.new()
-				var cm := CylinderMesh.new()
-				cm.top_radius = 0.48
-				cm.bottom_radius = 0.48
-				cm.height = 0.16
-				cm.radial_segments = 16
-				coin.mesh = cm
-				coin.position = Vector3(-0.28 + 0.28 * i, 0.22 * i - 0.2, 0.22 - 0.22 * i)
-				coin.material_override = ShipMeshes.make_glow_material(color, 0.9 + 0.3 * i)
-				_model.add_child(coin)
+				MeshKit.cylinder(_model, 0.48, 0.48, 0.16, Vector3(-0.28 + 0.28 * i, 0.22 * i - 0.2, 0.22 - 0.22 * i), MeshKit.glow(color, 0.9 + 0.3 * i), 16)
 		_:
 			var q := Label3D.new()
 			q.text = "?"
@@ -208,7 +199,7 @@ func _bar(size: Vector3, pos: Vector3, yaw_deg: float, color: Color) -> void:
 	mi.mesh = bm
 	mi.position = pos
 	mi.rotation_degrees.y = yaw_deg
-	mi.material_override = ShipMeshes.make_glow_material(color, 1.6)
+	mi.material_override = MeshKit.glow(color, 1.6)
 	_model.add_child(mi)
 
 

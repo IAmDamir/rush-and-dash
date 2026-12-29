@@ -19,6 +19,7 @@ var scrap_earned: int = 0
 var stops_cleared: int = 0
 var start_msec: int = 0
 var won: bool = false
+var _scrap_part: float = 0.0               ## earned but not yet a whole piece
 
 
 func _init(seed_value: int = 0) -> void:
@@ -58,6 +59,13 @@ func enter(encounter: Dictionary) -> void:
 func add_scrap(amount: int) -> void:
 	scrap += amount
 	scrap_earned += amount
+
+
+## Scrap for a destroyed ship. Small ships are worth less than one piece, so the rest is kept.
+func pay_for_kill(threat: int) -> void:
+	_scrap_part += threat * 0.5
+	add_scrap(int(_scrap_part))
+	_scrap_part -= int(_scrap_part)
 
 
 func elapsed_text() -> String:

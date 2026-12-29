@@ -25,7 +25,7 @@ func _ready() -> void:
 		_mesh.height = 0.6
 		_mesh.radial_segments = 10
 		_mesh.rings = 6
-		_material = ShipMeshes.make_glow_material(Color(1.0, 0.45, 0.15), 3.0)
+		_material = MeshKit.glow(Color(1.0, 0.45, 0.15), 3.0)
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh
 	mi.material_override = _material
@@ -42,7 +42,7 @@ func _physics_process(delta: float) -> void:
 		mine.chain_trigger(0.15)
 		queue_free()
 		return
-	var flat := Vector3(global_position.x, 0.0, global_position.z)
+	var flat := Geo.flat(global_position)
 	if lifetime <= 0.0 or flat.length() > Game.ARENA_RADIUS + 6.0:
 		queue_free()
 
@@ -63,5 +63,5 @@ func _on_body_entered(body: Node) -> void:
 			Fx.burst(self, global_position, Color(1.0, 0.6, 0.3), 6, 6.0, 0.1)
 			queue_free()
 		return
-	player.take_damage(damage, global_position)
+	player.hull.take_shot(damage, global_position, velocity)
 	queue_free()

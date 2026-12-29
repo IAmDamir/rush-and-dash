@@ -1,0 +1,203 @@
+class_name WaveSpawner
+extends Node
+## Brings the ships of a fight in, wave by wave, and says when all of them are gone.
+
+signal wave_started(wave: WaveData, number: int, total: int)
+## The last ship of the last wave is down.
+signal cleared
+## A short line for the player.
+signal announced(text: String)
+
+const WARNING := 0.8          ## seconds a marker shows where a ship comes in
+const WAVE_GAP := 1.6
+const SHIP_GAP := 0.08
+const AWAY := 12.0            ## ships try to come in at least this far from the player
+
+var _waves: Array[WaveData] = []
+var _pos: int = 0
+var _endless: WaveSet = null
+var _alive: int = 0
+var _pending_groups: int = 0
+var _is_over: bool = true     ## the current wave has been dealt with
+
+
+# --- Starting a fight -------------------------------------------------------------------
+
+func start(waves: Array[WaveData]) -> void:
+	_waves = waves
+	_pos = 0
+	_start_wave(waves[0], 1.0)
+
+
+## Every wave in order, looping. For testing.
+func start_endless(waves: WaveSet) -> void:
+	_endless = waves
+	var index := Game.wave
+	_start_wave(waves.get_wave(index), waves.count_multiplier(index))
+
+
+## Returns the boss once it is there, null if the player died before that.
+func start_boss(boss: EnemyData, title: String) -> Boss:
+	_waves = []
+	_pos = 0
+	Game.wave += 1
+	Game.wave_title = title
+	_is_over = false
+	Game.wave_started.emit(Game.wave)
+	_pending_groups = 1
+	# Opposite side of the arena from the player, far enough that the long hull starts clear.
+	var at := _player_at()
+	var ship := await _bring_in(boss, -at.normalized() * 17.0 if at.length() > 1.0 else Vector3(0, 0, -17), 1.6)
+	_pending_groups = 0
+	return ship as Boss
+
+
+func reset() -> void:
+	_alive = 0
+
+
+func _start_wave(wave: WaveData, count_mult: float) -> void:
+	if _player_is_dead():
+		return
+	Game.wave += 1
+	_is_over = false
+	Game.wave_title = wave.title
+	Sound.play(&"wave")
+	Game.wave_started.emit(Game.wave)
+	wave_started.emit(wave, _pos + 1, _waves.size())
+	_pending_groups = wave.groups.size()
+	for group in wave.groups:
+		_bring_in_group(group, count_mult)
+
+
+# --- Ships ------------------------------------------------------------------------------
+
+func _bring_in_group(group: SpawnGroup, count_mult: float) -> void:
+	if group.delay > 0.0:
+		await get_tree().create_timer(group.delay, false).timeout
+	if _player_is_dead():
+		return
+	for p in _formation(group.formation, ceili(group.count * count_mult)):
+		_bring_in(group.enemy, p, WARNING)
+		await get_tree().create_timer(SHIP_GAP, false).timeout
+	_pending_groups -= 1
+	_check_cleared()
+
+
+func _bring_in(data: EnemyData, at: Vector3, warning: float) -> Enemy:
+	_alive += 1
+	Fx.spawn_marker(get_parent(), at, warning)
+	await get_tree().create_timer(warning, false).timeout
+	return null if _player_is_dead() else _build(data, at)
+
+
+## Adds a ship to the fight right away, e.g. drones launched by a boss.
+func spawn(data: EnemyData, at: Vector3) -> Enemy:
+	_alive += 1
+	return _build(data, at)
+
+
+func _build(data: EnemyData, at: Vector3) -> Enemy:
+	var enemy: Enemy = data.scene.instantiate()
+	enemy.data = data
+	if Game.run != null:
+		if enemy is Boss:
+			enemy.health_multiplier = Encounters.BOSS_HULL[Game.run.sector()]
+		else:
+			_make_veteran(enemy)
+	get_parent().add_child(enemy)
+	enemy.global_position = at
+	# Face the player so ships don't spawn showing their backs.
+	enemy.rotation.y = Geo.yaw(_player_at() - at)
+	enemy.reset_physics_interpolation()
+	return enemy
+
+
+func _make_veteran(enemy: Enemy) -> void:
+	var run := Game.run
+	enemy.veteran = Encounters.roll_veteran(enemy.data.id, run.stop)
+	if enemy.veteran != &"" and not run.met.has(enemy.veteran):
+		run.met[enemy.veteran] = true
+		announced.emit(Encounters.VETERAN_DESC[enemy.veteran])
+
+
+# --- Places -----------------------------------------------------------------------------
+
+func _formation(formation: SpawnGroup.Formation, count: int) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	match formation:
+		SpawnGroup.Formation.CLUSTER:
+			var center := _free_point()
+			for i in count:
+				var a := TAU * float(i) / float(count) + randf() * 0.3
+				var r := 1.2 + 0.9 * float(i % 3)
+				points.append((center + Vector3(cos(a) * r, 0.0, sin(a) * r)).limit_length(Game.ARENA_RADIUS * 0.85))
+		SpawnGroup.Formation.EDGE:
+			# Spread around the rim, starting on the side away from the player.
+			var away := -_player_at()
+			var base := atan2(away.z, away.x) if away.length() > 1.0 else randf() * TAU
+			for i in count:
+				var a := base + (float(i) - float(count - 1) * 0.5) * 0.7
+				var r := Game.ARENA_RADIUS * 0.82
+				points.append(Vector3(cos(a) * r, 0.0, sin(a) * r))
+		_:
+			for i in count:
+				points.append(_free_point())
+	return points
+
+
+func _free_point() -> Vector3:
+	var p := Vector3.ZERO
+	for attempt in 12:
+		var a := randf() * TAU
+		var r := randf_range(Game.ARENA_RADIUS * 0.45, Game.ARENA_RADIUS * 0.8)
+		p = Vector3(cos(a) * r, 0.0, sin(a) * r)
+		if p.distance_to(_player_at()) > AWAY:
+			break
+	return p
+
+
+func _player_at() -> Vector3:
+	return Game.player.global_position
+
+
+func _player_is_dead() -> bool:
+	return (Game.player as Player).is_dead
+
+
+# --- The end of a wave ------------------------------------------------------------------
+
+## A ship is gone. Called by the arena, after it has paid out the scrap for it.
+func ship_lost() -> void:
+	_alive -= 1
+	_check_cleared()
+
+
+func _check_cleared() -> void:
+	if (Game.run == null and _endless == null) or _is_over or _player_is_dead():
+		return   # the tutorial keeps its own count
+	# Later in the run the next wave does not wait for the last stragglers.
+	var is_last := _endless != null or _pos + 1 >= _waves.size()
+	var may_fly := 0 if is_last or Game.run.stop < Encounters.OVERLAP_FROM else Encounters.OVERLAP_SHIPS
+	if _alive > may_fly or _pending_groups > 0:
+		return
+	_is_over = true
+	if _alive > 0:
+		announced.emit("REINFORCEMENTS INCOMING")
+	else:
+		Game.wave_cleared.emit(Game.wave)
+		for m in get_tree().get_nodes_in_group("mines"):
+			(m as Mine).fizzle()
+	_next()
+
+
+func _next() -> void:
+	_pos += 1
+	if _endless == null and _pos >= _waves.size():
+		cleared.emit()
+		return
+	await get_tree().create_timer(WAVE_GAP, false).timeout
+	if _endless != null:
+		start_endless(_endless)
+	else:
+		_start_wave(_waves[_pos], 1.0)

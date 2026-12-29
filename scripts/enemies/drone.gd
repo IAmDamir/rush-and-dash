@@ -43,8 +43,8 @@ func is_enraged() -> bool:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_drone(_visual, size)
-	_hull_material = (parts[0] as MeshInstance3D).material_override
+	var parts := ShipMeshes.build_drone(visual, size)
+	look.hull_material = (parts[0] as MeshInstance3D).material_override
 	_eye = parts[1]
 
 
@@ -71,15 +71,14 @@ func _ai(delta: float) -> void:
 	if not is_instance_valid(player) or player.is_dead:
 		_steer(Vector3.ZERO, 2.0)
 		return
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
+	var to_player := Geo.to(global_position, player.global_position)
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
 	_state_time -= delta * (attack_rate() if _state == State.ORBIT else 1.0)
 
 	match _state:
 		State.ORBIT:
-			var tangent := Vector3(-dir.z, 0.0, dir.x) * _orbit_sign
+			var tangent := Geo.right_of(dir) * _orbit_sign
 			var radial := dir * clampf((dist - orbit_radius) * 0.6, -1.0, 1.0)
 			_steer((tangent + radial).normalized() * orbit_speed + _separation() * 4.0, 4.0)
 			_face(global_position + linear_velocity, 8.0)
@@ -107,7 +106,7 @@ func rally(wait: float) -> void:
 	if _state == State.RECOVER:
 		_enter(State.ORBIT)
 	if _state == State.ORBIT:
-		_note_team("drone_called")
+		Teamwork.note("drone_called")
 		_called = true
 		_state_time = minf(_state_time, wait)
 

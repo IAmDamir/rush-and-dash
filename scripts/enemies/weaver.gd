@@ -74,17 +74,17 @@ func _build_visual() -> void:
 		var holder := Node3D.new()
 		holder.top_level = true
 		add_child(holder)
-		var model := ShipMeshes.build_spindle(holder, 5.4, 2.3, HULL_COLOR, THREAD)
+		var model := BossMeshes.build_spindle(holder, 5.4, 2.3, HULL_COLOR, THREAD)
 		models.append(model)
 		_hoops.append(model.hoop)
 		ships.append(holder)
 	for m in models:
-		_add_part(ships[models.find(m)], Vector3.ZERO, 1.45, part_health, [m.hoop], m.hoop_glow, 1.9)
+		parts.add(ships[models.find(m)], Vector3.ZERO, 1.45, part_health, [m.hoop], m.hoop_glow, 1.9)
 	for m in models:
-		_add_part(ships[models.find(m)], Vector3.ZERO, 1.45, part_health, [m.spool], m.spool_glow, 1.9)
+		parts.add(ships[models.find(m)], Vector3.ZERO, 1.45, part_health, [m.spool], m.spool_glow, 1.9)
 	for m in models:
-		_add_part(ships[models.find(m)], Vector3.ZERO, 1.45, core_health / 3.0, [m.eye], m.core_mat, 1.9)
-	_knot_mat = ShipMeshes.make_glow_material(Color(1.0, 0.75, 0.5), 2.0)
+		parts.add(ships[models.find(m)], Vector3.ZERO, 1.45, core_health / 3.0, [m.eye], m.core_mat, 1.9)
+	_knot_mat = MeshKit.glow(Color(1.0, 0.75, 0.5), 2.0)
 	for i in SHIPS:
 		for list: Array in [links, _threads]:
 			var beam := EnergyBeam.new()
@@ -136,11 +136,11 @@ func fight_text() -> String:
 	return ["THE WEAVER", "SPOOLS OPEN", "HEARTS OPEN"][phase] + "  ·  DASH OUT AT THE LAST MOMENT"
 
 
-func _current_look() -> StringName:
+func current_look() -> StringName:
 	if mode == Mode.FIGHT:
 		var player := Game.player as Player
 		return &"dash_now" if is_instance_valid(player) and clash_now(player) else &""
-	return super._current_look()
+	return super.current_look()
 
 
 # --- The fight ----------------------------------------------------------------------------------------
@@ -148,7 +148,7 @@ func _current_look() -> StringName:
 func _fight(delta: float, player: Player) -> void:
 	_state_left -= delta
 	_burn_wait -= delta
-	var at := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var at := Geo.flat(player.global_position)
 	match state:
 		State.WEAVE:
 			_follow(at, follow_speed, delta)
@@ -192,7 +192,7 @@ func _turn(by: float) -> void:
 
 func _attack(at: Vector3) -> void:
 	_attacks += 1
-	var spools := alive_of([3, 4, 5])
+	var spools := parts_left([3, 4, 5])
 	if _attacks % 3 == 0 and spools > 0:
 		_string_threads(at, spools if phase > 0 else 1)
 		return
@@ -215,7 +215,7 @@ func _resume() -> void:
 
 func _again() -> void:
 	var player := Game.player as Player
-	_center = Vector3(player.global_position.x, 0.0, player.global_position.z).limit_length(Game.ARENA_RADIUS - 3.0)
+	_center = Geo.flat(player.global_position).limit_length(Game.ARENA_RADIUS - 3.0)
 	_radius = WIDE * 0.85
 	_close_in(1.1)
 
@@ -228,9 +228,9 @@ func _tighten(delta: float, player: Player, at: Vector3) -> void:
 	_turn(_spin * (0.7 + 0.3 * phase) * delta)
 	if player.is_dashing and _player_prev != Vector3.INF:
 		for l in links:
-			if not l.crossed_by(_player_prev, at + player.dash_direction() * player.hull_length * 0.5):
+			if not l.crossed_by(_player_prev, at + player.dash.direction * player.hull_length * 0.5):
 				continue
-			var way := player.dash_direction()
+			var way := player.dash.direction
 			if _began_blue:
 				_slips = 0
 				_unstring()
@@ -243,7 +243,7 @@ func _tighten(delta: float, player: Player, at: Vector3) -> void:
 		# The dash was on blue but ended inside: the beams close on its prow.
 		_slips = 0
 		_unstring()
-		_land_clash(player, at, -player.dash_direction())
+		_land_clash(player, at, -player.dash.direction)
 		return
 	if _state_left <= 0.0:
 		var hit := false
@@ -297,27 +297,27 @@ func _string_threads(at: Vector3, count: int) -> void:
 		var dir := Vector3.RIGHT.rotated(Vector3.UP, _angle + PI * i / 3.0 + randf_range(-0.2, 0.2))
 		var through := at + Vector3(randf_range(-2.5, 2.5), 0.0, randf_range(-2.5, 2.5))
 		through = through.limit_length(Game.ARENA_RADIUS - 2.0)
-		_threads[i].set_ends(through - dir * _to_edge(through, -dir), through + dir * _to_edge(through, dir))
+		_threads[i].set_ends(through - dir * Geo.to_edge(through, -dir), through + dir * Geo.to_edge(through, dir))
 		_threads[i].mode = EnergyBeam.Mode.WARN
 
 
 ## Hoops fire in turn. In the last stage the bare hearts spit rings.
 func _shoot(delta: float, player: Player) -> void:
 	_fire_wait -= delta
-	if _fire_wait > 0.0 or _quiet > 0.0:
+	if _fire_wait > 0.0 or guns.is_quiet():
 		return
 	_fire_ship = (_fire_ship + 1) % SHIPS
 	var from := _pos[_fire_ship]
 	if from.distance_to(player.global_position) < 5.0:
 		return
-	if alive(_fire_ship):
+	if has_part(_fire_ship):
 		_fire_wait = 0.55
 		for k in 3:
 			var aim := (player.global_position - from).rotated(Vector3.UP, 0.2 * (k - 1))
-			_fire_bullet(from + aim.normalized() * 2.2, aim, 11.0, 8.0)
-	elif phase == 2 and alive(6 + _fire_ship):
+			guns.fire(from + aim.normalized() * 2.2, aim, 11.0, 8.0)
+	elif phase == 2 and has_part(6 + _fire_ship):
 		_fire_wait = 0.7
-		_ring_volley(8, from, 8.5, 8.0)
+		guns.ring_volley(8, from, 8.5, 8.0)
 
 
 # --- Leaps --------------------------------------------------------------------------------------------------
@@ -327,7 +327,7 @@ func _on_open(player: Player) -> void:
 	for t in _threads:
 		t.mode = EnergyBeam.Mode.OFF
 	# The nearest ship that still has its part lies right ahead.
-	var way := player.dash_direction()
+	var way := player.dash.direction
 	_center = (player.global_position + way * 2.0).limit_length(Game.ARENA_RADIUS - LEAP - 2.0)
 	_center.y = 0.0
 	for i in SHIPS:
@@ -364,8 +364,8 @@ func _show(delta: float) -> void:
 		var goal := _center + Vector3(cos(a), 0.0, sin(a)) * _radius
 		_pos[i] = goal if mode == Mode.FIGHT and state == State.TIGHTEN else _pos[i].lerp(goal, 1.0 - exp(-12.0 * delta))
 		ships[i].global_transform = Transform3D(Basis(Vector3.UP, -a + (PI if mode == Mode.RUN else 0.0) + _age * (0.6 if mode == Mode.STAGGER else 0.0)), _pos[i])
-		if alive(i):
-			_hoops[i].rotation.z += delta * 3.0 * _power
+		if has_part(i):
+			_hoops[i].rotation.z += delta * 3.0 * power.level
 	for i in SHIPS:
 		var l := links[i]
 		var b := _pos[(i + 1) % SHIPS]

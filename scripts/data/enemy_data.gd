@@ -29,7 +29,7 @@ func apply_to(enemy: Enemy) -> void:
 	enemy.mass = mass
 	enemy.knockback_resistance = knockback_resistance
 	enemy.contact_damage = contact_damage
-	enemy.collision_damage_per_speed = collision_damage_per_speed
+	enemy.throwing.crash_damage_per_speed = collision_damage_per_speed
 	for key: Variant in overrides:
 		var prop := StringName(str(key))
 		if prop in enemy:

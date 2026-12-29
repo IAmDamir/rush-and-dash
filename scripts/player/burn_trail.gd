@@ -25,11 +25,7 @@ func add_patch(pos: Vector3) -> void:
 	pos.y = -0.3
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	mat.albedo_color = Color(2.2, 0.9, 0.3, 0.8)
+	var mat := MeshKit.light(Color(2.2, 0.9, 0.3, 0.8), true)
 	mi.material_override = mat
 	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(mi)
@@ -48,15 +44,12 @@ func _physics_process(delta: float) -> void:
 	if _tick > 0.0 or _patches.is_empty():
 		return
 	_tick = TICK
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead:
-			continue
+	for e in Enemy.alive(self):
 		for p in _patches:
 			var d := e.global_position - (p.pos as Vector3)
 			d.y = 0.0
 			if d.length() < RADIUS + e.hit_radius() - 0.2:
-				e.set_burning()
+				e.marks.burn()
 				e.take_damage(float(Upgrades.DAMAGE[&"burn_trail"]) * TICK, &"fire")
 				Fx.burst(self, e.global_position, Color(1.0, 0.55, 0.2), 4, 5.0, 0.1)
 				break

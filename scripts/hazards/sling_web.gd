@@ -24,6 +24,7 @@ var _mesh: ImmediateMesh
 var _mat: StandardMaterial3D
 var _cap_mat: StandardMaterial3D
 var _removing: bool = false
+var _mark: GroundMark
 var _ready_now: bool = false   ## a dash started now goes through it
 var _age: float = randf() * 9.0
 
@@ -35,23 +36,15 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var a := randf() * TAU
 	_along = Vector3(cos(a), 0.0, sin(a))
-	_normal = Vector3(-_along.z, 0.0, _along.x)
+	_normal = Geo.right_of(_along)
+	_mark = GroundMark.put_on(self, GroundMark.Kind.WEB, LENGTH * 0.5, _along)
 	_a = global_position - _along * LENGTH * 0.5
 	_b = global_position + _along * LENGTH * 0.5
-	_cap_mat = ShipMeshes.make_glow_material(StateLook.DASH_BLUE, 1.6)
-	var steel := ShipMeshes.make_material(Color(0.32, 0.4, 0.42))
+	_cap_mat = MeshKit.glow(StateLook.DASH_BLUE, 1.6)
+	var steel := MeshKit.solid(Color(0.32, 0.4, 0.42))
 	for end: float in [-0.5, 0.5]:
 		for part: Array in [[0.5, 0.75, 0.5, -0.3, steel], [0.2, 0.32, 1.1, 0.4, steel], [0.32, 0.32, 0.22, 0.95, _cap_mat]]:
-			var mi := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			cm.top_radius = part[0]
-			cm.bottom_radius = part[1]
-			cm.height = part[2]
-			cm.radial_segments = 6
-			mi.mesh = cm
-			mi.position = _along * LENGTH * end + Vector3.UP * float(part[3])
-			mi.material_override = part[4]
-			add_child(mi)
+			MeshKit.cylinder(self, part[0], part[1], part[2], _along * LENGTH * end + Vector3.UP * float(part[3]), part[4], 6)
 	_mesh = ImmediateMesh.new()
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -79,7 +72,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 	if _removing or _rest > 0.0 or not _crosses(player.global_position - half, player.global_position + half):
 		return
 	_strike(player.global_position + half, dir, REST_DASH)
-	player.sling_dash(DASH_SHARE)
+	player.dash.sling(DASH_SHARE)
 	Fx.warp(player.global_position, 6.0, 1.4, 0.4)
 	Fx.ring(self, player.global_position, StateLook.DASH_BLUE, 4.5, 0.3)
 	Game.shake(0.25)
@@ -103,10 +96,10 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(player) and not player.is_dead:
 		var at := player.global_position
 		if not player.is_dashing and not player.is_boosting:
-			_ready_now = _rest <= 0.0 and player.dash_energy >= 1.0 \
-				and _crosses(at, at + player.dash_aim() * (player.predicted_dash_length() + player.hull_length * 0.5))
-			var near := Geometry3D.get_closest_point_to_segment(Vector3(at.x, 0.0, at.z), _a, _b)
-			if _rest <= 0.0 and near.distance_to(Vector3(at.x, 0.0, at.z)) < 1.3:
+			_ready_now = _rest <= 0.0 and player.energy.charge >= 1.0 \
+				and _crosses(at, at + player.aim.dash_way() * (player.strength.reach() + player.hull_length * 0.5))
+			var near := Geometry3D.get_closest_point_to_segment(Geo.flat(at), _a, _b)
+			if _rest <= 0.0 and near.distance_to(Geo.flat(at)) < 1.3:
 				player.velocity = player.velocity.move_toward(player.velocity.limit_length(STUCK_SPEED), 90.0 * delta)
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
@@ -117,9 +110,9 @@ func _physics_process(delta: float) -> void:
 		if _rest > 0.0 or e.linear_velocity.length() < 5.0 or not _crosses(here - e.linear_velocity * delta, next):
 			continue
 		_strike(here, e.linear_velocity, REST_SHIP)
-		e.sling(_normal)
+		e.throwing.sling(_normal)
 		if is_instance_valid(player):
-			player.stats["web_throws"] = int(player.stats.get("web_throws", 0)) + 1
+			player.count("web_throws")
 
 
 func _process(delta: float) -> void:
@@ -128,6 +121,8 @@ func _process(delta: float) -> void:
 	_pull_speed += (-_pull * 420.0 - _pull_speed * 7.0) * minf(delta, 0.03)
 	_pull = clampf(_pull + _pull_speed * minf(delta, 0.03), -3.0, 3.0)
 	var bright := 0.22 if _rest > 0.0 else (1.5 if _ready_now else 0.75 + 0.1 * sin(_age * 3.0))
+	# The threads in the ground shake along, and go dim while it hangs loose.
+	_mark.heat = (0.35 if _rest > 0.0 else 1.0) + minf(absf(_pull) + absf(_pull_speed) * 0.05, 1.5)
 	var tint := StateLook.DASH_BLUE
 	_mat.albedo_color = Color(tint.r * bright * 1.4, tint.g * bright * 1.4, tint.b * bright * 1.4, 0.35 if _rest > 0.0 else 0.9)
 	_cap_mat.albedo_color = Color(tint.r, tint.g, tint.b) * (0.4 + bright)
@@ -172,6 +167,7 @@ func remove() -> void:
 	if _removing:
 		return
 	_removing = true
+	_mark.leave()
 	var tw := create_tween()
 	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.4)
 	tw.tween_callback(queue_free)

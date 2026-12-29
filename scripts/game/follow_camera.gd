@@ -7,6 +7,12 @@ extends Camera3D
 @export var follow_sharpness: float = 7.0
 @export var lead_from_velocity: float = 0.25
 @export var max_lead: float = 5.0
+## How far the view leans toward the aim, in meters, with the mouse at the edge of the screen.
+@export var aim_lead: Vector2 = Vector2(6.0, 6.0)
+## The camera is tilted, so it sees further up the screen than down. This evens it out.
+@export var down_shift: float = 3.0
+## Distance in normal play, as a share of `offset`.
+@export var base_view: float = 1.12
 @export var max_shake_offset: float = 0.9
 @export var trauma_decay: float = 1.6
 
@@ -22,6 +28,8 @@ var _view_goal: float = 1.0
 var _trauma: float = 0.0
 var _frame: Vector3 = Vector3.ZERO
 var _lead: Vector3 = Vector3.ZERO
+var _aim_soft: Vector3 = Vector3.ZERO
+var _aim_lean: Vector3 = Vector3.ZERO
 var _focus: Vector3 = Vector3.ZERO
 var _noise_t: float = 0.0
 var _noise := FastNoiseLite.new()
@@ -38,12 +46,23 @@ func _ready() -> void:
 	_last_frame_usec = Time.get_ticks_usec()
 	if is_instance_valid(Game.player):
 		_focus = Game.player.global_position
-	global_position = _focus + offset
+	_focus.z += down_shift
+	global_position = _focus + offset * base_view
 	look_at(_focus, Vector3.UP)
 
 
 func add_trauma(amount: float) -> void:
 	_trauma = minf(_trauma + amount, 1.0)
+
+
+## The lean follows the mouse on the screen, not the aim point in the world: that point moves
+## with the camera, and the two would chase each other.
+func _aim_goal(player: Player) -> Vector3:
+	if Game.mode == &"title" or player.is_dead:
+		return Vector3.ZERO
+	var look := player.aim.look_offset()
+	var pull := look * look.length()   # calm near the ship, full at the edge
+	return Vector3(pull.x * aim_lead.x, 0.0, pull.y * aim_lead.y)
 
 
 func _process(_delta: float) -> void:
@@ -62,12 +81,15 @@ func _process(_delta: float) -> void:
 		# Smooth the lead separately: velocity jumps on dash start, impacts and bounces.
 		# Lead uses at most cruise speed, so a dash doesn't fling the camera ahead
 		# and then swing it back when the ship bounces off a target.
-		var lead_velocity := player.velocity.limit_length(player.max_speed)
+		var lead_velocity := player.velocity.limit_length(player.flight.max_speed)
 		var lead_target := (lead_velocity * lead_from_velocity).limit_length(max_lead)
 		lead_target.y = 0.0
 		_lead = _lead.lerp(lead_target, 1.0 - exp(-3.0 * game_delta))
 		# Rendered (interpolated) position, not the 60 Hz physics position.
 		target = player.get_global_transform_interpolated().origin + _lead
+		_aim_soft = _aim_soft.lerp(_aim_goal(player), 1.0 - exp(-8.0 * real_delta))
+		_aim_lean = _aim_lean.lerp(_aim_soft, 1.0 - exp(-8.0 * real_delta))
+		target += _aim_lean + Vector3(0.0, 0.0, down_shift)
 		# Eased twice, so a new framing starts as gently as it ends.
 		_frame_goal = _frame_goal.lerp(frame_offset, 1.0 - exp(-6.0 * game_delta))
 		_frame = _frame.lerp(_frame_goal, 1.0 - exp(-6.0 * game_delta))
@@ -75,7 +97,7 @@ func _process(_delta: float) -> void:
 	_focus = _focus.lerp(target, 1.0 - exp(-follow_sharpness * game_delta))
 	_view_goal = lerpf(_view_goal, view_scale, 1.0 - exp(-5.0 * game_delta))
 	_view = lerpf(_view, _view_goal, 1.0 - exp(-5.0 * game_delta))
-	global_position = _focus + offset * _view
+	global_position = _focus + offset * _view * base_view
 	look_at(_focus, Vector3.UP)
 
 	_trauma = maxf(_trauma - trauma_decay * real_delta, 0.0)

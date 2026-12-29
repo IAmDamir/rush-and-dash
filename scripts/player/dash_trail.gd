@@ -26,13 +26,9 @@ func _ready() -> void:
 	mesh = _im
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-60, -5, -60), Vector3(120, 10, 120))
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var mat := MeshKit.light(Color(1.7, 1.7, 1.7), true)
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(1.7, 1.7, 1.7)
 	material_override = mat
 
 
@@ -74,9 +70,11 @@ func _up_to_ship(pts: Array) -> Array:
 	var tip := ship.get_global_transform_interpolated().origin + dir * hull_length * 0.5
 	tip.y = -0.35
 	var out: Array = []
-	for p: Dictionary in pts:
-		if (tip - (p.pos as Vector3)).dot(dir) > 0.0:
-			out.append(p)
+	for i in pts.size():
+		# Only the newest points can be ahead of the visible prow. In a turn older ones may
+		# seem to be, because the way there was different.
+		if i < pts.size() - 4 or (tip - (pts[i].pos as Vector3)).dot(dir) > 0.0:
+			out.append(pts[i])
 	out.append({"pos": tip, "dir": dir, "strength": last.strength, "time": last.time})
 	return out
 

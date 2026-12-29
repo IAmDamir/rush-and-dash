@@ -12,13 +12,14 @@ var _scrap_label: Label
 var _focus_tint: ColorRect
 var _boss_box: VBoxContainer
 var _boss_bar: ProgressBar
-var _boss_parts: BossParts
+var _boss_bar_parts: BossBar
 var _boss_label: Label
 var _message: Label
 var _player: Player
 var _stop_text: String = ""
 var _fight_text: String = ""
 var _bars: EnemyBars
+var _edges: EdgeMarks
 var _abilities: AbilityRow
 var _scrap_threat: String = ""
 var _was_tethered: bool = false
@@ -33,6 +34,8 @@ func _ready() -> void:
 	add_child(root)
 	_bars = EnemyBars.new()
 	root.add_child(_bars)
+	_edges = EdgeMarks.new()
+	root.add_child(_edges)
 	_abilities = AbilityRow.new()
 	root.add_child(_abilities)
 
@@ -72,9 +75,9 @@ func _ready() -> void:
 	_boss_bar.show_percentage = false
 	_style_bar(_boss_bar, Color(1.0, 0.45, 0.3))
 	_boss_box.add_child(_boss_bar)
-	_boss_parts = BossParts.new()
-	_boss_parts.custom_minimum_size = Vector2(520, 16)
-	_boss_box.add_child(_boss_parts)
+	_boss_bar_parts = BossBar.new()
+	_boss_bar_parts.custom_minimum_size = Vector2(520, 16)
+	_boss_box.add_child(_boss_bar_parts)
 
 	# Center: short messages (e.g. an upgrade installed by an event).
 	_message = _make_label("", 26, Color(1.0, 0.85, 0.5))
@@ -118,8 +121,9 @@ func _ready() -> void:
 func bind_player(player: Player) -> void:
 	_player = player
 	_bars.player = player
+	_edges.player = player
 	_abilities.player = player
-	player.chain_changed.connect(_on_chain_changed)
+	player.reflexes.chain_changed.connect(_on_chain_changed)
 
 
 ## Anchors `c` with a preset, then sets its offsets (pixels relative to the anchors).
@@ -249,11 +253,11 @@ func bind_boss(boss: Boss) -> void:
 	_boss_bar.max_value = boss.max_health
 	var in_parts := not boss.bar_parts().is_empty()
 	_boss_bar.visible = not in_parts
-	_boss_parts.visible = in_parts
+	_boss_bar_parts.visible = in_parts
 	var refresh := func() -> void:
 		_boss_bar.value = boss.health
 		if in_parts:
-			_boss_parts.show_parts(boss.bar_parts(), boss.bar_stage())
+			_boss_bar_parts.show_parts(boss.bar_parts(), boss.bar_stage())
 		_boss_label.text = boss.status_text()
 	refresh.call()
 	boss.status_changed.connect(refresh)
@@ -270,8 +274,8 @@ func _process(delta: float) -> void:
 		show_message("HOOKED! Break free")
 	_was_tethered = held
 	# The kill chain blinks before it breaks.
-	if is_instance_valid(_player) and _player.chain >= 2:
-		var left := _player.chain_left()
+	if is_instance_valid(_player) and _player.reflexes.chain >= 2:
+		var left := _player.reflexes.chain_left
 		_chain_label.modulate.a = 0.35 if left < 0.6 and fmod(left, 0.2) < 0.1 else 1.0
 	# The tint drains before time speeds up again.
 	var tint := 0.16 * clampf(Game.focus_left() / 0.4, 0.0, 1.0)

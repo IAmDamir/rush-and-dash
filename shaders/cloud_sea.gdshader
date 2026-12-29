@@ -1,55 +1,21 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
-// Drifting sea of clouds far below the arena. Pure math noise, cheap enough for web.
+// The sky far below the arena: a sea of clouds, lava under smoke, wires in the dark. It stays where
+// it is and only churns. What moves in it is what the traps above it move.
+// Pure math noise, cheap enough for web.
+
+#include "world.gdshaderinc"
 
 uniform vec3 deep_color : source_color = vec3(0.10, 0.12, 0.25);
 uniform vec3 mid_color : source_color = vec3(0.38, 0.36, 0.58);
 uniform vec3 light_color : source_color = vec3(0.95, 0.78, 0.70);
 uniform float scale = 0.035;
-// Moved by the arena script, so the clouds can rush past between sectors.
-uniform vec2 offset = vec2(0.0, 0.0);
 // Glowing cracks below the clouds, and a web of straight wires. Black = none.
 uniform vec3 vein_color : source_color = vec3(0.0);
 uniform vec3 thread_color : source_color = vec3(0.0);
 uniform float arena_radius = 28.0;
-// Light flashes from explosions and the player (see EnvLighting): xyz + radius, rgb.
-uniform vec4 flash_pos[13];
-uniform vec4 flash_col[13];
-uniform int light_count = 0;
-// Bends in the floor and the clouds: center xz, radius, strength. Above 0 is a wave crest at
-// that radius, below 0 a pull toward the center. See EnvLighting.
-uniform vec4 warp[5];
-uniform int warp_count = 0;
-
 varying vec3 world_pos;
-
-vec2 bend(vec2 p, float reach) {
-	for (int i = 0; i < warp_count; i++) {
-		float s = warp[i].w;
-		vec2 d = p - warp[i].xy;
-		float l = length(d) + 0.001;
-		float r = warp[i].z * reach;
-		float x = (l - r) / (1.7 * reach);
-		float amount = s > 0.0 ? s * exp(-x * x) : s * (1.0 - smoothstep(0.0, r, l)) * min(l, 1.0);
-		p -= d / l * amount * reach;
-	}
-	return p;
-}
-
-float hash(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-
-float noise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-			   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
 
 float fbm(vec2 p) {
 	float v = 0.0;
@@ -73,8 +39,42 @@ void fragment() {
 	vec3 cam = CAMERA_POSITION_WORLD;
 	vec2 under = mix(cam.xz, world_pos.xz, cam.y / max(cam.y - world_pos.y, 0.01));
 	vec2 ground = world_pos.xz + (bend(under, 1.3) - under) * 1.6;
-	vec2 p = ground * scale + offset;
-	float n = fbm(p + fbm(p * 0.7 + TIME * 0.01));
+	float veins = 0.42;
+	float shade = 0.0;
+	vec3 glint = vec3(0.0);
+	for (int i = 0; i < mark_count; i++) {
+		vec2 rel = under - mark_pos[i].xy;
+		float r = mark_pos[i].z;
+		float kind = mark_pos[i].w;
+		vec2 dir = mark_dir[i].xy;
+		float amount = mark_dir[i].z;
+		float hot = mark_dir[i].w;
+		float l = length(rel) / r;
+		if (kind == VENT) {
+			float near = amount * (1.0 - smoothstep(0.0, 2.8, l));
+			glint += vein_color * near * near * hot * 0.6;
+			veins += near * hot * 1.4;
+		} else if (kind == JET) {
+			// The clouds under the lane are drawn out into streaks and run with it.
+			float along = dot(rel, dir);
+			float side = dot(rel, vec2(-dir.y, dir.x));
+			float in_lane = amount * (1.0 - smoothstep(0.7, 1.7, abs(side) / r));
+			float streak = noise(vec2(side * 0.75, along * 0.06 - TIME * 0.9));
+			glint += light_color * smoothstep(0.45, 0.95, streak) * in_lane * 0.38 * hot;
+			shade = max(shade, in_lane * 0.25);
+		} else if (kind == STORM) {
+			float inside = amount * (1.0 - smoothstep(0.2, 1.7, l));
+			ground += turned(rel, inside * 2.6) - rel;
+			shade = max(shade, inside * 0.7);
+			glint += vec3(0.4, 0.38, 0.8) * inside * hot * 0.8;
+		} else {
+			float side = abs(dot(rel, vec2(-dir.y, dir.x)));
+			float near = amount * (1.0 - smoothstep(0.0, 6.0, side)) * (1.0 - smoothstep(0.8, 1.5, abs(dot(rel, dir)) / r));
+			glint += thread_color * near * hot * 0.5;
+		}
+	}
+	vec2 p = ground * scale;
+	float n = fbm(p + fbm(p * 0.7 + TIME * 0.012) + vec2(0.0, TIME * 0.004));
 	float clouds = smoothstep(0.35, 0.75, n);
 	vec3 col = mix(deep_color, mid_color, smoothstep(0.2, 0.6, n));
 	col = mix(col, light_color, clouds * 0.55);
@@ -82,10 +82,10 @@ void fragment() {
 		// Lava shows only through the gaps in the smoke.
 		float ridge = 1.0 - abs(noise(p * 3.1 + n * 1.6) * 2.0 - 1.0);
 		float crack = smoothstep(0.9, 1.0, ridge) * (1.0 - clouds);
-		col += vein_color * crack * (0.42 + 0.2 * sin(TIME * 0.7 + p.x * 3.0));
+		col += vein_color * crack * (veins + 0.2 * sin(TIME * 0.7 + p.x * 3.0));
 	}
 	if (thread_color.g > 0.01) {
-		vec2 q = ground + offset / scale;
+		vec2 q = ground;
 		float web = 0.0;
 		for (int i = 0; i < 3; i++) {
 			float a = 0.4 + float(i) * 1.0472;
@@ -99,14 +99,13 @@ void fragment() {
 	float d = length(world_pos.xz);
 	float rim = smoothstep(arena_radius + 6.0, arena_radius, d);
 	col *= mix(0.65, 1.0, rim);
+	col = col * (1.0 - shade) + glint;
 	// Flashes above light the cloud tops; the clouds are far below, so the light spreads wide.
-	vec3 glow = vec3(0.0);
-	for (int i = 0; i < light_count; i++) {
-		float r = flash_pos[i].w;
-		float fd = distance(under, flash_pos[i].xz);
-		float fall = 1.0 - smoothstep(0.0, r * 1.4, fd);
-		glow += flash_col[i].rgb * fall * fall;
-	}
-	col += glow * (0.5 + clouds * 1.2);
+	col += lights(under, 1.4) * (0.5 + clouds * 1.2);
+	// The jump: the same circle opens down here, with nothing but dark on the other side.
+	float past = jump_past(under) + (n - 0.5) * 14.0;
+	float here = smoothstep(0.0, 9.0, past);
+	col = mix(deep_color * 0.12, col, here);
+	col += jump_color * smoothstep(-2.0, 1.5, past) * (1.0 - smoothstep(1.5, 8.0, past)) * 0.55;
 	ALBEDO = col;
 }

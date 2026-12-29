@@ -16,7 +16,7 @@ static func open(from: Node, at: Vector3) -> void:
 		n.queue_free()
 	var w := GravityWell.new()
 	from.get_tree().current_scene.add_child(w)
-	w.global_position = Vector3(at.x, 0.0, at.z)
+	w.global_position = Geo.flat(at)
 	Fx.warp(w.global_position, RADIUS, -2.2, LIFETIME)   # the floor and the clouds sink in too
 	Fx.flash(w, w.global_position, Color(0.7, 0.4, 1.0), 4.0, RADIUS, LIFETIME)
 
@@ -32,10 +32,7 @@ func _ready() -> void:
 	for i in 3:
 		var mi := MeshInstance3D.new()
 		mi.mesh = torus
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1.3, 0.7, 2.2, 0.0)
+		var mat := MeshKit.light(Color(1.3, 0.7, 2.2, 0.0))
 		mi.material_override = mat
 		mi.position.y = -0.3
 		add_child(mi)
@@ -57,13 +54,11 @@ func _physics_process(delta: float) -> void:
 	if _left <= 0.0:
 		queue_free()
 		return
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or e.is_huge():
+	for e in Enemy.alive(self):
+		if e.is_huge():
 			continue
-		var to := global_position - e.global_position
-		to.y = 0.0
+		var to := Geo.to(e.global_position, global_position)
 		var d := to.length()
 		if d > 1.0 and d < RADIUS:
-			e.set_pulled()
+			e.marks.pull()
 			e.apply_central_force(to / d * PULL * e.mass / sqrt(e.knockback_resistance))

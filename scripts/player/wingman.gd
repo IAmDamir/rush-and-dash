@@ -73,18 +73,16 @@ func _start_dash() -> void:
 
 
 func _strike() -> void:
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or _hits.has(e.get_instance_id()) or player.dash_reaches(e):
+	for e in Enemy.alive(self):
+		if _hits.has(e.get_instance_id()) or player.hits.reaches(e):
 			continue
-		var d := e.global_position - global_position
-		d.y = 0.0
+		var d := Geo.to(global_position, e.global_position)
 		if d.length() > HIT_RADIUS + e.hit_radius():
 			continue
 		_hits[e.get_instance_id()] = true
 		var damage := float(Upgrades.DAMAGE[&"wing_formation"])
 		var at := global_position + d * 0.5
-		player.stats["wing_hits"] = int(player.stats.get("wing_hits", 0)) + 1
+		player.count("wing_hits")
 		Fx.number(self, e.global_position, e.shown_damage(damage), TINT)
 		Fx.burst(self, at, TINT, 10, 11.0, 0.12)
 		Fx.ring(self, at, TINT, 2.2, 0.2)
@@ -93,4 +91,4 @@ func _strike() -> void:
 		e.take_ram(damage, (player.get_forward() * 0.6 + global_basis.x * side * 0.6) * 15.0)
 		if player.has_combo(&"wolf_pack"):
 			var out := global_basis.x * side
-			PlayerShot.fire(self, global_position + out, out * Player.BROADSIDE_SPEED, player.broadside_damage(), Color(1.0, 0.75, 0.4), e)
+			PlayerShot.fire(self, global_position + out, out * PlayerWeapons.BROADSIDE_SPEED, player.weapons.broadside_damage(), Color(1.0, 0.75, 0.4), e)

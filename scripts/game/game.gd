@@ -2,7 +2,9 @@ extends Node
 ## Global game state and "game feel" services (hitstop, slow motion, screen shake).
 ## Autoloaded as `Game`.
 
-signal enemy_killed(enemy: Node3D, cause: StringName)
+signal enemy_killed(enemy: Enemy, cause: StringName)
+## A ship that was knocked away hit another one.
+signal ships_crashed
 signal player_died
 signal wave_started(wave: int)
 signal wave_cleared(wave: int)
@@ -113,7 +115,13 @@ func shake(amount: float) -> void:
 		camera.add_trauma(amount * float(Settings.values.shake))
 
 
-func report_kill(enemy: Node3D, cause: StringName) -> void:
+## Adds to one of the player's counters (Player.stats).
+func count(what: String) -> void:
+	if is_instance_valid(player):
+		(player as Player).count(what)
+
+
+func report_kill(enemy: Enemy, cause: StringName) -> void:
 	kills += 1
 	enemy_killed.emit(enemy, cause)
 

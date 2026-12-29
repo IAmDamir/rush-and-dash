@@ -1,0 +1,49 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemies/throwing.gd" id="1_throwing"]
+[ext_resource type="Script" path="res://scripts/enemies/enemy_marks.gd" id="2_marks"]
+[ext_resource type="Script" path="res://scripts/enemies/limpet_charge.gd" id="3_limpet"]
+[ext_resource type="Script" path="res://scripts/enemies/armor_plates.gd" id="4_armor"]
+[ext_resource type="Script" path="res://scripts/enemies/veteran_trait.gd" id="5_traits"]
+[ext_resource type="Script" path="res://scripts/enemies/enemy_look.gd" id="6_look"]
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_hull"]
+friction = 0.2
+bounce = 0.55
+
+[node name="Enemy" type="RigidBody3D"]
+collision_layer = 4
+collision_mask = 7
+mass = 2.0
+physics_material_override = SubResource("PhysicsMaterial_hull")
+gravity_scale = 0.0
+linear_damp = 1.4
+angular_damp = 3.0
+axis_lock_linear_y = true
+axis_lock_angular_x = true
+axis_lock_angular_z = true
+continuous_cd = true
+contact_monitor = true
+max_contacts_reported = 6
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+
+[node name="Visual" type="Node3D" parent="."]
+
+[node name="Throwing" type="Node" parent="."]
+script = ExtResource("1_throwing")
+
+[node name="Marks" type="Node" parent="."]
+script = ExtResource("2_marks")
+
+[node name="Limpet" type="Node" parent="."]
+script = ExtResource("3_limpet")
+
+[node name="Armor" type="Node" parent="."]
+script = ExtResource("4_armor")
+
+[node name="Traits" type="Node" parent="."]
+script = ExtResource("5_traits")
+
+[node name="Look" type="Node" parent="."]
+script = ExtResource("6_look")

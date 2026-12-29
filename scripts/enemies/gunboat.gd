@@ -41,9 +41,9 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_gunboat(_visual, hull_radius, hull_height)
+	var parts := ShipMeshes.build_gunboat(visual, hull_radius, hull_height)
 	var hull: MeshInstance3D = parts[0]
-	_hull_material = hull.material_override
+	look.hull_material = hull.material_override
 	_muzzle = parts[1]
 
 
@@ -53,11 +53,10 @@ func _ai(delta: float) -> void:
 		_steer(Vector3.ZERO, 2.0)
 		return
 
-	var to_player := player.global_position - global_position
-	to_player.y = 0.0
+	var to_player := Geo.to(global_position, player.global_position)
 	var dist := to_player.length()
 	var dir := to_player / maxf(dist, 0.001)
-	var tangent := Vector3(-dir.z, 0.0, dir.x) * _strafe_sign
+	var tangent := Geo.right_of(dir) * _strafe_sign
 
 	_strafe_timer -= delta
 	if _strafe_timer <= 0.0:
@@ -73,7 +72,7 @@ func _ai(delta: float) -> void:
 	else:
 		desired = tangent * move_speed * 0.8
 	# Stay away from the edge.
-	var flat := Vector3(global_position.x, 0.0, global_position.z)
+	var flat := Geo.flat(global_position)
 	if flat.length() > Game.ARENA_RADIUS - 4.0:
 		desired += -flat.normalized() * move_speed
 	_steer(desired, 3.0)
@@ -82,7 +81,7 @@ func _ai(delta: float) -> void:
 	_fire_timer -= delta * (1.0 if _telegraphing else attack_rate())   # the warning never shrinks
 	if not _telegraphing and _fire_timer <= telegraph_time:
 		_telegraphing = true
-		if teamwork():
+		if Teamwork.is_on():
 			_team_up(player)
 		_glow_up = create_tween()
 		_glow_up.tween_property(_muzzle, "scale", Vector3.ONE * 1.6, telegraph_time).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -103,16 +102,16 @@ func _team_up(player: Node3D) -> void:
 			best_d = d
 			_mine = m
 	if _mine != null:
-		_note_team("mine_shot")
+		Teamwork.note("mine_shot")
 		Fx.beam(self, global_position, _mine.global_position, Color(1.0, 0.45, 0.2), telegraph_time)
 	else:
-		_call_drones(global_position, 17.0, 2, 0.0, 0.05, Color(1.0, 0.6, 0.3))
+		Teamwork.call_drones(self, global_position, 17.0, 2, 0.0, 0.05, Color(1.0, 0.6, 0.3))
 
 
 ## A Heavy Cruiser's order: fire along with its volley, `wait` seconds from now.
 func rally(wait: float) -> void:
 	if not _telegraphing:
-		_note_team("cruiser_guns")
+		Teamwork.note("cruiser_guns")
 		_fire_timer = minf(_fire_timer, wait)
 
 
@@ -165,3 +164,7 @@ func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> 
 	# Getting rammed interrupts a shot that was about to fire.
 	_interrupt()
 	return super.take_ram(damage, knockback, cause)
+
+
+func is_about_to_fire() -> bool:
+	return _telegraphing

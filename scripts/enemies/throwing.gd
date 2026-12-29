@@ -1,0 +1,363 @@
+class_name Throwing
+extends EnemyPart
+## What happens to a ship that was hit hard. It is "launched": out of control, and for a short time
+## it damages any ship it crashes into, which gives the billiards-style chains. A ship destroyed at
+## speed flies on as a wreck and explodes where it lands. Ricochet picks what it crashes into.
+
+@export var crash_damage_per_speed: float = 1.3   ## a crash hurts, but less than a dash
+@export var control_lock: float = 0.6             ## seconds without AI control after a hit
+
+## Ricochet upgrade: how far a hit ship looks for another ship to crash into, how fast it
+## flies there, and how long it may take.
+const RICOCHET_RANGE := 12.0
+const RICOCHET_SPEED := 22.0
+const RICOCHET_TIME := 0.8
+const RICOCHET_AIM := 0.34     ## within 70 degrees of the throw counts as aimed at
+const SLING_SPEED := 26.0
+const WRECK_TIME := 0.7
+const WRECK_SPEED := 8.0       ## destroyed at this speed or faster, a ship flies on as a wreck
+const CRASH_SPEED := 5.0       ## slower bumps do no damage
+const HARD_SPEED := 16.0       ## a crash this hard launches the other ship too
+const CRASH_COLOR := Color(1.0, 0.8, 0.35)
+
+var _launched_left: float = 0.0
+var _no_control_left: float = 0.0
+var _wreck_left: float = 0.0
+var _going_in: Vector3 = Vector3.ZERO   ## speed before this physics step, see _impact()
+var _knock_speed: float = 0.0       ## from the last hit: it may not show in linear_velocity yet
+var _target: Enemy = null           ## the ship a Ricochet flies at
+var _crashes: int = 0               ## crashes left in this ship's chain
+var _target_left: float = 0.0
+var _carried: bool = false          ## on the prow of a Wrecking Ball
+var _layer_was: int = 0
+var _mask_was: int = 0
+var _crashed_with: int = 0          ## the last ship we crashed into, so one crash counts once
+var _crashed_until: float = -1.0    ## Game.time
+
+
+func tick(delta: float) -> void:
+	_launched_left = maxf(_launched_left - delta, 0.0)
+	_no_control_left = maxf(_no_control_left - delta, 0.0)
+
+
+func remember_speed() -> void:
+	_going_in = ship.linear_velocity
+
+
+func has_control() -> bool:
+	return _no_control_left <= 0.0
+
+
+func is_launched() -> bool:
+	return _launched_left > 0.0
+
+
+## Thrown and still moving fast: it glows blue, and any dash into it lands perfectly.
+func is_flying() -> bool:
+	return is_launched() and not _carried and ship.can_fall() and not ship.is_dead and not ship.is_anchored() \
+		and (_crashes > 0 or ship.linear_velocity.length() > 4.0)
+
+
+## A dead ship still flying as a wreck.
+func is_wreck() -> bool:
+	return ship.is_dead and _wreck_left > 0.0
+
+
+## No control for at least this long.
+func lock_control(duration: float) -> void:
+	_no_control_left = maxf(_no_control_left, duration)
+
+
+## Heavy Prow: no control for a while, whatever kind of ship it is.
+func stagger(duration: float) -> void:
+	if ship.is_dead:
+		return
+	lock_control(duration)
+	Fx.ring(ship, ship.global_position, Color(1.0, 0.9, 0.5), ship.hit_radius() + 1.6, 0.3)
+
+
+## Hit hard: `knockback` is a velocity change.
+func launch(knockback: Vector3) -> void:
+	ship.apply_central_impulse(knockback * ship.mass / ship.knockback_resistance)
+	_knock_speed = knockback.length() / ship.knockback_resistance
+	ship.apply_torque_impulse(Vector3.UP * randf_range(-1.0, 1.0) * knockback.length() * 0.3 * ship.mass)
+	_launched_left = 1.0
+	_no_control_left = control_lock
+
+
+## Anchored: it takes the hit and stays where it is, still in control.
+func hold_ground(knockback: Vector3) -> void:
+	ship.apply_central_impulse(knockback * ship.mass / ship.knockback_resistance * 0.08)
+	_knock_speed = 0.0
+	lock_control(0.12)
+	Fx.ring(ship, ship.global_position, StateLook.tint(&"anchored"), ship.hit_radius() + 1.0, 0.2)
+
+
+# --- Ricochet -------------------------------------------------------------------------------
+
+## Throws this ship at another one. The crash passes the throw on until `crashes` is used up. Works
+## on a ship that was just destroyed too: its wreck flies on. False if there is nothing to hit.
+func ricochet(crashes: int, from: Enemy = null, toward: Vector3 = Vector3.ZERO) -> bool:
+	if crashes <= 0 or ship.veteran == &"anchored" or not ship.can_fall() or (ship.is_dead and not is_wreck()):
+		return false
+	var best := _pick_target(from, toward)
+	if best == null:
+		return false
+	_target = best
+	_crashes = crashes
+	_target_left = RICOCHET_TIME
+	_launched_left = maxf(_launched_left, RICOCHET_TIME)
+	lock_control(RICOCHET_TIME)
+	if ship.is_dead:
+		_wreck_left = maxf(_wreck_left, RICOCHET_TIME)
+	Fx.beam(ship, ship.global_position, best.global_position, CRASH_COLOR, 0.3)
+	return true
+
+
+## The nearest other ship. One on the side this ship was thrown to comes before any nearer one
+## elsewhere.
+func _pick_target(from: Enemy, toward: Vector3) -> Enemy:
+	var best: Enemy = null
+	var best_d := RICOCHET_RANGE
+	var best_aimed := false
+	for e in Enemy.alive(self):
+		if e == ship or e == from or e.is_huge():
+			continue
+		var to := Geo.to(ship.global_position, e.global_position)
+		var d := to.length()
+		if d >= RICOCHET_RANGE:
+			continue
+		var aimed := toward != Vector3.ZERO and to.normalized().dot(toward) > RICOCHET_AIM
+		if (aimed and not best_aimed) or (aimed == best_aimed and d < best_d):
+			best_d = d
+			best = e
+			best_aimed = aimed
+	return best
+
+
+## A sling web catches this thrown ship and flings it at the nearest other ship, or back the way
+## it came. Either way it shows the blue light again.
+func sling(normal: Vector3) -> void:
+	if _target != null or ricochet(1):
+		return
+	var way := Geo.flat(ship.linear_velocity).bounce(normal).normalized()
+	ship.linear_velocity = way * SLING_SPEED / _heaviness()
+	_launched_left = maxf(_launched_left, 1.0)
+	lock_control(control_lock)
+
+
+## Holds a thrown ship on course until it crashes or runs out of time.
+func hold_course(delta: float) -> void:
+	if _target == null:
+		return
+	_target_left -= delta
+	if not is_instance_valid(_target) or _target.is_dead or _target_left <= 0.0:
+		_drop_target()
+		return
+	ship.linear_velocity = Geo.to(ship.global_position, _target.global_position).normalized() * RICOCHET_SPEED / _heaviness()
+	# Ships that were already touching never report a new contact.
+	if _target_left < RICOCHET_TIME - 0.05 and _target in ship.get_colliding_bodies():
+		ship.touch(_target)
+
+
+func _drop_target() -> void:
+	_target = null
+	_crashes = 0
+
+
+func _heaviness() -> float:
+	return sqrt(maxf(ship.knockback_resistance, 1.0))
+
+
+## The ship it crashed into flies on.
+func _pass_on(other: Enemy) -> void:
+	var left := _crashes - 1
+	_drop_target()
+	if left > 0 and is_instance_valid(other):
+		other.throwing.ricochet(left, ship)
+
+
+# --- Carried by a Wrecking Ball ---------------------------------------------------------------
+
+func is_carried() -> bool:
+	return _carried
+
+
+## Stuck to the player's prow: it touches nothing by itself.
+func carry() -> void:
+	_carried = true
+	_layer_was = ship.collision_layer
+	_mask_was = ship.collision_mask
+	ship.collision_layer = 0
+	ship.collision_mask = 0
+
+
+func carry_to(at: Vector3, velocity: Vector3) -> void:
+	ship.global_position = at
+	ship.linear_velocity = velocity
+	lock_control(0.2)
+	if ship.is_dead:
+		_wreck_left = WRECK_TIME
+
+
+func release(velocity: Vector3) -> void:
+	_carried = false
+	ship.collision_layer = 0 if ship.is_dead else _layer_was
+	ship.collision_mask = _mask_was
+	ship.linear_velocity = velocity / _heaviness()
+	_knock_speed = ship.linear_velocity.length()
+	_launched_left = 1.0
+	lock_control(control_lock)
+
+
+# --- Crashes --------------------------------------------------------------------------------
+
+## How fast this ship ran into `other`, or into something that stands still. By the time a contact
+## is reported the crash has already changed the speeds, of one ship or of both, so the speeds from
+## before the step count too.
+func _impact(other: Enemy = null) -> Vector3:
+	var before := _going_in
+	var after := ship.linear_velocity
+	if other != null:
+		before -= other.throwing._going_in
+		after -= other.linear_velocity
+	return before if before.length() > after.length() else after
+
+
+func crash_into(other: Enemy) -> void:
+	if other.is_dead:
+		return
+	if other.is_anchored() and (is_wreck() or is_launched()):
+		_bounce_off_anchor(other)
+	elif ship.is_dead:
+		if _wreck_left > 0.0:
+			_wreck_into(other)
+	elif is_launched() and not (_crashed_with == other.get_instance_id() and Game.time < _crashed_until):
+		_ship_into(other)   # both ships report the same crash, one counts
+
+
+func _ship_into(other: Enemy) -> void:
+	var speed := _impact(other).length()
+	var thrown := _crashes > 0
+	if speed < CRASH_SPEED and not thrown:
+		return
+	_count_crash(other)
+	var damage := speed * crash_damage_per_speed * Game.launch_damage_multiplier
+	var own := damage * 0.5
+	var contact := _contact(other)
+	if thrown:
+		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))
+		own = damage
+		other.throwing._knock_speed = RICOCHET_SPEED   # if this kills it, its wreck flies on
+		Fx.ring(ship, contact, CRASH_COLOR, 3.0, 0.25)
+	Fx.burst(ship, contact, Color(1.0, 0.8, 0.4), 12, 10.0, 0.14)
+	Fx.number(ship, contact, other.shown_damage(damage), Color(1.0, 0.85, 0.4))
+	Game.shake(0.2)
+	Game.hitstop(0.03)
+	# Only a hard crash passes the launch on. A bump just shakes the other ship for a moment.
+	if thrown or speed > HARD_SPEED:
+		other.throwing._launched_left = maxf(other.throwing._launched_left, 0.6)
+		other.throwing.lock_control(control_lock)
+	else:
+		other.throwing.lock_control(0.15)
+	other.take_damage(damage, &"collision")
+	if thrown:
+		_pass_on(other)
+	ship.take_damage(own, &"collision")
+
+
+## An anchored ship does not budge: what is thrown at it takes the crash alone.
+func _bounce_off_anchor(anchor: Enemy) -> void:
+	var tint := StateLook.tint(&"anchored")
+	var contact := _contact(anchor)
+	Fx.ring(ship, contact, tint, 2.6, 0.22)
+	Fx.burst(ship, contact, tint, 10, 9.0, 0.12)
+	Fx.flash(ship, contact, tint, 3.0, 6.0, 0.2)
+	var speed := _impact().length()
+	_drop_target()
+	if ship.is_dead:
+		_wreck_left = 0.0
+		ship.explode()
+	elif speed > CRASH_SPEED:
+		_launched_left = 0.0
+		ship.take_damage(speed * crash_damage_per_speed, &"collision")
+
+
+func hit_rock(rock: FloatingRock) -> void:
+	if ship.is_dead:
+		if _wreck_left > 0.0:
+			_wreck_left = 0.0
+			Game.shake(0.3)
+			ship.explode()
+		return
+	var speed := _impact().length()
+	if not is_launched() or speed < CRASH_SPEED:
+		return
+	var damage := speed * crash_damage_per_speed * 1.3
+	var contact := ship.global_position.lerp(rock.global_position, 0.5)
+	Fx.burst(ship, contact, Color(0.85, 0.8, 0.9), 12, 9.0, 0.16)
+	Fx.number(ship, contact, ship.shown_damage(damage), Color(1.0, 0.85, 0.4))
+	Game.shake(0.2)
+	Game.hitstop(0.03)
+	ship.take_damage(damage, &"collision")
+
+
+func _contact(other: Enemy) -> Vector3:
+	return (ship.global_position + other.global_position) * 0.5
+
+
+func _count_crash(other: Enemy) -> void:
+	Sound.play(&"crash", ship.global_position)
+	_crashed_with = other.get_instance_id()
+	_crashed_until = Game.time + 0.25
+	other.throwing._crashed_with = ship.get_instance_id()
+	other.throwing._crashed_until = _crashed_until
+	Game.count("crashes")
+	Game.ships_crashed.emit()
+	if _crashes > 0:
+		Game.count("ricochets")
+
+
+# --- Wrecks ---------------------------------------------------------------------------------
+
+func is_fast() -> bool:
+	return maxf(ship.linear_velocity.length(), _knock_speed) > WRECK_SPEED
+
+
+## A ship killed at speed keeps flying as a burning wreck for a moment. It smashes into other
+## ships, then explodes. The player passes through it.
+func become_wreck() -> void:
+	_wreck_left = WRECK_TIME
+	ship.collision_layer = 0
+	ship.collision_mask = (1 << 2) | (1 << 0)   # other enemies and rocks
+	ship.linear_damp = 0.4
+	Fx.burst(ship, ship.global_position, ship.hit_color, 16, 10.0, 0.2)
+	ship.look.set_alight()
+	ship.apply_torque_impulse(Vector3.UP * randf_range(-8.0, 8.0) * ship.mass)
+
+
+func fly_wreck(delta: float) -> void:
+	if _wreck_left <= 0.0:
+		return
+	_wreck_left -= delta
+	if _wreck_left <= 0.0 or ship.is_past_edge():
+		_wreck_left = 0.0
+		ship.explode()
+
+
+func _wreck_into(other: Enemy) -> void:
+	_wreck_left = 0.0
+	var impact := _impact(other)
+	var speed := impact.length()
+	_count_crash(other)
+	var damage := maxf(speed * crash_damage_per_speed * 1.2, 18.0)
+	if _crashes > 0:
+		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))
+	var contact := _contact(other)
+	Fx.number(ship, contact, other.shown_damage(damage), Color(1.0, 0.85, 0.4), true)
+	Fx.ring(ship, contact, Color(1.0, 0.7, 0.3), 3.0, 0.25)
+	Game.shake(0.35)
+	Game.hitstop(0.05)
+	other.take_ram(damage, Geo.flat(impact * 0.7), &"collision")
+	_pass_on(other)
+	ship.explode()

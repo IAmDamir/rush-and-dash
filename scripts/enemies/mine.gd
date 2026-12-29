@@ -75,7 +75,7 @@ func _physics_process(delta: float) -> void:
 		fizzle()
 		return
 	var player := Game.player as Player
-	var reach := is_instance_valid(player) and player.dash_hits_now(global_position, 0.9)
+	var reach := is_instance_valid(player) and player.strength.would_strike(global_position, 0.9)
 	if reach != _in_reach:
 		_in_reach = reach
 		StateLook.apply(_visual, &"dash_now" if reach else &"")
@@ -143,10 +143,7 @@ func _fly(delta: float) -> void:
 	if _trail_wait <= 0.0:
 		_trail_wait = 0.05
 		Fx.burst(self, global_position, StateLook.tint(&"kicked"), 4, 4.0, 0.12)
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead:
-			continue
+	for e in Enemy.alive(self):
 		var d := _flat_dist(e.global_position)
 		if d < ship_trigger_radius + e.hit_radius() - 0.8:
 			explode()
@@ -173,19 +170,14 @@ func explode() -> void:
 	if is_instance_valid(player) and not player.is_dead and not friendly:
 		var d := _flat_dist(player.global_position)
 		if d < blast_radius:
-			var away := player.global_position - pos
-			away.y = 0.0
+			var away := Geo.to(pos, player.global_position)
 			player.take_damage(player_damage * _falloff(d), player.global_position)
 			player.apply_push(away.normalized() * blast_knockback)
 
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead:
-			continue
+	for e in Enemy.alive(self):
 		var d := maxf(_flat_dist(e.global_position) - e.hit_radius() + 0.8, 0.0)
 		if d < blast_radius:
-			var away := e.global_position - pos
-			away.y = 0.0
+			var away := Geo.to(pos, e.global_position)
 			var dmg := enemy_damage * _falloff(d)
 			Fx.number(self, e.global_position, e.shown_damage(dmg), Color(1.0, 0.7, 0.3))
 			e.take_ram(dmg, away.normalized() * blast_knockback)

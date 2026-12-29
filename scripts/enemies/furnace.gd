@@ -49,7 +49,7 @@ var _core_mesh: MeshInstance3D
 var _fan: Node3D
 var _jets: Array[Node3D] = []
 var _jet_mats: Array[StandardMaterial3D] = []
-var _lanes: Array[MeshInstance3D] = []
+var _lanes: Array[WarningLane] = []
 var _rings: Array[MeshInstance3D] = []
 var _ring_mat: StandardMaterial3D
 var _state_left: float = 1.4
@@ -77,20 +77,20 @@ func _ready() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	for i in PLATES:
-		_lanes.append(_new_lane())
+		_lanes.append(WarningLane.put_on(self))
 
 
 func _build_visual() -> void:
-	var model := ShipMeshes.build_furnace(_visual, RING, PLATES, PLATE_HALF)
-	_hull_material = model.hull_mat
+	var model := BossMeshes.build_furnace(visual, RING, PLATES, PLATE_HALF)
+	look.hull_material = model.hull_mat
 	_core_mesh = model.core
 	_fan = model.fan
 	_armor = model.armor
 	for i in PLATES:
-		_add_part(_armor, _ray(_plate_offset(i)) * RING, 1.4, part_health, [model.plates[i]], model.plate_glows[i], 1.6)
+		parts.add(_armor, _ray(_plate_offset(i)) * RING, 1.4, part_health, [model.plates[i]], model.plate_glows[i], 1.6)
 	for i in PLATES:
-		_add_part(_armor, _ray(_plate_offset(i)) * RING * 0.82, 1.3, part_health, [model.cells[i]], model.cell_glows[i], 1.6)
-	_add_part(_visual, Vector3.ZERO, 1.7, core_health, [_core_mesh], model.core_mat, 2.2)
+		parts.add(_armor, _ray(_plate_offset(i)) * RING * 0.82, 1.3, part_health, [model.cells[i]], model.cell_glows[i], 1.6)
+	parts.add(visual, Vector3.ZERO, 1.7, core_health, [_core_mesh], model.core_mat, 2.2)
 	for i in PLATES:
 		var jet := Node3D.new()
 		_armor.add_child(jet)
@@ -103,9 +103,7 @@ func _build_visual() -> void:
 			cone.height = JET_LENGTH - RING + 1.5
 			cone.radial_segments = 10
 			mi.mesh = cone
-			var m := StandardMaterial3D.new()
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			var m := MeshKit.light(Color.WHITE)
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 			mi.material_override = m
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -117,9 +115,9 @@ func _build_visual() -> void:
 		jet.visible = false
 		_jets.append(jet)
 	# The guard: glowing hoops around the core, one for every layer that still stands.
-	_ring_mat = ShipMeshes.make_glow_material(Color(1.0, 0.55, 0.2), 1.8)
+	_ring_mat = MeshKit.glow(Color(1.0, 0.55, 0.2), 1.8)
 	for k in 3:
-		_rings.append(_new_hoop(_visual, 2.2 + 0.4 * k, 0.9 - 0.25 * k, _ring_mat))
+		_rings.append(BossMeshes.guard_hoop(visual, 2.2 + 0.4 * k, 0.9 - 0.25 * k, _ring_mat))
 
 
 # --- What the player and HUD ask ----------------------------------------------------------------
@@ -172,13 +170,13 @@ func gap_at(at: Vector3) -> int:
 	return -1
 
 
-func _current_look() -> StringName:
+func current_look() -> StringName:
 	if mode == Mode.FIGHT and (state == State.STOKE or state == State.INHALE):
 		var player := Game.player as Player
 		if is_instance_valid(player) and clash_now(player):
 			return &"dash_now"
 		return &"stoked"
-	return super._current_look()
+	return super.current_look()
 
 
 ## Fire the player rolled into it chokes it for a moment.
@@ -194,8 +192,7 @@ func burn_point(i: int, amount: float) -> void:
 
 func _fight(delta: float, player: Player) -> void:
 	_state_left -= delta
-	var to := player.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, player.global_position)
 	if _enters(player, to):
 		return
 	match state:
@@ -269,7 +266,7 @@ func _enters(player: Player, to: Vector3) -> bool:
 	var inside := to.length() < RING + player.hull_length * 0.5
 	var crossed := inside and _was_outside
 	_was_outside = not inside
-	if not crossed or not player.is_dashing or player.dash_direction().dot(to) > -0.3 * to.length():
+	if not crossed or not player.is_dashing or player.dash.direction.dot(to) > -0.3 * to.length():
 		return false
 	var out := to.normalized()
 	if _began_blue:
@@ -286,10 +283,9 @@ func _enters(player: Player, to: Vector3) -> bool:
 func clash_now(player: Player) -> bool:
 	if mode != Mode.FIGHT or state != State.STOKE or _state_left > MIN_BLUE:
 		return false
-	var to := player.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, player.global_position)
 	var gap := to.length() - RING - player.hull_length * 0.5
-	return gap > -1.0 and gap < player.predicted_dash_length() * 0.92 and gap_at(player.global_position) >= 0
+	return gap > -1.0 and gap < player.strength.reach() * 0.92 and gap_at(player.global_position) >= 0
 
 
 func _burn_out() -> void:
@@ -314,14 +310,13 @@ func _show_jets(amount: float) -> void:
 func _burn_with_jets(player: Player) -> void:
 	if player.is_invulnerable() or _state_left < 0.15:
 		return
-	var rel := player.global_position - global_position
-	rel.y = 0.0
+	var rel := Geo.to(global_position, player.global_position)
 	for i in PLATES:
 		var d := gap_dir(i)
 		var along := rel.dot(d)
 		if along > 0.5 and along < JET_LENGTH + 0.4 and (rel - d * along).length() < JET_WIDTH * (0.35 + 0.65 * along / JET_LENGTH) + 0.7:
 			player.take_damage(jet_damage, player.global_position)
-			player.apply_push(Vector3(-d.z, 0.0, d.x) * signf(_spin_now) * 9.0 + d * 8.0)
+			player.apply_push(Geo.right_of(d) * signf(_spin_now) * 9.0 + d * 8.0)
 			return
 
 
@@ -334,12 +329,12 @@ func _start_eruption(player: Player) -> void:
 	for n in get_tree().get_nodes_in_group("vents"):
 		(n as FireVent).stoke()
 	var lead := player.global_position + player.velocity.limit_length(13.0) * 0.6
-	for i in (4 if phase == 2 else alive_of(stages()[phase])):
+	for i in (4 if phase == 2 else parts_left(stages()[phase])):
 		var at := lead if i == 0 else player.global_position + _ray(randf() * TAU) * randf_range(3.5, 7.0)
 		at.y = 0.0
-		_shell_at(at.limit_length(Game.ARENA_RADIUS - 1.0), 1.05 + 0.12 * i, 2.6, crack_damage)
+		guns.shell_at(at.limit_length(Game.ARENA_RADIUS - 1.0), 1.05 + 0.12 * i, 2.6, crack_damage)
 	if phase == 2:
-		_ring_volley(14, global_position)
+		guns.ring_volley(14, global_position)
 
 
 ## It drags the player to the ring; right after, the fire comes.
@@ -363,15 +358,15 @@ func _inhale(delta: float, player: Player, to: Vector3) -> void:
 
 ## One wave of embers: a fan from every cell that still stands, or from the whole bare core.
 func _throw_embers() -> void:
-	if _quiet > 0.0:
+	if guns.is_quiet():
 		return
 	var in_fan := 5
 	for i in PLATES:
-		if phase == 1 and not alive(PLATES + i):
+		if phase == 1 and not has_part(PLATES + i):
 			continue
 		for k in in_fan:
 			var dir := _ray(_turn + _plate_offset(i) + lerpf(-PLATE_HALF, PLATE_HALF, float(k) / float(in_fan - 1)) * 0.8)
-			_embers.append(_fire_bullet(global_position + dir * (RING + 1.0), dir, ember_speed, ember_damage))
+			_embers.append(guns.fire(global_position + dir * (RING + 1.0), dir, ember_speed, ember_damage))
 	Fx.flash(self, global_position, FIRE, 5.0, 13.0, 0.2)
 
 
@@ -390,7 +385,7 @@ func _turn_embers(by: float) -> void:
 
 func _on_stage(_player: Player) -> void:
 	_flares = 0
-	_hull_material.albedo_color = [Color(0.4, 0.34, 0.33), Color(0.42, 0.27, 0.24), Color(0.45, 0.2, 0.16)][phase]
+	look.hull_material.albedo_color = [Color(0.4, 0.34, 0.33), Color(0.42, 0.27, 0.24), Color(0.45, 0.2, 0.16)][phase]
 
 
 func _hold(_delta: float) -> void:
@@ -423,18 +418,18 @@ func _show(delta: float) -> void:
 	_turn = wrapf(_turn + _spin_now * delta, -PI, PI)
 	_armor.rotation.y = -_turn
 	_turn_embers(-_spin_now * delta)
-	_visual.position.y = move_toward(_visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	visual.position.y = move_toward(visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
 	_show_jets(minf(1.0, _state_left / 0.2) if mode == Mode.FIGHT and state == State.FLARE else (0.1 if mode == Mode.FIGHT and state == State.STOKE else 0.0))
 	var heat := 2.4 + 0.4 * sin(_age * 24.0) if state == State.STOKE or state == State.INHALE else 1.5 + 0.25 * sin(_age * 3.0)
-	_parts[CORE].lit = Color(1.0, 0.5, 0.18) * heat
+	parts.list[CORE].lit = Color(1.0, 0.5, 0.18) * heat
 	# What is about to throw embers flares up, so the clear ways between are seen beforehand.
 	if state == State.INHALE and mode == Mode.FIGHT:
 		var glow := 1.5 + 2.5 * clampf(1.0 - _ember_wait / inhale_warning, 0.0, 1.0)
 		for i in PLATES:
-			if alive(PLATES + i):
-				_parts[PLATES + i].lit = FIRE * glow
-	_ring_mat.albedo_color = Color(1.0, 0.55, 0.2) * 1.8 * maxf(_power, 0.14)
-	_fan.rotate_y(delta * (9.0 if state == State.INHALE else 2.0) * _power)
+			if has_part(PLATES + i):
+				parts.list[PLATES + i].lit = FIRE * glow
+	_ring_mat.albedo_color = Color(1.0, 0.55, 0.2) * 1.8 * maxf(power.level, 0.14)
+	_fan.rotate_y(delta * (9.0 if state == State.INHALE else 2.0) * power.level)
 	if not is_instance_valid(player):
 		return
 	var mine := gap_at(player.global_position)
@@ -442,7 +437,7 @@ func _show(delta: float) -> void:
 	for i in PLATES:
 		_lanes[i].visible = false
 		if mode == Mode.FIGHT and state == State.STOKE:
-			_lay_lane(_lanes[i], global_position + gap_dir(i) * RING, gap_dir(i), JET_LENGTH - RING, 3.0, _state_left < 0.7, 1.0 if now and i == mine else 0.0)
+			_lanes[i].lay(global_position + gap_dir(i) * RING, gap_dir(i), JET_LENGTH - RING, 3.0, _state_left < 0.7, 1.0 if now and i == mine else 0.0)
 	if mode == Mode.FIGHT or mode == Mode.REEL:
 		_touch(player)
 
@@ -452,8 +447,7 @@ func _touch(player: Player) -> void:
 	if player.is_dashing:
 		_touch_wait = 0.55
 		return
-	var to := player.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, player.global_position)
 	if to.length() > hit_radius() + 1.6:
 		return
 	var out := to.normalized() if to.length() > 0.2 else Vector3.BACK

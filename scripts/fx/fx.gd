@@ -44,7 +44,7 @@ static func burst(from: Node, pos: Vector3, color: Color, amount: int = 24, spee
 		_debris_mesh.size = Vector3.ONE
 	var p := CPUParticles3D.new()
 	p.mesh = _debris_mesh
-	p.material_override = ShipMeshes.make_glow_material(color, 2.0)
+	p.material_override = MeshKit.glow(color, 2.0)
 	p.amount = amount
 	p.lifetime = 0.6
 	p.one_shot = true
@@ -80,10 +80,7 @@ static func ring(from: Node, pos: Vector3, color: Color, max_radius: float = 3.0
 	torus.rings = 24
 	torus.ring_segments = 4
 	mi.mesh = torus
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, 0.9)
+	var mat := MeshKit.light(Color(color.r * 2.0, color.g * 2.0, color.b * 2.0, 0.9))
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add(from, mi, pos + Vector3(0, 0.1, 0))
@@ -117,10 +114,7 @@ static func number(from: Node, pos: Vector3, value: float, color: Color = Color.
 static func afterimage(from: Node, mesh: Mesh, xform: Transform3D, color: Color, duration: float = 0.25) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color.r, color.g, color.b, 0.45)
+	var mat := MeshKit.light(Color(color.r, color.g, color.b, 0.45))
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add(from, mi, xform.origin)
@@ -139,10 +133,7 @@ static func spawn_marker(from: Node, pos: Vector3, duration: float) -> void:
 	torus.rings = 24
 	torus.ring_segments = 4
 	mi.mesh = torus
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1.6, 0.5, 0.25, 0.0)
+	var mat := MeshKit.light(Color(1.6, 0.5, 0.25, 0.0))
 	mi.material_override = mat
 	_add(from, mi, pos)
 	mi.scale = Vector3(2.5, 0.2, 2.5)
@@ -156,10 +147,7 @@ static func spawn_marker(from: Node, pos: Vector3, duration: float) -> void:
 static func beam(from: Node, a: Vector3, b: Vector3, color: Color, duration: float = 0.15, jagged: bool = false) -> void:
 	var root := Node3D.new()
 	_add(from, root, Vector3.ZERO)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, 1.0)
+	var mat := MeshKit.light(Color(color.r * 3.0, color.g * 3.0, color.b * 3.0, 1.0))
 	var steps := 5 if jagged else 1
 	var prev := a
 	for i in steps:
@@ -194,10 +182,7 @@ static func danger_zone(from: Node, pos: Vector3, radius: float, duration: float
 	for k in 2:
 		var mi := MeshInstance3D.new()
 		mi.mesh = disc_mesh
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1.7, 0.35, 0.15, 0.22 if k == 0 else 0.4)
+		var mat := MeshKit.light(Color(1.7, 0.35, 0.15, 0.22 if k == 0 else 0.4))
 		mi.material_override = mat
 		mi.position.y = 0.05 * k
 		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -242,20 +227,17 @@ static func warp(pos: Vector3, radius: float, strength: float, duration: float) 
 ## Pushes ships near an explosion away from it (no damage): blasts move the world.
 static func shockwave(from: Node, pos: Vector3, radius: float, strength: float, exclude: Node = null) -> void:
 	warp(pos, radius * 1.3, clampf(strength * 0.14, 0.6, 2.4), 0.45)
-	for n in from.get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e == exclude or e.is_dead:
+	for e in Enemy.alive(from):
+		if e == exclude:
 			continue
-		var d := e.global_position - pos
-		d.y = 0.0
+		var d := Geo.to(pos, e.global_position)
 		var l := d.length()
 		if l < 0.01 or l > radius:
 			continue
 		e.apply_central_impulse(d / l * strength * (1.0 - l / radius) * e.mass / e.knockback_resistance)
 	var player := Game.player as Player
 	if is_instance_valid(player):
-		var d := player.global_position - pos
-		d.y = 0.0
+		var d := Geo.to(pos, player.global_position)
 		var l := d.length()
 		if l > 0.01 and l < radius:
 			player.apply_push(d / l * strength * 0.6 * (1.0 - l / radius))

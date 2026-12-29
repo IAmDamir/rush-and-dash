@@ -85,14 +85,13 @@ func _update_look() -> void:
 ## True if a dash started now would hit it, or would be met by it: a rock on its way to the
 ## player shows the light early enough to act on it.
 func dash_meets(player: Player) -> bool:
-	if player.dash_hits_now(global_position, radius):
+	if player.strength.would_strike(global_position, radius):
 		return true
-	if player.is_dead or player.dash_energy < 1.0:
+	if player.is_dead or player.energy.charge < 1.0:
 		return false
-	var off := player.global_position - global_position
-	off.y = 0.0
+	var off := Geo.to(global_position, player.global_position)
 	var way := off.normalized()
-	if player.dash_aim().dot(-way) < 0.9:
+	if player.aim.dash_way().dot(-way) < 0.9:
 		return false
 	var gap := off.length() - radius - player.hull_length * 0.5
 	if hostile:
@@ -121,7 +120,7 @@ func hold() -> void:
 
 
 func carry_to(at: Vector3) -> void:
-	global_position = Vector3(at.x, 0.0, at.z)
+	global_position = Geo.flat(at)
 	_visual.rotation.y += 0.02
 
 
@@ -142,15 +141,13 @@ func _bruise(delta: float) -> void:
 	var boss := get_tree().get_first_node_in_group("boss") as TornBoss
 	if hostile and boss != null and is_instance_valid(player) and not player.is_dashing and boss.striking(player):
 		# The dash began on blue and ended a little short: the prow still sends it back.
-		var gap := global_position - player.global_position
-		gap.y = 0.0
+		var gap := Geo.to(player.global_position, global_position)
 		if gap.length() < radius + player.hull_length * 0.5 + 0.8:
-			player.strike_rock(self)
+			player.things.strike_rock(self)
 			return
 	if _bruise_wait > 0.0 or not is_instance_valid(player) or player.is_dead or player.is_invulnerable():
 		return
-	var off := player.global_position - global_position
-	off.y = 0.0
+	var off := Geo.to(global_position, player.global_position)
 	if off.length() > radius + 1.5:
 		return
 	if not hot and not hostile:
@@ -213,13 +210,11 @@ func _physics_process(delta: float) -> void:
 		return   # the boss's own throw spares its friends
 	if returned:
 		_fly_home()
-	var dir := Vector3(linear_velocity.x, 0.0, linear_velocity.z).normalized()
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or _hit.has(e.get_instance_id()):
+	var dir := Geo.flat(linear_velocity).normalized()
+	for e in Enemy.alive(self):
+		if _hit.has(e.get_instance_id()):
 			continue
-		var off := e.global_position - global_position
-		off.y = 0.0
+		var off := Geo.to(global_position, e.global_position)
 		if off.length() > radius + e.hit_radius() + 0.4:
 			continue
 		_smash(e, off.normalized(), dir)
@@ -232,8 +227,7 @@ func _physics_process(delta: float) -> void:
 		var r := n as FloatingRock
 		if r == self or r._gone or r.is_thrown():
 			continue
-		var off := r.global_position - global_position
-		off.y = 0.0
+		var off := Geo.to(global_position, r.global_position)
 		if off.length() < radius + r.radius + 0.4 and off.dot(dir) > 0.0:
 			r.punt(off)
 			linear_velocity *= 0.35
@@ -247,8 +241,7 @@ func _fly_home() -> void:
 	var boss := get_tree().get_first_node_in_group("boss") as Node3D
 	if boss == null:
 		return
-	var to := boss.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, boss.global_position)
 	linear_velocity = to.normalized() * RETURN_SPEED
 
 
@@ -266,7 +259,7 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	var at := e.global_position - to * e.hit_radius()
 	var player := Game.player as Player
 	if is_instance_valid(player):
-		player.stats["rock_hits"] = int(player.stats.get("rock_hits", 0)) + 1
+		player.count("rock_hits")
 	Fx.number(self, e.global_position, e.shown_damage(SHIP_DAMAGE), Color(1.0, 0.85, 0.4), true)
 	Fx.burst(self, at, Color(0.9, 0.85, 0.8), 16, 13.0, 0.18)
 	Fx.ring(self, at, Color(1.0, 0.85, 0.5), 3.4, 0.25)

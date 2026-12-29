@@ -1,7 +1,7 @@
 class_name Sectors
 extends RefCounted
 ## The three sectors of a run: name, colors of the world, and the hazard that turns up in
-## every fight there. The arena blends from one look to the next when the player flies on.
+## every fight there. World turns the look into light, ground and sky.
 
 enum Hazard { JET, VENTS, WEBS }
 
@@ -12,20 +12,25 @@ const TABLE := [
 		"hazard_desc": "Jet stream: dash along the wind lane to turn the wind and blow ships off the edge",
 		"look": {
 			"background": Color(0.10, 0.12, 0.24), "ambient": Color(0.55, 0.55, 0.75), "sun": Color(1.0, 0.88, 0.75),
-			"deep": Color(0.10, 0.12, 0.25), "mid": Color(0.38, 0.36, 0.58), "light": Color(0.95, 0.78, 0.70),
-			"vein": Color(0.0, 0.0, 0.0), "thread": Color(0.0, 0.0, 0.0),
-			"grid": Color(0.5, 0.5, 0.78), "edge": Color(1.05, 0.9, 1.35), "buoy": Color(2.0, 1.6, 1.1),
+			"deep_color": Color(0.10, 0.12, 0.25), "mid_color": Color(0.38, 0.36, 0.58), "light_color": Color(0.95, 0.78, 0.70),
+			"vein_color": Color(0.0, 0.0, 0.0), "thread_color": Color(0.0, 0.0, 0.0),
+			"ground_color": Color(0.30, 0.30, 0.50), "crack_color": Color(0.0, 0.0, 0.0),
+			"cover": 0.42, "haze": 1.0, "plates": 0.0, "weave": 0.0,
+			"grid_color": Color(0.5, 0.5, 0.78), "rim": Color(1.05, 0.9, 1.35), "buoy": Color(2.0, 1.6, 1.1),
 		},
 	},
 	{
 		"name": "EMBER REACH", "color": Color(1.0, 0.62, 0.35), "hazard": Hazard.VENTS,
-		"arrive": "Smoke over burning ground", "hazard_name": "FIRE VENTS",
-		"hazard_desc": "Fire vents: they glow, then erupt. Dash through one to roll its fire ahead of you",
+		"arrive": "Cold ash over buried fire", "hazard_name": "FIRE VENTS",
+		"hazard_desc": "Fire vents: a disc fills the vent, and when it is full the fire erupts. Dash through one to roll its fire ahead of you",
+		# Cold ash and stone: here red and orange belong to fire, shots and ships alone.
 		"look": {
-			"background": Color(0.09, 0.05, 0.05), "ambient": Color(0.72, 0.58, 0.55), "sun": Color(1.0, 0.76, 0.58),
-			"deep": Color(0.10, 0.045, 0.04), "mid": Color(0.27, 0.15, 0.13), "light": Color(0.52, 0.34, 0.27),
-			"vein": Color(0.62, 0.2, 0.07), "thread": Color(0.0, 0.0, 0.0),
-			"grid": Color(0.75, 0.42, 0.26), "edge": Color(1.5, 0.75, 0.35), "buoy": Color(2.0, 1.1, 0.5),
+			"background": Color(0.07, 0.08, 0.10), "ambient": Color(0.62, 0.64, 0.70), "sun": Color(1.0, 0.90, 0.80),
+			"deep_color": Color(0.05, 0.055, 0.075), "mid_color": Color(0.17, 0.18, 0.21), "light_color": Color(0.42, 0.42, 0.45),
+			"vein_color": Color(0.30, 0.10, 0.05), "thread_color": Color(0.0, 0.0, 0.0),
+			"ground_color": Color(0.15, 0.17, 0.20), "crack_color": Color(1.0, 0.36, 0.1),
+			"cover": 0.92, "haze": 0.0, "plates": 1.0, "weave": 0.0,
+			"grid_color": Color(0.46, 0.50, 0.58), "rim": Color(1.25, 1.2, 1.15), "buoy": Color(1.8, 1.5, 1.2),
 		},
 	},
 	{
@@ -34,9 +39,11 @@ const TABLE := [
 		"hazard_desc": "Sling webs: dash through one to fly 60% further at full strength, or knock a ship into it",
 		"look": {
 			"background": Color(0.02, 0.05, 0.07), "ambient": Color(0.5, 0.62, 0.7), "sun": Color(0.82, 0.95, 1.0),
-			"deep": Color(0.01, 0.035, 0.055), "mid": Color(0.04, 0.15, 0.17), "light": Color(0.22, 0.45, 0.42),
-			"vein": Color(0.0, 0.0, 0.0), "thread": Color(0.1, 0.42, 0.36),
-			"grid": Color(0.28, 0.66, 0.46), "edge": Color(0.6, 1.4, 0.85), "buoy": Color(0.85, 1.9, 1.15),
+			"deep_color": Color(0.01, 0.035, 0.055), "mid_color": Color(0.04, 0.15, 0.17), "light_color": Color(0.22, 0.45, 0.42),
+			"vein_color": Color(0.0, 0.0, 0.0), "thread_color": Color(0.1, 0.42, 0.36),
+			"ground_color": Color(0.035, 0.10, 0.115), "crack_color": Color(0.0, 0.0, 0.0),
+			"cover": 0.72, "haze": 0.0, "plates": 0.0, "weave": 1.0,
+			"grid_color": Color(0.28, 0.66, 0.46), "rim": Color(0.6, 1.4, 0.85), "buoy": Color(0.85, 1.9, 1.15),
 		},
 	},
 ]
@@ -45,10 +52,3 @@ const TABLE := [
 static func info(sector: int) -> Dictionary:
 	return TABLE[clampi(sector, 0, TABLE.size() - 1)]
 
-
-## A look between two sectors, for the flight from one to the other.
-static func blend(from: Dictionary, to: Dictionary, t: float) -> Dictionary:
-	var out := {}
-	for key: String in to:
-		out[key] = (from[key] as Color).lerp(to[key], t)
-	return out

@@ -16,7 +16,7 @@ var _done: bool = false
 
 
 func _ready() -> void:
-	var center := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var center := Geo.flat(player.global_position)
 	var spots := _spots(center, offers.size())
 	for i in offers.size():
 		var orb := EncounterOrb.new()
@@ -77,8 +77,7 @@ func _update_focus() -> void:
 	var best: EncounterOrb = null
 	var best_score := INF
 	for orb in _orbs:
-		var to := orb.global_position - player.global_position
-		to.y = 0.0
+		var to := Geo.to(player.global_position, orb.global_position)
 		var facing := player.get_forward().dot(to.normalized())
 		var score := to.length() * (2.2 - 1.6 * facing)
 		if score < best_score:

@@ -27,8 +27,8 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var hull := ShipMeshes.build_mine_layer(_visual, hull_radius, hull_height)
-	_hull_material = hull.material_override
+	var hull := ShipMeshes.build_mine_layer(visual, hull_radius, hull_height)
+	look.hull_material = hull.material_override
 
 
 func _pick_waypoint() -> void:
@@ -42,15 +42,13 @@ func _pick_waypoint() -> void:
 
 
 func _ai(delta: float) -> void:
-	var to_wp := _waypoint - global_position
-	to_wp.y = 0.0
+	var to_wp := Geo.to(global_position, _waypoint)
 	if to_wp.length() < 2.0:
 		_pick_waypoint()
 	var desired := to_wp.normalized() * move_speed
 	var player := Game.player as Player
 	if is_instance_valid(player) and not player.is_dead:
-		var away := global_position - player.global_position
-		away.y = 0.0
+		var away := Geo.to(player.global_position, global_position)
 		if away.length() < keep_away:
 			desired += away.normalized() * move_speed * 1.2
 	_steer(desired, 2.0)

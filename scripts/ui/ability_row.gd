@@ -4,7 +4,7 @@ extends Control
 ##  - with a cooldown: lit while it is ready, dim with a filling ring while it recharges
 ##  - for a time: the ring drains, and the sign blinks before the ability ends
 ##  - with stacks: the count is written on it
-## What each sign says comes from Player.ability_states(). Nothing shows for other upgrades.
+## What each sign says comes from the AbilityStates component of the player. Nothing shows for other upgrades.
 
 const SIDE := 32.0
 const GAP := 6.0
@@ -22,8 +22,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var states: Array[Dictionary] = []
-	if cam != null and is_instance_valid(player) and not player.is_dead and player.gauge_shown():
-		states = player.ability_states()
+	if cam != null and is_instance_valid(player) and not player.is_dead and player.look.gauge.visible:
+		states = player.abilities.all()
 	var seen := {}
 	for s in states:
 		seen[s.id] = true
@@ -94,7 +94,7 @@ class Chip extends Control:
 			var line := tint.lerp(Color.WHITE, 0.85 * _pop) if state.ready or state.active else Color(0.62, 0.68, 0.78)
 			draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * share, 40, line, 3.0, true)
 		if int(state.count) > 0:
-			var text := "%d/%d" % [state.count, state.max] if int(state.max) > 0 else str(state.count)
+			var text := "%d/%d" % [state.count, state.max] if int(state.max) > 0 else str(state.count) + str(state.get("unit", ""))
 			var font := get_theme_default_font()
 			var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 			var at := Vector2(c.x - w * 0.5, SIDE + 13.0)

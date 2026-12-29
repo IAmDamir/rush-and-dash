@@ -15,12 +15,7 @@ func _ready() -> void:
 	var shape := SphereShape3D.new()
 	shape.radius = 0.45
 	$CollisionShape3D.shape = shape
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.2, 0.2, 2.2)
-	mi.mesh = bm
-	mi.material_override = ShipMeshes.make_glow_material(Color(0.5, 1.0, 0.4), 3.0)
-	add_child(mi)
+	MeshKit.box(self, Vector3(0.2, 0.2, 2.2), Vector3.ZERO, MeshKit.glow(Color(0.5, 1.0, 0.4), 3.0))
 	body_entered.connect(_on_body_entered)
 
 
@@ -44,7 +39,7 @@ func _on_body_entered(body: Node) -> void:
 		return
 	if not is_instance_valid(source) or source.is_dead:
 		return
-	player.apply_tether(source, tether_duration)
+	player.tether.hook(source, tether_duration)
 	source.on_tether_attached(player)
 	Fx.burst(self, global_position, Color(0.5, 1.0, 0.4), 10, 7.0, 0.12)
 	queue_free()

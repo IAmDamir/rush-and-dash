@@ -181,10 +181,16 @@ def effects():
                               np.tanh(saw(sweep(45, 300, 0.42)) * 1.5) * np.linspace(0.1, 1, len(sweep(45, 300, 0.42))) * 0.5,
                               late(tone(110, 0.5, 6, ((1, 0.9), (2, 0.5), (3, 0.3))), 0.4)), 0.5, 0.25)
 
+    # The jump between two sectors: the ground crumbles away upward, then the next one drops into place.
+    crumbs = [late(tone(midi(n), 0.16, 26, BELL) * (0.5 - 0.02 * i), 0.055 * i) for i, n in enumerate((57, 64, 60, 67, 62, 71, 66, 74, 69, 78, 73, 81))]
+    fx["dissolve"] = room(mix(*crumbs, moving_low(noise(1.1), 400, 5200) * swell(1.1, 0.7) * 0.4, np.sin(sweep(60, 210, 1.0)) * swell(1.0, 0.8) * 0.5), 0.8, 0.35)
+    fx["arrive"] = room(mix(np.sin(sweep(130, 38, 0.8)) * decay(0.8, 4) * 1.1, moving_low(noise(1.2), 5200, 300) * decay(1.2, 3) * 0.6,
+                            *[late(tone(midi(n), 0.9, 4.5, BELL) * 0.4, 0.07 * i) for i, n in enumerate((62, 69, 74, 81))]), 0.9, 0.35)
+
     # Loudness: the level each effect should have next to the others (RMS of its loudest 100 ms).
     level = {"hover": -34, "click": -27, "ready": -31, "refund": -28, "chain": -26, "shot": -29, "thrust": -26, "mark": -27, "heal": -26,
              "perfect": -16, "explosion": -14, "mine": -15, "thunder": -15, "boss": -17, "hurt": -17, "kill": -18, "dash": -21,
-             "wind": -26, "empty": -25, "win": -19, "lose": -19, "warn": -22, "low_hull": -25, "clash": -13, "tear": -16, "power_down": -18, "power_up": -21, "hit": -21, "kill_small": -21}
+             "wind": -26, "dissolve": -20, "arrive": -17, "empty": -25, "win": -19, "lose": -19, "warn": -22, "low_hull": -25, "clash": -13, "tear": -16, "power_down": -18, "power_up": -21, "hit": -21, "kill_small": -21}
     out = os.path.join(ROOT, "sfx")
     os.makedirs(out, exist_ok=True)
     for name, x in fx.items():

@@ -53,7 +53,7 @@ var _lock_time: float = 0.4
 var _charges_left: int = 0
 var _met: bool = false               ## this charge has already met the player
 var _charge_hits: Dictionary = {}
-var _lane: MeshInstance3D
+var _lane: WarningLane
 var _bow_waves: Array[MeshInstance3D] = []   ## one per guard layer
 var _bow_wave_mat: StandardMaterial3D
 var _guard_plates: Array = []        ## one pair of prow plates per guard layer
@@ -73,12 +73,12 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var model := ShipMeshes.build_dreadnought(_visual, hull_length, hull_width, hull_height)
-	_hull_material = model.hull_mat
+	var model := BossMeshes.build_dreadnought(visual, hull_length, hull_width, hull_height)
+	look.hull_material = model.hull_mat
 	_shells = model.shells
 	for i in Part.size():
 		var part: Dictionary = model.parts[i]
-		_add_part(_visual, part.pos, 1.6 if i == Part.CORE else 1.25, core_health if i == Part.CORE else part_health,
+		parts.add(visual, part.pos, 1.6 if i == Part.CORE else 1.25, core_health if i == Part.CORE else part_health,
 			part.nodes, part.glow, hull_height * 1.4)
 
 
@@ -107,33 +107,22 @@ func fight_text() -> String:
 	return ["DREADNOUGHT", "BOW AND ENGINES OPEN", "REACTOR OPEN"][phase] + "  ·  DASH INTO ITS CHARGE"
 
 
-func _current_look() -> StringName:
-	return &"charging" if mode == Mode.FIGHT and state == State.CHARGE else super._current_look()
+func current_look() -> StringName:
+	return &"charging" if mode == Mode.FIGHT and state == State.CHARGE else super.current_look()
 
 
 func _tear(i: int) -> void:
 	super._tear(i)
 	if i != Part.CORE:
-		_burn_stump(_parts[i].pos)
+		_burn_stump(parts.list[i].pos)
 
 
 func _burn_stump(at: Vector3) -> void:
-	var scar := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.5
-	disc.bottom_radius = 0.7
-	disc.height = 0.16
-	disc.radial_segments = 7
-	scar.mesh = disc
-	scar.material_override = ShipMeshes.make_glow_material(Color(0.8, 0.2, 0.05), 0.8)
-	scar.position = Vector3(at.x, hull_height * 0.5 + 0.06, at.z)
-	_visual.add_child(scar)
+	var scar := MeshKit.cylinder(visual, 0.5, 0.7, 0.16, Vector3(at.x, hull_height * 0.5 + 0.06, at.z), MeshKit.glow(Color(0.8, 0.2, 0.05), 0.8), 7)
 	var smoke := CPUParticles3D.new()
 	var bit := BoxMesh.new()
 	bit.size = Vector3.ONE * 0.22
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mat := MeshKit.light(Color.WHITE)
 	mat.vertex_color_use_as_albedo = true
 	bit.material = mat
 	smoke.mesh = bit
@@ -150,7 +139,7 @@ func _burn_stump(at: Vector3) -> void:
 	fade.set_color(1, Color(0.2, 0.14, 0.16, 0.0))
 	smoke.color_ramp = fade
 	smoke.position = scar.position
-	_visual.add_child(smoke)
+	visual.add_child(smoke)
 
 # --- The fight -------------------------------------------------------------------------
 
@@ -171,15 +160,15 @@ func _show(delta: float) -> void:
 	# The broken ship lists: it sinks a little, so the player flies over its deck.
 	var run := mode == Mode.RUN
 	var sink := -1.3 if run else (-0.5 if mode == Mode.STAGGER else 0.0)
-	_visual.position.y = move_toward(_visual.position.y, sink, delta * (14.0 if run else 3.0))
-	_visual.rotation.z = move_toward(_visual.rotation.z, 0.05 if run else (0.09 if mode == Mode.STAGGER else 0.0), delta * 0.4)
-	var core: Dictionary = _parts[Part.CORE]
-	_parts[Part.MORTAR].lit = Color(1.0, 0.35, 0.15) * (3.5 if _mortar_timer < 0.6 else 0.6)
+	visual.position.y = move_toward(visual.position.y, sink, delta * (14.0 if run else 3.0))
+	visual.rotation.z = move_toward(visual.rotation.z, 0.05 if run else (0.09 if mode == Mode.STAGGER else 0.0), delta * 0.4)
+	var core := parts.list[Part.CORE]
+	parts.list[Part.MORTAR].lit = Color(1.0, 0.35, 0.15) * (3.5 if _mortar_timer < 0.6 else 0.6)
 	if phase == 2:
 		# Swells right before it spits a ring of shots.
-		var soon := clampf(1.0 - _burst_timer / 0.5, 0.0, 1.0) if mode == Mode.FIGHT and state == State.DRIFT and _quiet <= 0.0 else 0.0
+		var soon := clampf(1.0 - _burst_timer / 0.5, 0.0, 1.0) if mode == Mode.FIGHT and state == State.DRIFT and not guns.is_quiet() else 0.0
 		core.lit = Color(1.0, 0.45, 0.15) * lerpf(2.5 + 0.5 * sin(_age * 6.0), 7.0, soon)
-	_guard_glow.albedo_color = Color(1.0, 0.5, 0.2) * 2.6 * _power
+	_guard_glow.albedo_color = Color(1.0, 0.5, 0.2) * 2.6 * power.level
 
 
 func _resume() -> void:
@@ -195,9 +184,9 @@ func _again() -> void:
 
 func _on_stage(_player: Player) -> void:
 	_solid(false)
-	_break_armor_layer(_shells[phase - 1])
+	armor.break_off(_shells[phase - 1])
 	# Less armor, more heat: the bare frame glows through.
-	_hull_material.albedo_color = [Color(0.36, 0.3, 0.34), Color(0.4, 0.25, 0.26), Color(0.44, 0.19, 0.17)][phase]
+	look.hull_material.albedo_color = [Color(0.36, 0.3, 0.34), Color(0.4, 0.25, 0.26), Color(0.44, 0.19, 0.17)][phase]
 
 
 func _on_dying() -> void:
@@ -218,38 +207,36 @@ func _enter(next: State, duration: float) -> void:
 
 func _enter_drift(duration: float) -> void:
 	# Every engine that still runs gives the later stages one more charge in a row.
-	_charges_left = [1, 1 + maxi(alive_of([Part.ENGINE_L, Part.ENGINE_R]) - 1, 0), 2][phase]
+	_charges_left = [1, 1 + maxi(parts_left([Part.ENGINE_L, Part.ENGINE_R]) - 1, 0), 2][phase]
 	_enter(State.DRIFT, duration)
 
 
 ## Between charges: keeps its distance and uses whatever weapons it still has.
 func _drift(delta: float, player: Player) -> void:
-	var away := global_position - player.global_position
-	away.y = 0.0
+	var away := Geo.to(player.global_position, global_position)
 	away = away.normalized() if away.length() > 0.1 else Vector3.BACK
 	# Far enough back that its bow starts well clear of the player.
 	var spot := (player.global_position + away * (hull_length * NOSE + 13.0)).limit_length(Game.ARENA_RADIUS - 8.0)
-	var to_spot := spot - global_position
-	to_spot.y = 0.0
+	var to_spot := Geo.to(global_position, spot)
 	_steer(to_spot.limit_length(1.0) * move_speed, 1.6)
 
-	if _quiet > 0.0:
+	if guns.is_quiet():
 		_face(player.global_position, turn_rate * 2.0)
 		if _state_left <= 0.0:
 			_begin_aim()
 		return
-	if alive(Part.MORTAR):
+	if has_part(Part.MORTAR):
 		_mortar_timer -= delta
 		if _mortar_timer <= 0.0:
 			_mortar_timer = mortar_interval
 			_mortars(player)
-	if alive(Part.BRIDGE):
+	if has_part(Part.BRIDGE):
 		_drone_timer -= delta
 		if _drone_timer <= 0.0:
 			_drone_timer = drone_interval
 			_launch_drones()
-	var guns := phase == 0 and (alive(Part.BATTERY_L) or alive(Part.BATTERY_R))
-	if guns and _state_left > 1.0:
+	var has_guns := phase == 0 and (has_part(Part.BATTERY_L) or has_part(Part.BATTERY_R))
+	if has_guns and _state_left > 1.0:
 		_gun_ai(delta, -away)
 	else:
 		_face(player.global_position, turn_rate * 2.0)
@@ -262,18 +249,18 @@ func _drift(delta: float, player: Player) -> void:
 func _gun_ai(delta: float, dir: Vector3) -> void:
 	var right := global_basis.x
 	var use: int = Part.BATTERY_R if right.dot(dir) >= 0.0 else Part.BATTERY_L
-	if not alive(use):
+	if not has_part(use):
 		use = Part.BATTERY_L if use == Part.BATTERY_R else Part.BATTERY_R
 	var side := 1.0 if use == Part.BATTERY_R else -1.0
 	_face(global_position + Vector3(dir.z, 0.0, -dir.x) * side * 10.0, turn_rate * 1.3)
 	_broadside_timer -= delta
-	_parts[use].lit = Color(1.0, 0.4, 0.2) * lerpf(0.6, 5.0, clampf(1.0 - _broadside_timer / 0.8, 0.0, 1.0))
+	parts.list[use].lit = Color(1.0, 0.4, 0.2) * lerpf(0.6, 5.0, clampf(1.0 - _broadside_timer / 0.8, 0.0, 1.0))
 	if _broadside_timer > 0.0:
 		return
 	_broadside_timer = broadside_interval
 	var out := right * side
 	for k in 7:
-		_fire_bullet(point_position(use) + out * 1.4, out.rotated(Vector3.UP, deg_to_rad(-39.0 + 13.0 * k)), 11.0, 9.0)
+		guns.fire(point_position(use) + out * 1.4, out.rotated(Vector3.UP, deg_to_rad(-39.0 + 13.0 * k)), 11.0, 9.0)
 	Sound.play(&"broadside", point_position(use))
 	Fx.flash(self, point_position(use), HOT, 5.0, 11.0, 0.25)
 	Game.shake(0.2)
@@ -288,17 +275,17 @@ func _bow_fire(delta: float, player: Player) -> void:
 		return
 	if phase == 2:
 		_burst_timer = 1.15
-		_ring_volley(12, global_position)
+		guns.ring_volley(12, global_position)
 		return
 	_burst_timer = 0.8
 	for i: int in [Part.BOW_GUN_L, Part.BOW_GUN_R]:
-		if not alive(i):
+		if not has_part(i):
 			continue
 		var from := point_position(i) + _forward() * 3.0
 		var aim := player.global_position - from
 		var lean := -7.0 if i == Part.BOW_GUN_L else 7.0
 		for k in 2:
-			_fire_bullet(from, aim.rotated(Vector3.UP, deg_to_rad(lean + 9.0 * (float(k) - 0.5))), 13.0, 8.0)
+			guns.fire(from, aim.rotated(Vector3.UP, deg_to_rad(lean + 9.0 * (float(k) - 0.5))), 13.0, 8.0)
 
 
 ## Shells land where the player is heading, after a clear warning.
@@ -310,7 +297,7 @@ func _mortars(player: Player) -> void:
 			var a := randf() * TAU
 			at = player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(3.5, 6.5)
 		at.y = 0.0
-		_shell_at(at.limit_length(Game.ARENA_RADIUS - 2.0), 1.0 + 0.15 * k)
+		guns.shell_at(at.limit_length(Game.ARENA_RADIUS - 2.0), 1.0 + 0.15 * k)
 
 
 ## Up to max_drones at a time, sent out sideways while the bridge stands.
@@ -326,7 +313,7 @@ func _launch_drones() -> void:
 		var out := global_basis.x * (1.0 if i % 2 == 0 else -1.0)
 		var p := global_position + out * (6.5 + 0.8 * i) + global_basis.z * 3.0
 		p.y = 0.0
-		var drone := arena.spawn_enemy_now(load(DRONE_PATH), p.limit_length(Game.ARENA_RADIUS - 2.0))
+		var drone := arena.spawner.spawn(load(DRONE_PATH), p.limit_length(Game.ARENA_RADIUS - 2.0))
 		drone.linear_velocity = out * 9.0
 
 
@@ -345,7 +332,7 @@ func _aim(player: Player) -> void:
 	var back := -_forward() * 7.0 if global_position.length() < Game.ARENA_RADIUS - 6.0 else Vector3.ZERO
 	_steer(back, 3.0)
 	if _state_left > _lock_time:
-		var engines := int(alive(Part.ENGINE_L)) + int(alive(Part.ENGINE_R))
+		var engines := int(has_part(Part.ENGINE_L)) + int(has_part(Part.ENGINE_R))
 		_face(player.global_position, 1.7 + 0.5 * engines)
 	else:
 		angular_velocity.y = 0.0
@@ -382,9 +369,8 @@ func _charge(player: Player) -> void:
 			player.apply_push(_aside(player, global_position, forward) * 22.0)
 	if mode != Mode.FIGHT:
 		return
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e == self or e.is_dead or _charge_hits.has(e.get_instance_id()) or not _hull_covers(e.global_position, 0.6):
+	for e in Enemy.alive(self):
+		if e == self or _charge_hits.has(e.get_instance_id()) or not _hull_covers(e.global_position, 0.6):
 			continue
 		_charge_hits[e.get_instance_id()] = true
 		e.take_ram(60.0, forward * 24.0)
@@ -395,37 +381,35 @@ func _charge(player: Player) -> void:
 
 ## Bow against prow. Only a dash that comes head-on is a clash; one from the side just passes.
 func _meet(player: Player, forward: Vector3) -> void:
-	var dir := player.dash_direction()
+	var dir := player.dash.direction
 	if dir.dot(forward) > -0.6:
 		return
 	var tip := player.global_position + dir * player.hull_length * 0.5
-	var rel := tip - nose()
-	rel.y = 0.0
+	var rel := Geo.to(nose(), tip)
 	var ahead := rel.dot(forward)
 	if ahead > 1.4 or ahead < -5.0 or (rel - forward * ahead).length() > clash_reach:
 		return
 	_met = true
-	if _began_blue or player.dash_tip_strength() >= clash_strength:
+	if _began_blue or player.dash.tip_strength() >= clash_strength:
 		_solid(false)
 		linear_velocity = -forward * (30.0 if guard > 1 else 3.0)
 		_land_clash(player, nose(), forward)
 	else:   # too weak: the bow throws the ship aside
-		_spoil_clash(player, tip, "TOO LATE" if player.dash_progress() < 0.5 else "TOO EARLY", _aside(player, global_position, forward) * 26.0)
+		_spoil_clash(player, tip, "TOO LATE" if player.dash.progress() < 0.5 else "TOO EARLY", _aside(player, global_position, forward) * 26.0)
 
 
 ## True while a dash started right now would meet the bow with its strong part.
 func clash_now(player: Player) -> bool:
 	if mode != Mode.FIGHT or state == State.DRIFT or _met:
 		return false
-	var rel := player.global_position - nose()
-	rel.y = 0.0
+	var rel := Geo.to(nose(), player.global_position)
 	var f := _forward()
 	var gap := rel.dot(f) - player.hull_length * 0.5
 	if gap <= 0.0 or (rel - f * rel.dot(f)).length() > clash_reach:
 		return false
 	var speed := charge_speed[phase] * (1.0 + rally_haste * rally)
 	# Where bow and prow would meet, as a share of the dash.
-	var share := gap * player.dash_speed / (player.dash_speed + speed) / player.predicted_dash_length()
+	var share := gap * player.dash.speed / (player.dash.speed + speed) / player.strength.reach()
 	if state == State.AIM:
 		return _state_left + gap / speed < MIN_BLUE
 	return share > 0.05 and (share < 0.82 or gap / speed < MIN_BLUE)
@@ -441,7 +425,7 @@ func _crash(bow: Vector3) -> void:
 	Fx.flash(self, bow, Color(0.6, 0.85, 1.0), 9.0, 16.0, 0.5)
 	Game.shake(0.8)
 	if phase == 2:
-		_ring_volley(16, global_position)
+		guns.ring_volley(16, global_position)
 	if _charges_left > 0:
 		_begin_aim()
 		return
@@ -472,7 +456,7 @@ func _hull_covers(at: Vector3, margin: float) -> bool:
 
 
 func _build_lane() -> void:
-	_lane = _new_lane()
+	_lane = WarningLane.put_on(self)
 	# The guard: glowing chevrons ahead of the bow, one for every layer that still stands.
 	_bow_wave_mat = StandardMaterial3D.new()
 	_bow_wave_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -480,16 +464,10 @@ func _build_lane() -> void:
 	_bow_wave_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	for k in 3:
 		var wave := MeshInstance3D.new()
-		_visual.add_child(wave)
+		visual.add_child(wave)
 		for side: float in [-1.0, 1.0]:
-			var arm := MeshInstance3D.new()
-			var bar := BoxMesh.new()
-			bar.size = Vector3(0.42, 0.5, 4.0)
-			arm.mesh = bar
-			arm.material_override = _bow_wave_mat
-			arm.position = Vector3(side * 1.05, 0.4, 1.7)
+			var arm := MeshKit.box(wave, Vector3(0.42, 0.5, 4.0), Vector3(side * 1.05, 0.4, 1.7), _bow_wave_mat)
 			arm.rotation.y = side * 0.52
-			wave.add_child(arm)
 		wave.position = Vector3(0.0, 0.0, -hull_length * NOSE - 0.6 - 1.15 * k)
 		wave.visible = false
 		_bow_waves.append(wave)
@@ -498,7 +476,7 @@ func _build_lane() -> void:
 ## The lane from the bow to the arena edge, blue for the moment in which a dash into it is a clash.
 func _show_lane(player: Player) -> void:
 	var bow := nose()
-	_lay_lane(_lane, bow, _forward(), _to_edge(bow, _forward()), hull_width * 0.8,
+	_lane.lay(bow, _forward(), Geo.to_edge(bow, _forward()), hull_width * 0.8,
 		state == State.CHARGE or _state_left <= _lock_time, 1.0 if clash_now(player) else 0.0)
 
 
@@ -517,10 +495,10 @@ func _hide_bow_waves() -> void:
 ## Guard layers are plates on the prow. A clash rips the foremost pair off, new ones slide out.
 func _show_guard() -> void:
 	if _guard_glow == null:
-		_guard_glow = ShipMeshes.make_glow_material(Color(1.0, 0.5, 0.2), 2.6)
-		_plate_mat = ShipMeshes.make_material(Color(0.62, 0.55, 0.56))
+		_guard_glow = MeshKit.glow(Color(1.0, 0.5, 0.2), 2.6)
+		_plate_mat = MeshKit.solid(Color(0.62, 0.55, 0.56))
 	while _guard_plates.size() > guard:
-		_break_armor_layer(_guard_plates.pop_back())
+		armor.break_off(_guard_plates.pop_back())
 	while _guard_plates.size() < guard:
 		# The last one added sits foremost, and goes first.
 		var f := 0.2 + 0.19 * float(guard_layers[2] - 1 - _guard_plates.size())
@@ -541,9 +519,9 @@ func _show_guard() -> void:
 			var spot := Vector3(side * (hull_width * 0.5 * f + 0.25), 0.1, (f - NOSE) * hull_length)
 			plate.rotation.y = side * atan(hull_width * 0.5 / hull_length)
 			plate.position = spot - Vector3(side * 0.9, 0.5, 0.0)
-			_visual.add_child(plate)
+			visual.add_child(plate)
 			var tw := plate.create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 			tw.tween_property(plate, "position", spot, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 			pair.append(plate)
 		_guard_plates.append(pair)
-	StateLook.apply(_visual, look)
+	StateLook.apply(visual, look.state)

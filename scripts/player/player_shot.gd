@@ -22,8 +22,8 @@ static func fire(from: Node, at: Vector3, shot_velocity: Vector3, shot_damage: f
 	s.color = tint
 	s.avoid = skip
 	from.get_tree().current_scene.add_child(s)
-	s.global_position = Vector3(at.x, 0.0, at.z)
-	s.rotation.y = atan2(-shot_velocity.x, -shot_velocity.z)
+	s.global_position = Geo.flat(at)
+	s.rotation.y = Geo.yaw(shot_velocity)
 	s.reset_physics_interpolation()
 	return s
 
@@ -32,7 +32,7 @@ func _ready() -> void:
 	add_to_group("glows")
 	var mi := MeshInstance3D.new()
 	mi.mesh = ShipMeshes.wedge_mesh(1.7, 0.42, 0.3)
-	mi.material_override = ShipMeshes.make_glow_material(color, 1.7)
+	mi.material_override = MeshKit.glow(color, 1.7)
 	add_child(mi)
 
 
@@ -47,15 +47,13 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	if is_instance_valid(homing) and not homing.is_dead:
-		var to := homing.global_position - global_position
-		to.y = 0.0
+		var to := Geo.to(global_position, homing.global_position)
 		velocity = velocity.slerp(to.normalized() * velocity.length(), minf(12.0 * delta, 1.0))
-		rotation.y = atan2(-velocity.x, -velocity.z)
+		rotation.y = Geo.yaw(velocity)
 	var from := global_position
 	global_position += velocity * delta
-	for n in get_tree().get_nodes_in_group("enemies"):
-		var e := n as Enemy
-		if e == null or e.is_dead or e == avoid or _struck.has(e.get_instance_id()):
+	for e in Enemy.alive(self):
+		if e == avoid or _struck.has(e.get_instance_id()):
 			continue
 		var near := Geometry3D.get_closest_point_to_segment(e.global_position, from, global_position)
 		if near.distance_to(e.global_position) < e.hit_radius() + RADIUS:

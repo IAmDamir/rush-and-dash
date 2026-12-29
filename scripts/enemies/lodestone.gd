@@ -34,7 +34,7 @@ var state: State = State.ORBIT
 
 var _held: Array[Dictionary] = []             ## {rock, a, r}: angle and distance on the ring
 var _aimed: Array[Dictionary] = []            ## {rock, left, dir, lane}: about to be thrown
-var _spare_lanes: Array[MeshInstance3D] = []
+var _spare_lanes: Array[WarningLane] = []
 var _state_left: float = 1.8
 var _turn: float = 0.0
 var _spin: float = 0.5
@@ -69,17 +69,17 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var model := ShipMeshes.build_lodestone(_visual, CORE_RADIUS)
-	_hull_material = model.hull_mat
+	var model := BossMeshes.build_lodestone(visual, CORE_RADIUS)
+	look.hull_material = model.hull_mat
 	_poles = model.poles
 	_frame = Node3D.new()
-	_visual.add_child(_frame)
-	for part in ShipMeshes.build_lodestone_parts(_frame, OUTER, INNER, TINT):
-		_add_part(_frame, part.pos, 1.35 if _parts.size() < 4 else 1.25, part_health, part.nodes, part.glow, 1.7)
-	_add_part(_visual, Vector3.ZERO, 1.6, core_health, [], model.core_mat, 1.9)
-	_hoop_mat = ShipMeshes.make_glow_material(TINT, 1.6)
+	visual.add_child(_frame)
+	for part in BossMeshes.build_lodestone_parts(_frame, OUTER, INNER, TINT):
+		parts.add(_frame, part.pos, 1.35 if parts.list.size() < 4 else 1.25, part_health, part.nodes, part.glow, 1.7)
+	parts.add(visual, Vector3.ZERO, 1.6, core_health, [], model.core_mat, 1.9)
+	_hoop_mat = MeshKit.glow(TINT, 1.6)
 	for k in 3:
-		_hoops.append(_new_hoop(_visual, 2.3 + 0.4 * k, 1.0 - 0.25 * k, _hoop_mat))
+		_hoops.append(BossMeshes.guard_hoop(visual, 2.3 + 0.4 * k, 1.0 - 0.25 * k, _hoop_mat))
 
 
 # --- What the player and HUD ask ----------------------------------------------------------------
@@ -105,10 +105,10 @@ func fight_text() -> String:
 	return ["THE LODESTONE", "COILS OPEN", "CORE OPEN"][phase] + "  ·  DASH ITS ROCKS BACK"
 
 
-func _current_look() -> StringName:
+func current_look() -> StringName:
 	if mode == Mode.FIGHT and state != State.ORBIT:
 		return &"magnetized"
-	return super._current_look()
+	return super.current_look()
 
 
 ## True while a rock it threw is in reach of a dash: the rock itself shows the light.
@@ -128,7 +128,7 @@ func on_rock(rock: FloatingRock, dir: Vector3) -> bool:
 	if not is_instance_valid(player) or mode == Mode.BREAKING or mode == Mode.DYING:
 		return true
 	var at := rock.global_position
-	player.stats["rock_hits"] = int(player.stats.get("rock_hits", 0)) + 1
+	player.count("rock_hits")
 	Fx.burst(self, at, Color(0.9, 0.85, 0.8), 30, 16.0, 0.3)
 	Fx.warp(at, 9.0, 1.6, 0.4)
 	Game.shake(0.5)
@@ -148,14 +148,13 @@ func on_rock(rock: FloatingRock, dir: Vector3) -> bool:
 # --- The fight ----------------------------------------------------------------------------------------
 
 func _rocks_wanted() -> int:
-	return [maxi(alive_of([0, 1, 2, 3]), 2), 1 + maxi(alive_of([4, 5, 6]), 1), 3][phase]
+	return [maxi(parts_left([0, 1, 2, 3]), 2), 1 + maxi(parts_left([4, 5, 6]), 1), 3][phase]
 
 
 func _fight(delta: float, player: Player) -> void:
 	_state_left -= delta
 	_stun_ready -= delta
-	var to := player.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, player.global_position)
 	match state:
 		State.ORBIT:
 			var want := 17.0
@@ -195,7 +194,7 @@ func _again() -> void:
 
 func _attack() -> void:
 	_attacks += 1
-	if _attacks % 3 == 0 and phase < 2 and alive_of([4, 5, 6]) > 0:
+	if _attacks % 3 == 0 and phase < 2 and parts_left([4, 5, 6]) > 0:
 		_call_back()
 		_enter(State.SPREAD, 2.6)
 		Sound.play(&"warn", global_position)
@@ -268,7 +267,7 @@ func _hurl(delta: float, player: Player) -> void:
 		for i in _held.size():
 			if (_held[i].rock as Node3D).global_position.distance_to(player.global_position) < (_held[pick].rock as Node3D).global_position.distance_to(player.global_position):
 				pick = i
-		var lane: MeshInstance3D = _spare_lanes.pop_back() if not _spare_lanes.is_empty() else _new_lane()
+		var lane: WarningLane = _spare_lanes.pop_back() if not _spare_lanes.is_empty() else WarningLane.put_on(self)
 		_aimed.append({"rock": _held.pop_at(pick).rock, "left": aim_time[phase] * (0.8 if rally > 0 else 1.0), "dir": Vector3.FORWARD, "lane": lane, "side": 1.0 if _to_throw % 2 == 0 else -1.0})
 		Sound.play(&"warn", global_position)
 	for a in _aimed.duplicate():
@@ -287,7 +286,7 @@ func _hurl(delta: float, player: Player) -> void:
 			var aim := player.global_position + player.velocity.limit_length(12.0) * 0.25 - rock.global_position
 			aim.y = 0.0
 			a.dir = aim.normalized()
-		_lay_lane(a.lane, rock.global_position, a.dir, _to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < 0.25)
+		a.lane.lay(rock.global_position, a.dir, Geo.to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < 0.25)
 		rock.hot = a.left < MIN_BLUE   # earlier than that it is not a clash yet
 		rock.thrown_in = maxf(a.left, 0.0)
 		rock.throw_speed = hurl_speed[phase] * (1.0 + 0.1 * rally)
@@ -300,7 +299,7 @@ func _hurl(delta: float, player: Player) -> void:
 		rally = 0
 		_volleys += 1
 		if phase == 2:
-			_ring_volley(14, global_position)
+			guns.ring_volley(14, global_position)
 		if _volleys >= volleys_to_tire:
 			_volleys = 0
 			announced.emit("ITS MAGNET FAILS")
@@ -334,8 +333,7 @@ func _drop_aim() -> void:
 ## The magnet flips: it lets go of its rocks and is dragged to the player, one part ahead.
 func _on_open(player: Player) -> void:
 	_let_rocks_go()
-	var off := global_position - player.global_position
-	off.y = 0.0
+	var off := Geo.to(player.global_position, global_position)
 	var way := off.normalized() if off.length() > 0.5 else Vector3.FORWARD
 	var reach: float = [OUTER, INNER, 0.0][phase]
 	_drag_to = player.global_position + way * (reach + 6.8)
@@ -344,7 +342,7 @@ func _on_open(player: Player) -> void:
 	for i in exposed_points():
 		if i == CORE:
 			break
-		var at: Vector3 = _parts[i].pos
+		var at: Vector3 = parts.list[i].pos
 		_turn = atan2(-way.z, -way.x) - atan2(at.z, at.x)
 		break
 
@@ -383,9 +381,9 @@ func _show(delta: float) -> void:
 	var speed := _spin * (0.35 if mode == Mode.RUN else (1.0 if mode == Mode.FIGHT else 0.1))
 	_turn = wrapf(_turn + speed * delta, -PI, PI)
 	_frame.rotation.y = -_turn
-	_poles.rotation.y += delta * 1.5 * _power
-	_visual.position.y = move_toward(_visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
-	_hoop_mat.albedo_color = TINT * 1.6 * maxf(_power, 0.14)
+	_poles.rotation.y += delta * 1.5 * power.level
+	visual.position.y = move_toward(visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	_hoop_mat.albedo_color = TINT * 1.6 * maxf(power.level, 0.14)
 	for h in _held.duplicate():
 		var rock := h.rock as FloatingRock
 		if not is_instance_valid(rock) or not rock.held:
@@ -395,7 +393,7 @@ func _show(delta: float) -> void:
 		if mode == Mode.FIGHT and state == State.SPREAD:
 			wide = lerpf(RING, WIDE, sin(PI * clampf(1.0 - _state_left / 2.6, 0.0, 1.0)))
 		h.r = move_toward(h.r, wide, 13.0 * delta)
-		h.a += delta * _spin * (1.7 if state == State.SPREAD else 1.0) * _power
+		h.a += delta * _spin * (1.7 if state == State.SPREAD else 1.0) * power.level
 		rock.carry_to(_ring_point(h))
 	var player := Game.player as Player
 	if is_instance_valid(player) and (mode == Mode.FIGHT or mode == Mode.REEL):
@@ -407,8 +405,7 @@ func _touch(player: Player) -> void:
 	if player.is_dashing:
 		_touch_wait = 0.55
 		return
-	var to := player.global_position - global_position
-	to.y = 0.0
+	var to := Geo.to(global_position, player.global_position)
 	if to.length() > hit_radius() + 1.6:
 		return
 	var out := to.normalized() if to.length() > 0.2 else Vector3.BACK
@@ -421,10 +418,3 @@ func _touch(player: Player) -> void:
 
 func _on_dying() -> void:
 	_let_rocks_go()
-
-
-func _exit_tree() -> void:
-	super._exit_tree()
-	for lane in _spare_lanes:
-		if is_instance_valid(lane):
-			lane.queue_free()

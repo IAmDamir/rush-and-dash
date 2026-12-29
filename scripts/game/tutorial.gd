@@ -34,10 +34,10 @@ var _was_dashing: bool = false
 func _lesson(i: int) -> Array:
 	match i:
 		0: return ["Fly to the ring", ["W", "A", "S", "D"], "Your ship flies in any direction. The mouse only turns the prow."]
-		1: return ["Dash through the ring", ["Mouse", "Space", "or", "Left click"], "The dash goes where the prow points, %.1f m far. Nothing can hurt you while you dash." % player.predicted_dash_length()]
-		2: return ["Land a perfect dash", ["Space", "or", "Left click"], "Start from the blue band and go straight through the ship. The middle of a dash deals its full %d damage. Too close or too far it drops to %d." % [roundi(player.dash_ram_damage), roundi(player.dash_ram_damage * player.dash_min_strength)]]
+		1: return ["Dash through the ring", ["Mouse", "Space", "or", "Left click"], "The dash goes where the prow points, %.1f m far. Nothing can hurt you while you dash." % player.strength.reach()]
+		2: return ["Land a perfect dash", ["Space", "or", "Left click"], "Start from the blue band and go straight through the ship. The middle of a dash deals its full %d damage. Too close or too far it drops to %d." % [roundi(player.hits.damage), roundi(player.hits.damage * player.strength.weakest)]]
 		3: return ["Finish it: fly into it", ["W", "A", "S", "D"], "A smoking ship is crippled, and one touch destroys it for free. With healthy ships only the prow is safe: your sides and rear take damage."]
-		4: return ["Thrust twice" if _count == 0 else "Thrust once more", ["W", "A", "S", "D", "Shift", "or", "Right click"], "A dash costs 1 charge, a thrust 1/3. The right arc around your ship shows your %d charges. Every use stops the refill for %.1f s, then a charge takes %.1f s. The left arc is your hull. Nothing can hurt you while you thrust." % [player.max_dash_charges, player.refill_pause, player.refill_time()]]
+		4: return ["Thrust twice" if _count == 0 else "Thrust once more", ["W", "A", "S", "D", "Shift", "or", "Right click"], "A dash costs 1 charge, a thrust 1/3. The right arc around your ship shows your %d charges. Every use stops the refill for %.1f s, then a charge takes %.1f s. The left arc is your hull. Nothing can hurt you while you thrust." % [player.energy.max_charges, player.energy.pause, player.energy.recharge_time]]
 		5: return ["Blue light: dash into it", ["Space", "or", "Left click"], "Whatever glows blue takes your dash at full strength from any distance. It turns bright when a dash would reach it. Throw this rock at the ship for %d damage." % roundi(FloatingRock.SHIP_DAMAGE)]
 		_: return ["Destroy all ships", ["Space", "or", "Left click"], "Ships you knock away glow blue too: dash one again before it stops for full damage. Drones die to any hit and give back a little charge."]
 
@@ -100,10 +100,9 @@ func _physics_process(_delta: float) -> void:
 	if _busy or player.is_dead:
 		return
 	# Nobody is shot down while learning.
-	if player.health < player.max_health * 0.5:
-		player.heal(player.max_health)
-	var at := _mark.global_position - player.global_position
-	at.y = 0.0
+	if player.hull.health < player.hull.max_health * 0.5:
+		player.hull.heal(player.hull.max_health)
+	var at := Geo.to(player.global_position, _mark.global_position)
 	match _step:
 		0:
 			if at.length() < 2.6:
@@ -199,7 +198,7 @@ func _finish() -> void:
 
 ## A point `far` meters from the player toward the middle of the arena, turned by `turn`.
 func _ahead(far: float, turn: float) -> Vector3:
-	var from := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var from := Geo.flat(player.global_position)
 	var dir := -from.normalized() if from.length() > 3.0 else Vector3(0.0, 0.0, -1.0)
 	return (from + dir.rotated(Vector3.UP, turn * (0.5 if from.length() > 14.0 else 1.0)) * far).limit_length(Game.ARENA_RADIUS - 7.0)
 
@@ -219,11 +218,11 @@ func _place_ring(at: Vector3, radius: float) -> void:
 
 ## The band around a ship from which a dash lands with its full strength.
 func _place_band() -> void:
-	var length := player.predicted_dash_length()
+	var length := player.strength.reach()
 	var tip := player.hull_length * 0.5
 	var torus := TorusMesh.new()
-	torus.inner_radius = tip + length * player.dash_ramp_end + 0.4
-	torus.outer_radius = tip + length * player.dash_fade_start - 0.4
+	torus.inner_radius = tip + length * player.strength.ramp_end + 0.4
+	torus.outer_radius = tip + length * player.strength.fade_start - 0.4
 	torus.rings = 64
 	torus.ring_segments = 4
 	_mark.mesh = torus
@@ -234,7 +233,7 @@ func _place_band() -> void:
 
 func _spawn_dummy(at: Vector3, crippled: bool = false) -> void:
 	_targets.clear()
-	var ship := arena.spawn_enemy_now(load(DUMMY), at)
+	var ship := arena.spawner.spawn(load(DUMMY), at)
 	ship.ai_off = true
 	ship.contact_damage = 0.0
 	_targets.append(ship)
@@ -252,7 +251,7 @@ func _set_up_rock() -> void:
 		e.queue_free()
 	if is_instance_valid(_rock) and not _rock._gone:
 		_rock.remove()
-	var from := Vector3(player.global_position.x, 0.0, player.global_position.z)
+	var from := Geo.flat(player.global_position)
 	var spot := _ahead(7.5, 0.0)
 	var dir := (spot - from).normalized()
 	_spawn_dummy(spot + dir * 7.0)
@@ -268,9 +267,9 @@ func _spawn_wave() -> void:
 	var center := _ahead(13.0, 0.0)
 	for i in 5:
 		var a := TAU * i / 5.0
-		_targets.append(arena.spawn_enemy_now(load(DRONE), center + Vector3(cos(a), 0.0, sin(a)) * 2.4))
-	_targets.append(arena.spawn_enemy_now(load(DUMMY), _ahead(16.0, 0.9)))
-	player.refund_dash(9.0)
+		_targets.append(arena.spawner.spawn(load(DRONE), center + Vector3(cos(a), 0.0, sin(a)) * 2.4))
+	_targets.append(arena.spawner.spawn(load(DUMMY), _ahead(16.0, 0.9)))
+	player.energy.refund(9.0)
 
 
 func _alive() -> Array[Enemy]:
@@ -346,4 +345,4 @@ func _show() -> void:
 func _miss(text: String) -> void:
 	_done_l.text = text
 	_done_l.add_theme_color_override("font_color", UiKit.GOLD)
-	player.refund_dash(1.0)
+	player.energy.refund(1.0)

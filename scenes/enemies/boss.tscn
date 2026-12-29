@@ -1,0 +1,26 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/enemies/enemy.tscn" id="1_enemy"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_parts.gd" id="2_parts"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_power.gd" id="3_power"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_guns.gd" id="4_guns"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_run.gd" id="5_run"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_view.gd" id="6_view"]
+
+[node name="Boss" instance=ExtResource("1_enemy")]
+mass = 20.0
+
+[node name="Parts" type="Node" parent="."]
+script = ExtResource("2_parts")
+
+[node name="Power" type="Node" parent="."]
+script = ExtResource("3_power")
+
+[node name="Guns" type="Node" parent="."]
+script = ExtResource("4_guns")
+
+[node name="Run" type="Node" parent="."]
+script = ExtResource("5_run")
+
+[node name="View" type="Node" parent="."]
+script = ExtResource("6_view")

@@ -38,9 +38,7 @@ func _ready() -> void:
 
 
 func _material() -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var m := MeshKit.light(Color.WHITE)
 	return m
 
 
@@ -55,8 +53,8 @@ func _part(mat: StandardMaterial3D) -> MeshInstance3D:
 
 
 func set_ends(from: Vector3, to: Vector3) -> void:
-	a = Vector3(from.x, 0.0, from.z)
-	b = Vector3(to.x, 0.0, to.z)
+	a = Geo.flat(from)
+	b = Geo.flat(to)
 
 
 ## Ends to draw at, when they are smoother than the physics positions (moving ships).
@@ -66,11 +64,11 @@ func show_at(from: Vector3, to: Vector3) -> void:
 
 
 func closest(p: Vector3) -> Vector3:
-	return Geometry3D.get_closest_point_to_segment(Vector3(p.x, 0.0, p.z), a, b)
+	return Geometry3D.get_closest_point_to_segment(Geo.flat(p), a, b)
 
 
 func touches(p: Vector3, reach: float) -> bool:
-	return mode == Mode.ON and closest(p).distance_to(Vector3(p.x, 0.0, p.z)) < REACH + reach
+	return mode == Mode.ON and closest(p).distance_to(Geo.flat(p)) < REACH + reach
 
 
 ## True if a move from `p` to `q` goes through the beam.
@@ -85,8 +83,7 @@ func burn_player(damage: float) -> bool:
 		return false
 	var at := closest(player.global_position)
 	player.take_damage(damage, at)
-	var away := player.global_position - at
-	away.y = 0.0
+	var away := Geo.to(at, player.global_position)
 	player.apply_push(away.normalized() * 11.0)
 	return true
 

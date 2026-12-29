@@ -184,7 +184,7 @@ static func roll_veteran(ship: StringName, stop: int) -> StringName:
 
 
 ## How ships in the same fight help each other, most dangerous first. The behavior lives in
-## the ships' own scripts and starts at threat II (Enemy.TEAMWORK_FROM).
+## the ships' own scripts and starts at threat II (Teamwork.FROM_THREAT).
 const TEAMWORK := [
 	["tether", "mines", "Tether ships pull you over the mines"],
 	["frigate", "tether", "Frigates guard the tether ships"],
@@ -200,7 +200,7 @@ const TEAMWORK := [
 
 ## The main way ships of this fight work together at a stop, or "".
 static func teamwork(kind: int, stop: int) -> String:
-	if threat_level(stop) < Enemy.TEAMWORK_FROM:
+	if threat_level(stop) < Teamwork.FROM_THREAT:
 		return ""
 	for t: Array in TEAMWORK:
 		for recipe: Array in RECIPES.get(kind, []):

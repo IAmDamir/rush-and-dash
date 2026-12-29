@@ -33,8 +33,8 @@ enum State { REST, MARK, LUNGE }
 class Train:
 	var on: Array[Node3D] = []         ## holders: the cars from front to back, then the engine
 	var body: Array[Node3D] = []       ## the meshes on them
-	var chevrons: Array[MeshInstance3D] = []
-	var lane: MeshInstance3D
+	var chevrons: Array[Node3D] = []
+	var lane: WarningLane
 	var from := Vector3.ZERO           ## where its lunge starts
 	var dir := Vector3.FORWARD
 	var gone: float = 0.0              ## meters of the lunge behind it
@@ -76,7 +76,7 @@ func _ready() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	for t in trains:
-		t.lane = _new_lane()
+		t.lane = WarningLane.put_on(self)
 		_put_away(t)
 
 
@@ -90,14 +90,14 @@ func _build_visual() -> void:
 			var body := Node3D.new()
 			body.scale = Vector3.ONE * 1.35
 			on.add_child(body)
-			var model := ShipMeshes.build_wyrm_head(body) if i == CARS else ShipMeshes.build_wyrm_car(body, i == CARS - 1)
+			var model := BossMeshes.build_wyrm_head(body) if i == CARS else BossMeshes.build_wyrm_car(body, i == CARS - 1)
 			t.on.append(on)
 			t.body.append(body)
 			t.goals.append(Vector3.ZERO)
 			t.spins.append(0.0)
-			_add_part(on, Vector3.ZERO, 1.6 if i == CARS else 1.35, core_health if i == CARS else part_health, [body], model.core_mat, 1.7)
+			parts.add(on, Vector3.ZERO, 1.6 if i == CARS else 1.35, core_health if i == CARS else part_health, [body], model.core_mat, 1.7)
 		for c in TRAINS:
-			t.chevrons.append(_new_chevron(t.body[CARS], -2.75 - 0.75 * c, 0.75))
+			t.chevrons.append(BossMeshes.guard_chevron(t.body[CARS], -2.75 - 0.75 * c, 0.75))
 		trains.append(t)
 
 
@@ -145,8 +145,8 @@ func view_point() -> Vector3:
 	var player := Game.player as Player
 	if mode != Mode.FIGHT:
 		var at := prey().on[CARS].global_position
-		if mode == Mode.RUN and _target >= 0:
-			at = point_position(_target)
+		if mode == Mode.RUN and parts.target >= 0:
+			at = point_position(parts.target)
 		return at.limit_length(Game.ARENA_RADIUS)
 	if not is_instance_valid(player):
 		return Vector3.ZERO
@@ -167,14 +167,14 @@ func fight_text() -> String:
 	return ["THREE TRAINS  ·  DASH INTO THE BLUE ONE", "TWO TRAINS  ·  THE BLUE LIGHT JUMPS", "LAST TRAIN  ·  ONE LUNGE IN THREE IS BLUE"][phase]
 
 
-func _current_look() -> StringName:
+func current_look() -> StringName:
 	if mode == Mode.FIGHT:
 		return lit.shown if lit != null and state != State.REST else &""
-	return super._current_look()
+	return super.current_look()
 
 
 func _has(t: Train, i: int) -> bool:
-	return alive(trains.find(t) * PER_TRAIN + i)
+	return has_part(trains.find(t) * PER_TRAIN + i)
 
 
 func cars_left(t: Train) -> int:
@@ -255,7 +255,7 @@ func _mark(player: Player, alone: bool) -> void:
 		t.fired = 0
 		t.dir = way.rotated(Vector3.UP, turn * k)
 		t.delay = 0.0
-		t.goals[0] = Vector3(-t.dir.z, 0.0, t.dir.x) * places[k]   # its offset from the player
+		t.goals[0] = Geo.right_of(t.dir) * places[k]   # its offset from the player
 	if pack.size() == 2:
 		pack[randi() % 2].delay = 0.4   # they cross one after the other
 	_aim(player)
@@ -273,7 +273,7 @@ func _aim(player: Player) -> void:
 			var through := player.global_position + t.goals[0]
 			through.y = 0.0
 			through = through.limit_length(Game.ARENA_RADIUS - 5.0)
-			t.from = through - t.dir * (_to_edge(through, -t.dir) + BEYOND)
+			t.from = through - t.dir * (Geo.to_edge(through, -t.dir) + BEYOND)
 	elif lit != null and lit != prey():
 		lit = prey()
 		Sound.play(&"refund", null, -2.0, 0.7)
@@ -325,13 +325,13 @@ func _after_lunge() -> void:
 
 ## The whole way of a lunge, from start to the far edge.
 func _length_of(t: Train) -> float:
-	return BEYOND + _to_edge(t.from + t.dir * BEYOND, t.dir) + 6.0
+	return BEYOND + Geo.to_edge(t.from + t.dir * BEYOND, t.dir) + 6.0
 
 
 ## Engine first, cars in a row behind it.
 func _line_up(t: Train) -> void:
 	var head := t.from + t.dir * t.gone
-	var yaw := atan2(-t.dir.x, -t.dir.z)
+	var yaw := Geo.yaw(t.dir)
 	var row := 0
 	for k in PER_TRAIN:
 		var i := CARS if k == 0 else k - 1
@@ -350,9 +350,9 @@ func _meet(t: Train, player: Player) -> void:
 	if t.met or player.is_dead:
 		return
 	var head := t.from + t.dir * (t.gone + NOSE)
-	var side := Vector3(-t.dir.z, 0.0, t.dir.x)
+	var side := Geo.right_of(t.dir)
 	if player.is_dashing or (t == lit and striking(player)):
-		var way := player.dash_direction()
+		var way := player.dash.direction
 		var rel := player.global_position + way * player.hull_length * 0.5 - head
 		var ahead := rel.dot(t.dir)
 		if way.dot(t.dir) > -0.6 or ahead > 1.6 or ahead < -5.0 or absf(rel.dot(side)) > clash_reach:
@@ -385,14 +385,14 @@ func _meet(t: Train, player: Player) -> void:
 
 ## Every car that still runs fires to both sides as it goes by.
 func _side_shots(t: Train, player: Player) -> void:
-	if t.fired >= CARS or _quiet > 0.0:
+	if t.fired >= CARS or guns.is_quiet():
 		return
 	var i := t.fired
 	if not _has(t, i):
 		t.fired += 1
 		return
 	var at := t.on[i].global_position
-	var side := Vector3(-t.dir.z, 0.0, t.dir.x)
+	var side := Geo.right_of(t.dir)
 	if (at - player.global_position).dot(t.dir) < -3.0 + 2.0 * i:
 		return
 	t.fired += 1
@@ -401,7 +401,7 @@ func _side_shots(t: Train, player: Player) -> void:
 			var from := at + side * s * 2.2
 			if from.distance_to(player.global_position) < 5.0:
 				continue
-			_fire_bullet(from, side.rotated(Vector3.UP, (float(k) - mini(phase, 1) * 0.5) * 0.3) * s, 8.5, 7.0)
+			guns.fire(from, side.rotated(Vector3.UP, (float(k) - mini(phase, 1) * 0.5) * 0.3) * s, 8.5, 7.0)
 	Sound.play(&"broadside", at, -8.0, 1.3)
 
 
@@ -412,7 +412,7 @@ func _drop_fire(t: Train, delta: float) -> void:
 	if _fire_wait > 0.0 or at.length() > Game.ARENA_RADIUS - 2.0:
 		return
 	_fire_wait = 0.24
-	_shell_at(at, 0.85, 2.2, 8.0)
+	guns.shell_at(at, 0.85, 2.2, 8.0)
 
 
 ## Dodged often enough, it runs hot and stops in the middle of the arena.
@@ -438,7 +438,7 @@ func clash_now(player: Player) -> bool:
 	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
 	var wait := maxf(lit.delay, 0.0) + (_state_left if state == State.MARK else 0.0)
 	return wait + gap / speed < MIN_BLUE \
-		or wait <= 0.0 and gap < player.predicted_dash_length() * (player.dash_speed + speed) / player.dash_speed * 0.92
+		or wait <= 0.0 and gap < player.strength.reach() * (player.dash.speed + speed) / player.dash.speed * 0.92
 
 
 # --- Derailed ------------------------------------------------------------------------------------------
@@ -446,7 +446,7 @@ func clash_now(player: Player) -> bool:
 ## The cars tumble over the floor in a zigzag, each one a dash from the last, the engine at the end.
 func _on_open(player: Player) -> void:
 	var t := prey()
-	var ahead := player.dash_direction()
+	var ahead := player.dash.direction
 	var at := player.global_position + ahead * 2.0
 	at.y = 0.0
 	var turn := 1.0 if randf() < 0.5 else -1.0
@@ -531,14 +531,14 @@ func _show(_delta: float) -> void:
 		if mode == Mode.FIGHT and t.runs:
 			var len := _length_of(t) - t.gone - 6.0
 			if len > 0.5 and state != State.REST:
-				_lay_lane(t.lane, t.from + t.dir * t.gone, t.dir, len, HALF_WIDTH * 2.0 + 1.2,
+				t.lane.lay(t.from + t.dir * t.gone, t.dir, len, HALF_WIDTH * 2.0 + 1.2,
 					state == State.LUNGE or _state_left < _mark_total * 0.45, (1.0 if now else 0.5) if t == lit else 0.0)
 			else:
 				t.lane.visible = false
 			look = (&"dash_now" if now else &"dashable") if t == lit else &""
 		elif mode != Mode.FIGHT:
 			t.lane.visible = false
-			look = super._current_look() if t == prey() else &""
+			look = super.current_look() if t == prey() else &""
 		if look != t.shown:
 			t.shown = look
 			for i in PER_TRAIN:
@@ -547,10 +547,15 @@ func _show(_delta: float) -> void:
 		# The lights themselves: blue on the marked one, dark on the others.
 		for i in PER_TRAIN:
 			var blue := t == lit and mode == Mode.FIGHT and state != State.REST
-			_parts[trains.find(t) * PER_TRAIN + i].lit = Color(0.5, 2.2, 3.2) if blue else Color(1.5, 0.6, 0.2)
+			parts.list[trains.find(t) * PER_TRAIN + i].lit = Color(0.5, 2.2, 3.2) if blue else Color(1.5, 0.6, 0.2)
 
 
 func _on_dying() -> void:
 	_scattered = false
 	for t in trains:
 		t.lane.visible = false
+
+
+## The lanes on the ground already show where a train comes from.
+func is_marked_offscreen() -> bool:
+	return false
