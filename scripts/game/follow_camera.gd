@@ -13,6 +13,12 @@ extends Camera3D
 ## Extra shift of the view, to keep things around the player in frame. Eased in and out.
 var frame_offset: Vector3 = Vector3.ZERO
 
+## Distance of the camera, 1 is normal. Eased as well. Big ships need a wider view.
+var view_scale: float = 1.0
+
+var _view: float = 1.0
+var _frame_goal: Vector3 = Vector3.ZERO
+var _view_goal: float = 1.0
 var _trauma: float = 0.0
 var _frame: Vector3 = Vector3.ZERO
 var _lead: Vector3 = Vector3.ZERO
@@ -62,10 +68,14 @@ func _process(_delta: float) -> void:
 		_lead = _lead.lerp(lead_target, 1.0 - exp(-3.0 * game_delta))
 		# Rendered (interpolated) position, not the 60 Hz physics position.
 		target = player.get_global_transform_interpolated().origin + _lead
-		_frame = _frame.lerp(frame_offset, 1.0 - exp(-3.0 * game_delta))
+		# Eased twice, so a new framing starts as gently as it ends.
+		_frame_goal = _frame_goal.lerp(frame_offset, 1.0 - exp(-6.0 * game_delta))
+		_frame = _frame.lerp(_frame_goal, 1.0 - exp(-6.0 * game_delta))
 		target += _frame
 	_focus = _focus.lerp(target, 1.0 - exp(-follow_sharpness * game_delta))
-	global_position = _focus + offset
+	_view_goal = lerpf(_view_goal, view_scale, 1.0 - exp(-5.0 * game_delta))
+	_view = lerpf(_view, _view_goal, 1.0 - exp(-5.0 * game_delta))
+	global_position = _focus + offset * _view
 	look_at(_focus, Vector3.UP)
 
 	_trauma = maxf(_trauma - trauma_decay * real_delta, 0.0)

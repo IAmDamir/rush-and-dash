@@ -1,0 +1,236 @@
+class_name Icon
+extends Control
+## A small drawing of one upgrade or one enemy ship. Drawn by hand, since the web font has no
+## symbols. All coordinates run from 0 to 1 across the icon. Upgrades take the color of their
+## type; ships are seen from above, prow up, in the colors they have in the arena.
+
+const HOLE := Color(0.06, 0.09, 0.16)    ## the dark of the cards, for cut-outs
+const UP := -90.0
+
+var id: StringName = &""
+var tint: Color = Color.WHITE
+
+
+static func make(what: StringName, side: float, color: Color = Color.WHITE) -> Icon:
+	var i := Icon.new()
+	i.id = what
+	i.tint = color
+	i.custom_minimum_size = Vector2(side, side)
+	i.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	i.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return i
+
+
+static func upgrade(what: StringName, side: float, enabled: bool = true) -> Icon:
+	return make(what, side, Upgrades.TYPE_COLORS[Upgrades.type_of(what)] if enabled else UiKit.DIM)
+
+
+# --- Tools --------------------------------------------------------------------------------
+
+func _at(x: float, y: float) -> Vector2:
+	return Vector2(x, y) * custom_minimum_size.x + (size - custom_minimum_size) * 0.5
+
+
+func _points(flat: Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, flat.size(), 2):
+		out.append(_at(float(flat[i]), float(flat[i + 1])))
+	return out
+
+
+func _line(flat: Array, color: Color = tint, width: float = 0.08) -> void:
+	draw_polyline(_points(flat), color, maxf(custom_minimum_size.x * width, 1.5), true)
+
+
+func _fill(points: PackedVector2Array, color: Color = tint) -> void:
+	draw_colored_polygon(points, color)
+	var edge := points.duplicate()
+	edge.append(points[0])
+	draw_polyline(edge, color, 1.0, true)   # smooths the edge
+
+
+func _shape(flat: Array, color: Color = tint) -> void:
+	_fill(_points(flat), color)
+
+
+func _dot(x: float, y: float, r: float, color: Color = tint) -> void:
+	draw_circle(_at(x, y), r * custom_minimum_size.x, color, true, -1.0, true)
+
+
+func _arc(x: float, y: float, r: float, from: float = 0.0, to: float = 360.0, color: Color = tint, width: float = 0.08) -> void:
+	draw_arc(_at(x, y), r * custom_minimum_size.x, deg_to_rad(from), deg_to_rad(to), 32, color, maxf(custom_minimum_size.x * width, 1.5), true)
+
+
+## Points around a circle: a regular polygon, or a star when `inner` differs from `r`.
+func _around(x: float, y: float, r: float, corners: int, start: float = UP, inner: float = -1.0) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var n := corners if inner < 0.0 else corners * 2
+	for i in n:
+		var a := deg_to_rad(start) + TAU * i / n
+		var far := r if inner < 0.0 or i % 2 == 0 else inner
+		out.append(_at(x + cos(a) * far, y + sin(a) * far))
+	return out
+
+
+## The player's ship, small, pointing at `angle` degrees (0 = right).
+func _ship(x: float, y: float, r: float, angle: float = UP, color: Color = tint) -> void:
+	var out := PackedVector2Array()
+	for p: Vector2 in [Vector2(1.1, 0.0), Vector2(-0.8, 0.72), Vector2(-0.5, 0.0), Vector2(-0.8, -0.72)]:
+		var q := p.rotated(deg_to_rad(angle)) * r
+		out.append(_at(x + q.x, y + q.y))
+	_fill(out, color)
+
+
+func _arrow_tip(x: float, y: float, angle: float, r: float = 0.17) -> void:
+	_fill(_around(x, y, r, 3, angle))
+
+
+# --- Drawings -----------------------------------------------------------------------------
+
+func _draw() -> void:
+	var soft := Color(tint, tint.a * 0.5)
+	match id:
+		# Dash
+		&"overcharge":        # lightning
+			_shape([0.6, 0.03, 0.2, 0.57, 0.46, 0.57, 0.38, 0.97, 0.8, 0.41, 0.54, 0.41])
+		&"afterburners":      # a ship on long flames
+			_ship(0.7, 0.5, 0.27, 0.0)
+			_line([0.02, 0.5, 0.44, 0.5])
+			_line([0.14, 0.29, 0.38, 0.29], soft)
+			_line([0.14, 0.71, 0.38, 0.71], soft)
+		&"fast_recharge":     # round again
+			_arc(0.5, 0.5, 0.36, -30.0, 250.0)
+			_arrow_tip(0.42, 0.14, 0.0)
+			_dot(0.5, 0.5, 0.13)
+		&"heavy_prow":        # a prow against a wall
+			_shape([0.04, 0.12, 0.72, 0.5, 0.04, 0.88, 0.22, 0.5])
+			_line([0.86, 0.08, 0.86, 0.92], tint, 0.13)
+		&"focus_lens":        # a lens gathers rays
+			_arc(0.79, 0.5, 0.5, 134.0, 226.0)
+			_arc(0.09, 0.5, 0.5, -46.0, 46.0)
+			_line([0.0, 0.32, 0.3, 0.32], soft)
+			_line([0.0, 0.68, 0.3, 0.68], soft)
+			_line([0.62, 0.34, 0.98, 0.5, 0.62, 0.66], soft)
+		&"capacitor":         # a battery with one more cell
+			_line([0.04, 0.26, 0.84, 0.26, 0.84, 0.74, 0.04, 0.74, 0.04, 0.22])
+			_line([0.95, 0.4, 0.95, 0.6], tint, 0.1)
+			_shape([0.15, 0.37, 0.28, 0.37, 0.28, 0.63, 0.15, 0.63])
+			_line([0.42, 0.5, 0.72, 0.5])
+			_line([0.57, 0.35, 0.57, 0.65])
+		&"ricochet":          # from ship to ship
+			_line([0.02, 0.9, 0.34, 0.32, 0.6, 0.7, 0.84, 0.26])
+			_arrow_tip(0.88, 0.18, -60.0)
+			_dot(0.34, 0.24, 0.13)
+			_dot(0.6, 0.8, 0.13)
+		&"shockwave":         # rings
+			_dot(0.5, 0.5, 0.13)
+			_arc(0.5, 0.5, 0.27)
+			_arc(0.5, 0.5, 0.44, 0.0, 360.0, soft)
+		&"burn_trail":        # a flame
+			_shape([0.54, 0.02, 0.74, 0.32, 0.86, 0.6, 0.76, 0.84, 0.5, 0.97, 0.24, 0.84, 0.14, 0.6, 0.27, 0.34, 0.4, 0.46])
+			_shape([0.52, 0.52, 0.64, 0.7, 0.6, 0.84, 0.5, 0.88, 0.4, 0.84, 0.36, 0.7], HOLE)
+		# Reflex
+		&"bullet_time":       # an hourglass
+			_line([0.16, 0.06, 0.84, 0.06])
+			_line([0.16, 0.94, 0.84, 0.94])
+			_line([0.25, 0.08, 0.25, 0.24, 0.75, 0.76, 0.75, 0.92], tint, 0.06)
+			_line([0.75, 0.08, 0.75, 0.24, 0.25, 0.76, 0.25, 0.92], tint, 0.06)
+			_shape([0.34, 0.27, 0.66, 0.27, 0.5, 0.44])
+			_shape([0.31, 0.88, 0.69, 0.88, 0.5, 0.68])
+		&"adrenaline":        # a pulse
+			_line([0.0, 0.54, 0.24, 0.54, 0.38, 0.14, 0.56, 0.9, 0.7, 0.42, 0.78, 0.54, 1.0, 0.54])
+		&"chain_reaction":    # one blast sets off the next
+			_fill(_around(0.33, 0.35, 0.34, 8, UP, 0.17))
+			_fill(_around(0.74, 0.62, 0.24, 8, UP, 0.12))
+			_fill(_around(0.38, 0.87, 0.14, 8, UP, 0.07), soft)
+		&"near_miss":         # a shot goes by
+			_ship(0.3, 0.62, 0.32)
+			_dot(0.88, 0.82, 0.12)
+			_line([0.8, 0.62, 0.56, 0.04], soft, 0.07)
+			_line([0.94, 0.58, 0.8, 0.24], soft, 0.07)
+		&"singularity":       # a whirl
+			var whirl := PackedVector2Array()
+			for i in 40:
+				var t := float(i) / 39.0
+				var a := t * TAU * 1.9
+				whirl.append(_at(0.5 + cos(a) * (0.08 + 0.38 * t), 0.5 + sin(a) * (0.08 + 0.38 * t)))
+			draw_polyline(whirl, tint, maxf(custom_minimum_size.x * 0.07, 1.5), true)
+			_dot(0.5, 0.5, 0.11)
+		&"nova":              # rays
+			_dot(0.5, 0.5, 0.18)
+			for i in 8:
+				var way := Vector2.from_angle(TAU * i / 8.0)
+				_line([0.5 + way.x * 0.28, 0.5 + way.y * 0.28, 0.5 + way.x * 0.48, 0.5 + way.y * 0.48])
+		# Arsenal
+		&"drop_charges":      # a bomb
+			_dot(0.42, 0.62, 0.33)
+			_line([0.62, 0.36, 0.72, 0.24, 0.8, 0.26], tint, 0.09)
+			_fill(_around(0.86, 0.16, 0.14, 6, UP, 0.06))
+			_arc(0.42, 0.62, 0.2, 180.0, 260.0, HOLE, 0.06)
+		&"deflector":         # a shot comes back
+			_arc(0.66, 0.5, 0.52, 130.0, 230.0, tint, 0.12)
+			_line([0.92, 0.14, 0.38, 0.5, 0.78, 0.77], tint, 0.07)
+			_arrow_tip(0.86, 0.82, 34.0)
+		&"broadside":         # shots out of both sides
+			_ship(0.5, 0.52, 0.3)
+			for y: float in [0.32, 0.52, 0.72]:
+				_line([0.02, y, 0.17, y])
+				_line([0.83, y, 0.98, y])
+		&"wing_formation":    # a leader and two wingmen
+			_ship(0.5, 0.4, 0.3)
+			_ship(0.17, 0.74, 0.18, UP, soft)
+			_ship(0.83, 0.74, 0.18, UP, soft)
+		&"target_lock":       # a marked ship
+			for x: float in [0.06, 0.94]:
+				for y: float in [0.06, 0.94]:
+					_line([x + (0.24 if x < 0.5 else -0.24), y, x, y, x, y + (0.24 if y < 0.5 else -0.24)])
+			_fill(_around(0.5, 0.5, 0.21, 4))
+		# Hull
+		&"reinforced_hull":   # a shield with a plus
+			_line([0.12, 0.1, 0.88, 0.1, 0.85, 0.56, 0.5, 0.93, 0.15, 0.56, 0.12, 0.06])
+			_line([0.5, 0.26, 0.5, 0.66], tint, 0.12)
+			_line([0.3, 0.46, 0.7, 0.46], tint, 0.12)
+		&"momentum_plating":  # plates along both sides
+			_ship(0.5, 0.56, 0.3)
+			_line([0.32, 0.1, 0.08, 0.88], tint, 0.12)
+			_line([0.68, 0.1, 0.92, 0.88], tint, 0.12)
+		&"salvager":          # a nut
+			_fill(_around(0.5, 0.5, 0.47, 6, 0.0))
+			_dot(0.5, 0.5, 0.2, HOLE)
+		&"barrier":           # a ship in a bubble
+			_arc(0.5, 0.5, 0.44)
+			_ship(0.5, 0.54, 0.24)
+		&"last_stand":        # a heart
+			var heart := PackedVector2Array()
+			for i in 32:
+				var a := TAU * i / 32.0
+				heart.append(_at(0.5 + 0.029 * 16.0 * pow(sin(a), 3.0),
+					0.46 - 0.029 * (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))))
+			_fill(heart)
+		# Ships
+		&"drone":
+			_shape([0.5, 0.14, 0.8, 0.84, 0.5, 0.74, 0.2, 0.84], Color(0.9, 0.4, 0.28))
+			_dot(0.5, 0.42, 0.1, Color(1.0, 0.8, 0.45))
+		&"gunboat":
+			_fill(_around(0.5, 0.56, 0.4, 6), Color(0.78, 0.63, 0.6))
+			_dot(0.5, 0.56, 0.2, Color(0.3, 0.24, 0.25))
+			_line([0.5, 0.56, 0.5, 0.04], Color(1.0, 0.45, 0.2), 0.11)
+		&"mines":
+			_shape([0.36, 0.04, 0.64, 0.04, 0.82, 0.24, 0.82, 0.56, 0.64, 0.74, 0.36, 0.74, 0.18, 0.56, 0.18, 0.24], Color(0.76, 0.71, 0.5))
+			_dot(0.5, 0.36, 0.14, Color(0.33, 0.31, 0.24))
+			_line([0.34, 0.72, 0.66, 0.72], Color(1.0, 0.82, 0.25), 0.1)
+			_dot(0.5, 0.91, 0.09, Color(1.0, 0.35, 0.2))
+		&"tether":
+			_fill(_around(0.5, 0.62, 0.36, 5), Color(0.54, 0.74, 0.54))
+			_line([0.5, 0.62, 0.5, 0.18], Color(0.55, 1.0, 0.5), 0.08)
+			_line([0.34, 0.24, 0.5, 0.05, 0.66, 0.24], Color(0.55, 1.0, 0.5), 0.09)
+		&"frigate":
+			_shape([0.5, 0.24, 0.7, 0.94, 0.3, 0.94], Color(0.76, 0.66, 0.88))
+			_shape([0.16, 0.56, 0.3, 0.56, 0.3, 0.9, 0.16, 0.9], Color(0.58, 0.49, 0.7))
+			_shape([0.7, 0.56, 0.84, 0.56, 0.84, 0.9, 0.7, 0.9], Color(0.58, 0.49, 0.7))
+			_arc(0.5, 0.58, 0.5, -145.0, -35.0, Color(0.82, 0.55, 1.0), 0.09)
+		&"cruiser":
+			_shape([0.5, 0.0, 0.92, 0.86, 0.08, 0.86], Color(0.88, 0.62, 0.5))
+			_shape([0.38, 0.46, 0.62, 0.46, 0.62, 0.76, 0.38, 0.76], Color(0.36, 0.27, 0.25))
+			for x: float in [0.2, 0.4, 0.6, 0.8]:
+				_line([x - 0.06, 0.94, x + 0.06, 0.94], Color(1.0, 0.58, 0.2), 0.11)

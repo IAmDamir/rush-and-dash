@@ -75,6 +75,7 @@ func _slip_past(e: Enemy) -> void:
 		player.make_safe(Upgrades.PASS_SAFE)
 	if player.has_upgrade(&"target_lock") > 0:
 		e.lock_on()
+		Sound.play(&"mark")
 
 
 func _ships() -> Array[Enemy]:

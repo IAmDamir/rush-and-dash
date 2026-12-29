@@ -18,6 +18,8 @@ var wave_title: String = ""
 var time: float = 0.0
 ## The current roguelite run (null in the endless test mode).
 var run: RunState = null
+## What the arena opens with: &"title", &"tutorial" or &"run". Empty until the first start.
+var mode: StringName = &""
 ## Crash damage of launched ships (raised by the Heavy Prow upgrade).
 var launch_damage_multiplier: float = 1.0
 
@@ -103,7 +105,7 @@ func is_focused() -> bool:
 
 func shake(amount: float) -> void:
 	if is_instance_valid(camera) and camera.has_method("add_trauma"):
-		camera.add_trauma(amount)
+		camera.add_trauma(amount * float(Settings.values.shake))
 
 
 func report_kill(enemy: Node3D, cause: StringName) -> void:
@@ -123,6 +125,15 @@ func reset_run() -> void:
 	_slowmo_until_ms = 0
 	_focus_until_ms = 0
 	Engine.time_scale = base_time_scale
+
+
+func to_title() -> void:
+	start(&"title")
+
+
+func start(what: StringName) -> void:
+	mode = what
+	restart()
 
 
 func restart() -> void:

@@ -13,6 +13,8 @@ const SECTORS := 3
 const TOTAL := STOPS * SECTORS   ## stops are counted 0..TOTAL-1 through the whole run
 ## Every sector has its own bosses. The player picks one of the two and the other stays unmet.
 const BOSSES := [[Kind.BOSS, Kind.MIRROR], [Kind.FURNACE, Kind.WYRM], [Kind.WEAVER, Kind.LODESTONE]]
+const TEACH_STOPS := 3      ## every fight of the first stops has rocks, so their blue light is learned early
+const TEACH_ROCKS := 3
 const JET_FROM := 2   ## the first fights of a run have no sector hazard
 
 const INFO := {
@@ -24,7 +26,7 @@ const INFO := {
 		"desc": "Dash into a mine to knock it at ships."},
 	Kind.HUNTERS: {"name": "HUNTERS", "color": Color(0.6, 1.0, 0.45), "min_stop": 1,
 		"desc": "Harpoons drag you in. Kill the tether ships first."},
-	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.6, 0.78, 1.0), "min_stop": 1,
+	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.86, 0.84, 0.8), "min_stop": 1,
 		"desc": "Few but tough. Hit them from behind."},
 	Kind.STORM: {"name": "STORM", "color": Color(0.72, 0.68, 1.0), "min_stop": 1,
 		"desc": "Dash through a marked spot to steal its lightning."},
@@ -35,17 +37,17 @@ const INFO := {
 	Kind.EVENT: {"name": "UNKNOWN SIGNAL", "color": Color(0.8, 0.6, 1.0), "min_stop": 1,
 		"desc": "A deal, or trouble."},
 	Kind.BOSS: {"name": "DREADNOUGHT", "color": Color(1.0, 0.3, 0.25), "min_stop": 7,
-		"desc": "Cut its guns and engines, then bait its charge into the edge."},
+		"desc": "Dash into its charge head-on, then tear it apart."},
 	Kind.MIRROR: {"name": "THE MIRROR", "color": Color(1.0, 0.4, 0.8), "min_stop": 7,
-		"desc": "Your own ship. Bait out its dashes, then strike."},
+		"desc": "Your own ship. Meet its dash head-on, then chase it down."},
 	Kind.WEAVER: {"name": "THE WEAVER", "color": Color(1.0, 0.36, 0.5), "min_stop": 7,
-		"desc": "Cut its beams, then hit all three ships in one dash."},
+		"desc": "Let its beams close in, and cut out at the last moment."},
 	Kind.FURNACE: {"name": "THE FURNACE", "color": Color(1.0, 0.55, 0.25), "min_stop": 7,
-		"desc": "Dash in through the gaps of its turning armor."},
-	Kind.WYRM: {"name": "THE WYRM", "color": Color(1.0, 0.72, 0.3), "min_stop": 7,
-		"desc": "Cut the train apart from the side. Its jaws bite."},
+		"desc": "Dash in through a gap just as its fire bursts."},
+	Kind.WYRM: {"name": "THE WYRMS", "color": Color(1.0, 0.72, 0.3), "min_stop": 7,
+		"desc": "A pack that lunges from the dark. Dash into the blue one."},
 	Kind.LODESTONE: {"name": "THE LODESTONE", "color": Color(0.75, 0.62, 1.0), "min_stop": 7,
-		"desc": "Knock its own rocks into it."},
+		"desc": "Dash its rocks back at it, then fight your way in."},
 }
 
 const SC := SpawnGroup.Formation.SCATTERED
@@ -60,7 +62,6 @@ const SHIPS := {
 	"frigate": "res://data/enemies/shield_frigate.tres",
 	"cruiser": "res://data/enemies/heavy_cruiser.tres",
 }
-const REAR_WEAK := ["frigate", "cruiser"]   ## double damage from behind
 ## Threat level by stop. Every ship gets tougher, hits harder and attacks more often.
 const THREAT := [
 	{"name": "I", "hull": 1.0, "damage": 0.65, "rate": 0.85},
@@ -71,7 +72,7 @@ const THREAT := [
 ]
 const THREAT_BY_STOP := [
 	0, 0, 0, 1, 1, 1,
-	1, 2, 2, 2, 2, 2,
+	1, 1, 1, 1, 2, 2,
 	3, 3, 3, 4, 4, 3,
 ]
 const BOSS_HULL := [0.85, 1.0, 1.0]   ## by sector
@@ -166,7 +167,7 @@ static func has_sector_hazard(kind: int, stop: int) -> bool:
 
 
 ## Veterans by sector: how many of the bigger ships are one, and which kinds (see Enemy).
-const VETERANS := [[0.0, []], [0.25, [&"anchored", &"jinking"]], [0.42, [&"anchored", &"jinking", &"volatile"]]]
+const VETERANS := [[0.0, []], [0.16, [&"anchored", &"jinking"]], [0.42, [&"anchored", &"jinking", &"volatile"]]]
 const VETERAN_DESC := {&"anchored": "ANCHORED SHIPS: they cannot be thrown", &"jinking": "JINKING SHIPS: get close, they dodge long dashes",
 	&"volatile": "VOLATILE SHIPS: their wrecks explode"}
 
@@ -217,14 +218,6 @@ static func threat_level(stop: int) -> int:
 
 static func ship_data(ship: String) -> EnemyData:
 	return load(SHIPS[ship]) as EnemyData
-
-
-static func ship_name(ship: String) -> String:
-	return ship_data(ship).display_name
-
-
-static func ship_hull(ship: String, threat: int) -> float:
-	return roundf(ship_data(ship).max_health * float(THREAT[threat].hull))
 
 
 ## The ship types a fight can bring at a stop, most common first.
@@ -313,7 +306,7 @@ static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: Rand
 		var r: Array = bag.pop_back()
 		var wave := WaveData.new()
 		wave.title = r[0]
-		wave.rocks = r[4]
+		wave.rocks = maxi(int(r[4]), TEACH_ROCKS) if stop < TEACH_STOPS else int(r[4])
 		wave.storms = r[5]
 		var first := sector_of(stop) == 0   # elites go easier on a young build
 		var light := (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * ((1.15 if first else 1.3) if elite else 1.0)

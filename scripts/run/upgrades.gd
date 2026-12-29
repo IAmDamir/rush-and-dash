@@ -40,125 +40,125 @@ const BULLET_TIME_WAIT := 4.0
 const ARSENAL_MASTERY := 1.25
 const PRIMED_TIME := 1.0
 const LOCK_TIME := 6.0
-const DRIVE_DESC := {Type.DASH: "perfect hits refund 1/4 charge", Type.REFLEX: "every kill refunds 1/4 charge",
-	Type.ARSENAL: "thrusting close past a ship refunds the thrust", Type.HULL: "charges refill 40% faster"}
-const MASTERY_DESC := {Type.DASH: "+15% dash damage", Type.REFLEX: "+10% speed, longer slow motion",
-	Type.ARSENAL: "+25% dash damage within 1 s of thrusting", Type.HULL: "repair 6 more hull after each fight"}
+const DRIVE_DESC := {Type.DASH: "perfect hits give back 1/4 charge", Type.REFLEX: "every kill gives back 1/4 charge",
+	Type.ARSENAL: "thrusting past a ship gives back 0.4 charge", Type.HULL: "charges refill 40% faster"}
+const MASTERY_DESC := {Type.DASH: "+15% dash damage", Type.REFLEX: "+10% speed, slow time lasts 40% longer",
+	Type.ARSENAL: "+25% dash damage for 1 s after thrusting", Type.HULL: "+6 hull repaired after each fight"}
 
 const CATALOGUE := {
 	# --- Dash
 	&"overcharge": {"name": "Overcharge", "type": Type.DASH, "rarity": "common", "max": 2,
-		"short": "Perfect dashes hit harder.", "stat": "+20% damage",
-		"desc": "Perfect dash hits deal +20% damage.",
-		"ii": {"short": "Perfect hits ignore a frigate's cover.", "stat": "+20% damage",
-			"desc": "Perfect dash hits deal another +20%, and Shield Frigates no longer halve them."}},
+		"stat": "+20% damage",
+		"desc": "Perfect dash hits deal 20% more damage.",
+		"ii": {"stat": "+20% damage",
+			"desc": "Perfect dash hits deal another 20% more damage and ignore a Shield Frigate's cover, which normally halves it."}},
 	&"afterburners": {"name": "Afterburners", "type": Type.DASH, "rarity": "common", "max": 2,
-		"short": "Dash further.", "stat": "+25% range",
-		"desc": "Dashes travel 25% further.",
-		"ii": {"short": "Full strength right to the end.", "stat": "+15% range",
-			"desc": "Dashes travel 15% further, and their full-strength zone reaches almost to the end of the path."}},
+		"stat": "+25% range",
+		"desc": "Your dash travels 25% further, so you can start from a safer distance.",
+		"ii": {"stat": "+15% range",
+			"desc": "Your dash travels another 15% further and stays at full strength until 95% of its path."}},
 	&"fast_recharge": {"name": "Fast Recharge", "type": Type.DASH, "rarity": "common", "max": 2,
-		"short": "Dash charges refill faster.", "stat": "+25% refill",
+		"stat": "+25% refill",
 		"desc": "Dash charges refill 25% faster.",
-		"ii": {"short": "A dash that hits nothing costs half.", "stat": "1/2 charge back",
-			"desc": "A dash that hits no ship gives half its charge back."}},
+		"ii": {"stat": "1/2 charge back",
+			"desc": "A dash that hits no ship gives back 1/2 of its charge."}},
 	&"heavy_prow": {"name": "Heavy Prow", "type": Type.DASH, "rarity": "common", "max": 2,
-		"short": "Launch ships harder.", "stat": "+30% force",
-		"desc": "+30% dash knockback. Ships you launch deal +30% crash damage.",
-		"ii": {"short": "Perfect hits stagger bigger ships.", "stat": "1.5 s",
-			"desc": "Any ship bigger than a drone is stunned for 1.5 s by a perfect hit, anchored ones too."}},
+		"stat": "+30% force",
+		"desc": "Ships you dash are thrown 30% harder and take 30% more damage when they crash.",
+		"ii": {"stat": "1.5 s stun",
+			"desc": "Perfect hits stun every ship bigger than a drone for 1.5 s, anchored ships too."}},
 	&"focus_lens": {"name": "Focus Lens", "type": Type.DASH, "rarity": "rare", "max": 2,
-		"short": "Perfect dashes are easier to land.", "stat": "Wider sweet spot",
-		"desc": "The dash's full-strength zone is longer and wider.",
-		"ii": {"short": "The sides of your dash hit at full strength.", "stat": "Full width",
-			"desc": "Ships clipped by the side of your dash take full damage."}},
+		"stat": "70% of the path",
+		"desc": "The full-strength part of your dash grows from 50% to 70% of its path and is 0.8 m wider.",
+		"ii": {"stat": "100% at the sides",
+			"desc": "Ships clipped by the side of your dash take full damage instead of 55%."}},
 	&"capacitor": {"name": "Capacitor", "type": Type.DASH, "rarity": "rare", "max": 1,
-		"short": "Hold one more dash.", "stat": "+1 charge",
-		"desc": "+1 dash charge."},
+		"stat": "+1 charge",
+		"desc": "You can hold 1 more dash charge."},
 	&"ricochet": {"name": "Ricochet", "type": Type.DASH, "rarity": "rare", "max": 2,
-		"short": "Ships you dash crash into the next one.", "stat": "{d} damage each",
-		"desc": "A ship you dash crashes into the nearest ship within 12 m for at least {d} damage to both. That ship then hits one more.",
-		"ii": {"short": "Thrown ships hit two more.", "stat": "{d} damage each",
-			"desc": "A ship you dash crashes into the nearest ship, and the throw is passed on twice instead of once."}},
+		"stat": "{d} damage a crash",
+		"desc": "A ship you dash flies into the nearest ship within 12 m and deals at least {d} damage to both. The second ship then flies into a third.",
+		"ii": {"stat": "{d} damage a crash",
+			"desc": "The throw is passed on 2 times instead of 1, for at least {d} damage a crash."}},
 	&"shockwave": {"name": "Shockwave", "type": Type.DASH, "rarity": "rare", "max": 2,
-		"short": "Each dash ends in a blast.", "stat": "{d} damage",
-		"desc": "When a dash ends, a blast hits nearby ships for {d} damage and throws them back.",
-		"ii": {"short": "The blast destroys enemy shots too.", "stat": "{d} damage",
-			"desc": "The blast at the end of a dash is bigger, hits for {d} damage and wipes out enemy shots."}},
+		"stat": "{d} damage",
+		"desc": "Every dash ends in a blast that deals {d} damage within 4.5 m and pushes ships away.",
+		"ii": {"stat": "{d} damage",
+			"desc": "The blast deals {d} damage, reaches 5.5 m and destroys enemy shots."}},
 	&"burn_trail": {"name": "Burning Wake", "type": Type.DASH, "rarity": "rare", "max": 1,
-		"short": "Dashes leave a trail of fire.", "stat": "{d} damage a second",
-		"desc": "Dashes leave a fire trail for 2 s that burns ships for {d} damage per second."},
+		"stat": "{d} damage a second",
+		"desc": "Your dash leaves a trail of fire for 2 s. Ships in it take {d} damage a second."},
 	# --- Reflex
 	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 2, "after_boss": true,
-		"short": "Perfect hits on bigger ships slow time.", "stat": "{t} s, every 4 s",
-		"desc": "A perfect hit on anything bigger than a drone slows time for 0.6 s while you keep your speed, once every 4 s. Your next dash ends it.",
-		"ii": {"short": "Kills in slow motion make it last.", "stat": "+0.4 s a kill",
-			"desc": "Every ship destroyed while time is slowed adds 0.4 s."}},
+		"stat": "{t} s of slow time",
+		"desc": "A perfect hit on any ship bigger than a drone halves the speed of time for {t} s. You keep your own speed. Works once every 4 s, and your next dash ends it.",
+		"ii": {"stat": "+0.4 s a kill",
+			"desc": "Every ship destroyed in slowed time makes it last 0.4 s longer."}},
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2,
-		"short": "Kills speed you up.", "stat": "+5% each, up to 5",
-		"desc": "Each kill: +5% speed and dash recharge for 4 s, stacking 5 times.",
-		"ii": {"short": "At 5 kills, perfect hits hurt more.", "stat": "+25% damage",
-			"desc": "With all 5 speed stacks, perfect dash hits deal +25% damage."}},
+		"stat": "up to +25%",
+		"desc": "Each kill gives +5% speed and dash refill for 4 s. Adds up 5 times.",
+		"ii": {"stat": "+25% damage",
+			"desc": "While you hold all 5 stacks, perfect dash hits deal 25% more damage."}},
 	&"chain_reaction": {"name": "Chain Reaction", "type": Type.REFLEX, "rarity": "common", "max": 2,
-		"short": "Ships you destroy explode.", "stat": "{d} damage",
-		"desc": "Ships destroyed by your dash or by a crash explode for {d} damage around them.",
-		"ii": {"short": "Explosions set off more explosions.", "stat": "{d} damage",
-			"desc": "Ships destroyed by an explosion now explode as well, for {d} damage."}},
+		"stat": "{d} damage",
+		"desc": "Ships destroyed by your dash or by a crash explode for {d} damage within 4 m.",
+		"ii": {"stat": "{d} damage",
+			"desc": "Ships destroyed by these explosions explode as well, each for {d} damage."}},
 	&"near_miss": {"name": "Near Miss", "type": Type.REFLEX, "rarity": "rare", "max": 1,
-		"short": "Dash past a shot to slow time.", "stat": "+1/3 charge",
-		"desc": "Dash or thrust past a shot at close range: time slows and you get 1/3 charge back."},
+		"stat": "+1/3 charge",
+		"desc": "Dash or thrust with an enemy shot within 4 m: time slows for 0.9 s and you get 1/3 of a charge back. Works once every 3 s."},
 	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "common", "max": 1,
-		"short": "Dash kills pull ships together.", "stat": "Gravity well",
-		"desc": "A dash kill leaves a gravity well that drags ships together, ready for your next dash."},
+		"stat": "9 m pull",
+		"desc": "Every dash kill opens a gravity well that pulls ships within 9 m together for 1.5 s."},
 	&"nova": {"name": "Chain Nova", "type": Type.REFLEX, "rarity": "rare", "max": 2,
-		"short": "Every 5th kill in a chain sets off a blast.", "stat": "{d} damage",
-		"desc": "Every 5th kill in a chain sets off a huge blast around you for {d} damage.",
-		"ii": {"short": "The blast also repairs you.", "stat": "3 hull",
-			"desc": "Every Chain Nova repairs 3 hull and hits for {d} damage."}},
+		"stat": "{d} damage",
+		"desc": "Every 5th kill in a chain sets off a blast around you: {d} damage within 8 m. A chain ends after 2 s without a kill.",
+		"ii": {"stat": "{d} damage",
+			"desc": "The blast deals {d} damage and repairs 3 hull."}},
 	# --- Arsenal
 	&"drop_charges": {"name": "Limpet Charge", "type": Type.ARSENAL, "rarity": "common", "max": 2,
-		"short": "The first ship you dash carries a bomb away.", "stat": "{d} damage",
-		"desc": "Your dash sticks a charge on the first ship it hits. It goes off when that ship crashes, or after 0.9 s, for {d} damage to every ship around it.",
-		"ii": {"short": "Every ship you dash carries one.", "stat": "{d} damage",
-			"desc": "Every ship your dash hits gets a charge, up to four at a time."}},
+		"stat": "{d} damage",
+		"desc": "Your dash sticks a bomb on the first ship it hits. It goes off when that ship crashes or after 0.9 s: {d} damage to every other ship within 5.5 m.",
+		"ii": {"stat": "{d} damage each",
+			"desc": "Every ship your dash hits gets a bomb, up to 4 at a time. {d} damage each."}},
 	&"deflector": {"name": "Deflector", "type": Type.ARSENAL, "rarity": "common", "max": 2,
-		"short": "Dashing through shots throws them back.", "stat": "{d} damage each",
-		"desc": "Enemy shots you dash through fly ahead of you and hit ships for {d} damage.",
-		"ii": {"short": "Shots you throw back pass through ships.", "stat": "{d} damage each",
-			"desc": "Thrown-back shots fly on through every ship in their way, and you catch shots further to the side."}},
+		"stat": "{d} damage a shot",
+		"desc": "Enemy shots you dash through fly on ahead of you and hit ships for {d} damage.",
+		"ii": {"stat": "{d} damage a shot",
+			"desc": "Shots you throw back deal {d} damage, pass through every ship in their way, and you catch them 0.7 m further to the side."}},
 	&"broadside": {"name": "Broadside", "type": Type.ARSENAL, "rarity": "common", "max": 2,
-		"short": "Perfect hits fire shots from both sides.", "stat": "{d} damage each",
-		"desc": "A perfect dash hit fires three shots straight out of each side of your ship, {d} damage each. The angle of your dash is the aim.",
-		"ii": {"short": "Also fires ahead and behind.", "stat": "{d} damage each",
-			"desc": "A perfect hit also fires one shot straight ahead and one straight back."}},
+		"stat": "6 shots, {d} damage",
+		"desc": "A perfect hit fires 3 shots out of each side of your ship, {d} damage each. The angle of your dash is the aim.",
+		"ii": {"stat": "8 shots, {d} damage",
+			"desc": "A perfect hit also fires 1 shot ahead and 1 back, {d} damage each."}},
 	&"wing_formation": {"name": "Wing Formation", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
-		"short": "Two drones dash beside you.", "stat": "{d} damage",
-		"desc": "Two drones fly at your sides. When you dash they dash too, hitting ships beside your path for {d} damage.",
-		"ii": {"short": "Two more drones join.", "stat": "{d} damage",
-			"desc": "Four drones fly in formation and dash with you."}},
+		"stat": "{d} damage a drone",
+		"desc": "2 drones fly beside you and dash when you dash. They hit ships next to your path for {d} damage.",
+		"ii": {"stat": "{d} damage a drone",
+			"desc": "2 more drones join, 4 in all, {d} damage each."}},
 	&"target_lock": {"name": "Target Lock", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
-		"short": "Thrust past a ship to mark it.", "stat": "Next dash is perfect",
-		"desc": "Thrusting close past a ship marks it for 6 s. Your next dash on it counts as perfect wherever it lands. Each mark works once."},
+		"stat": "Always perfect",
+		"desc": "Thrusting past a ship within 4.6 m marks it for 6 s. Your next dash on it always counts as perfect."},
 	# --- Hull
 	&"reinforced_hull": {"name": "Reinforced Hull", "type": Type.HULL, "rarity": "common", "max": 2,
-		"short": "A bigger hull, and repair 20.", "stat": "+20 hull",
-		"desc": "+20 max hull, and repair 20.",
-		"ii": {"short": "Repairs after every fight.", "stat": "+20 hull",
-			"desc": "+20 max hull, repair 20 now, and repair 4 more after every fight."}},
+		"stat": "+20 hull",
+		"desc": "+20 max hull, and repairs 20 hull now.",
+		"ii": {"stat": "+20 hull",
+			"desc": "+20 max hull, repairs 20 hull now, and repairs 4 more hull after every fight."}},
 	&"momentum_plating": {"name": "Momentum Plating", "type": Type.HULL, "rarity": "common", "max": 1,
-		"short": "Side hits hurt half as much.", "stat": "-50% damage",
-		"desc": "Side contacts hurt you half as much. At speed they deal {d} damage to the enemy instead."},
+		"stat": "Armored sides",
+		"desc": "Flying fast, your side and rear deal {d} damage to ships you touch instead of hurting you. Flying slowly, touching them hurts 50% less."},
 	&"salvager": {"name": "Salvager", "type": Type.HULL, "rarity": "common", "max": 1,
-		"short": "More scrap. Kills repair a little.", "stat": "+25% scrap",
-		"desc": "Every 5th kill repairs 1 hull. +25% scrap."},
+		"stat": "+25% scrap",
+		"desc": "You earn 25% more scrap from kills, and every 5th kill repairs 1 hull."},
 	&"barrier": {"name": "Barrier", "type": Type.HULL, "rarity": "rare", "max": 2,
-		"short": "Absorbs one hit, then recharges.", "stat": "Every 16 s",
-		"desc": "A shield absorbs one hit completely, then recharges in 16 s.",
-		"ii": {"short": "When it breaks, it throws ships back.", "stat": "Every 11 s",
-			"desc": "The shield recharges in 11 s, and absorbing a hit throws every ship near you away."}},
+		"stat": "1 hit every 16 s",
+		"desc": "A shield absorbs one hit completely, then needs 16 s to recharge.",
+		"ii": {"stat": "1 hit every 11 s",
+			"desc": "The shield recharges in 11 s, and when it absorbs a hit it throws every ship within 8 m back."}},
 	&"last_stand": {"name": "Last Stand", "type": Type.HULL, "rarity": "rare", "max": 1,
-		"short": "Survive a fatal hit.", "stat": "Once per run",
-		"desc": "Once per run, a fatal hit leaves you at 25% hull with a huge blast and slowed time."},
+		"stat": "Once per run",
+		"desc": "Once per run, a fatal hit leaves you at 25% hull instead, deals 60 damage within 9 m and slows time for 1.4 s."},
 }
 
 
@@ -177,7 +177,7 @@ static func main_path(owned: Dictionary, current: int) -> int:
 	return best
 
 
-## A card text for the level the player would get: "short", "stat" or "desc".
+## A card text for the level the player would get: "stat" or "desc".
 static func text(id: StringName, field: String, owned: Dictionary) -> String:
 	var inf: Dictionary = CATALOGUE[id]
 	if int(owned.get(id, 0)) >= 1 and inf.has("ii"):
@@ -292,7 +292,16 @@ static func roll(count: int, owned: Dictionary, rare_chance: float, rng: RandomN
 static func describe(id: StringName, owned: Dictionary) -> String:
 	var after := owned.duplicate()
 	after[id] = int(after.get(id, 0)) + 1
-	return text(id, "desc", owned).format({"d": roundi(hit_damage(id, after))})
+	return text(id, "desc", owned).format({"d": roundi(hit_damage(id, after)), "t": "%.1f" % BULLET_TIME})
+
+
+## Everything an owned upgrade does, second level included.
+static func describe_owned(id: StringName, owned: Dictionary) -> String:
+	var values := {"d": roundi(hit_damage(id, owned)), "t": "%.1f" % BULLET_TIME}
+	var out := str(CATALOGUE[id].desc).format(values)
+	if int(owned.get(id, 0)) >= 2:
+		out += " Level II: " + str(CATALOGUE[id].ii.desc).format(values)
+	return out
 
 
 ## Damage of a perfect dash with the given upgrades, before weak points and cover.
@@ -303,37 +312,25 @@ static func perfect_dash(owned: Dictionary) -> float:
 	return damage
 
 
-## What taking an upgrade means in hits, against ships at the given threat level.
-static func numbers(id: StringName, owned: Dictionary, threat: int) -> Array[String]:
-	var after := owned.duplicate()
-	after[id] = int(after.get(id, 0)) + 1
-	var out: Array[String] = []
-	var dash_now := roundi(perfect_dash(owned))
-	var dash_after := roundi(perfect_dash(after))
-	var damage := hit_damage(id, after)
-	if dash_after != dash_now and damage <= 0.0:
-		out.append("Perfect dash %d, now %d" % [dash_after, dash_now])
-		var hits: Array[String] = []
-		for ship: String in ["gunboat", "tether", "frigate"]:
-			var hull := Encounters.ship_hull(ship, threat)
-			var a := ceili(hull / dash_after)
-			var b := ceili(hull / dash_now)
-			hits.append("%s %d%s" % [Encounters.ship_name(ship), a, "" if a == b else " (now %d)" % b])
-		out.append("Dashes to kill: " + ", ".join(hits))
-	if damage <= 0.0:
-		return out
-	var list: Array[String] = []
-	for ship: String in ["drone", "gunboat", "frigate"]:
-		list.append("%s %d" % [Encounters.ship_name(ship), ceili(Encounters.ship_hull(ship, threat) / damage)])
-	out.append("%s to kill: %s" % ["Seconds" if id == &"burn_trail" else "Hits", ", ".join(list)])
-	var finishes: Array[String] = []
-	for ship: String in ["gunboat", "tether", "mines", "frigate"]:
-		var left := Encounters.ship_hull(ship, threat) - dash_after
-		if left > 0.0 and left <= damage:
-			finishes.append(Encounters.ship_name(ship))
-	if not finishes.is_empty():
-		out.append("Finishes after a perfect dash: " + ", ".join(finishes))
-	return out
+## What an upgrade changes about the ship itself: [what, now, then], or [] if it adds an effect.
+static func change(id: StringName, player: Player) -> Array[String]:
+	var level := int(player.upgrades.get(id, 0)) + 1
+	match id:
+		&"overcharge":
+			var after := player.upgrades.duplicate()
+			after[id] = level
+			return ["Perfect dash", str(roundi(perfect_dash(player.upgrades))), str(roundi(perfect_dash(after)))]
+		&"afterburners":
+			var length := player.dash_speed * player.dash_duration
+			return ["Dash length", "%.1f" % length, "%.1f m" % (length * (1.25 if level == 1 else 1.15))]
+		&"fast_recharge":
+			if level == 1:
+				return ["Refill", "%.1f" % player.dash_recharge_time, "%.1f s" % (player.dash_recharge_time * 0.8)]
+		&"capacitor":
+			return ["Charges", str(player.max_dash_charges), str(player.max_dash_charges + 1)]
+		&"reinforced_hull":
+			return ["Max hull", str(roundi(player.max_health)), str(roundi(player.max_health + 20.0))]
+	return []
 
 
 ## One offer of each type, for the shop.

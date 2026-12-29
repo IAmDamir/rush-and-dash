@@ -68,6 +68,7 @@ var _hull_material: StandardMaterial3D
 var _visual: Node3D
 ## The special state shown on the ship and around it, see StateLook.
 var look: StringName = &""
+var ai_off: bool = false            ## a tutorial target: it only brakes
 var veteran: StringName = &""       ## "", anchored, jinking or volatile
 var _jink_wait: float = 0.0
 var _dash_seen: int = -1
@@ -141,6 +142,16 @@ func is_huge() -> bool:
 	return false
 
 
+## The weak points the dash in progress can hit.
+func dash_points(_player: Player) -> Array[int]:
+	return exposed_points()
+
+
+## Called when the player starts a dash.
+func on_dash_start(_player: Player) -> void:
+	pass
+
+
 ## Weak points (only huge ships have them): indexes that a dash can damage right now.
 func exposed_points() -> Array[int]:
 	return []
@@ -152,6 +163,16 @@ func point_position(_i: int) -> Vector3:
 
 func point_radius(_i: int) -> float:
 	return 1.0
+
+
+## Override: true while the player's dash may end on top of this huge ship.
+func lets_land() -> bool:
+	return false
+
+
+## Override: the player's dash has just hit weak point `_i`, after hit_point().
+func on_dash_hit(_i: int, _perfect: bool, _player: Player) -> void:
+	pass
 
 
 ## The player's dash cut weak point `i`. Returns true if that destroyed it.
@@ -185,6 +206,11 @@ func dash_refund() -> float:
 	return 0.0
 
 
+## Override: a rock the player sent flying hits this ship. True if the ship deals with it itself.
+func on_rock(_rock: FloatingRock, _dir: Vector3) -> bool:
+	return false
+
+
 ## Override: how far from the center blasts and drones still touch the hull.
 func hit_radius() -> float:
 	return 0.8
@@ -214,7 +240,10 @@ func _physics_process(delta: float) -> void:
 	if veteran == &"jinking":
 		_watch_for_dash(delta)
 	if _control_lock_left <= 0.0:
-		_ai(delta)
+		if ai_off:
+			_steer(Vector3.ZERO, 3.0)
+		else:
+			_ai(delta)
 	if is_crippled():
 		_smoke_wait -= delta
 		if _smoke_wait <= 0.0:
@@ -228,6 +257,8 @@ func _current_look() -> StringName:
 		if veteran == &"volatile":
 			return &"volatile"
 		return &"armed" if blast_on_explode > 0.0 or _limpet > 0.0 else &"thrown"
+	if is_flying():
+		return &"dash_now"
 	if _limpet > 0.0:
 		return &"armed"
 	if is_locked():
@@ -238,8 +269,6 @@ func _current_look() -> StringName:
 		return &"crippled"
 	if Game.time < _pulled_until:
 		return &"pulled"
-	if _ricochet_crashes > 0:
-		return &"thrown"
 	if is_enraged():
 		return &"enraged"
 	if is_covered():
@@ -434,6 +463,12 @@ func is_launched() -> bool:
 	return _launched_left > 0.0
 
 
+## Thrown and still moving fast: it glows blue, and any dash into it lands perfectly.
+func is_flying() -> bool:
+	return is_launched() and can_fall() and not is_dead and not is_anchored() \
+		and (_ricochet_crashes > 0 or linear_velocity.length() > 4.0)
+
+
 ## A dead ship still flying as a wreck (see _become_wreck).
 func is_wreck() -> bool:
 	return is_dead and _wreck_left > 0.0
@@ -514,6 +549,7 @@ func _pass_ricochet(other: Enemy) -> void:
 
 
 func _count_crash(other: Enemy) -> void:
+	Sound.play(&"crash", global_position)
 	_crashed_with = other.get_instance_id()
 	_crashed_until = Game.time + 0.25
 	other._crashed_with = get_instance_id()
@@ -555,6 +591,7 @@ func _update_armor() -> void:
 
 
 func _break_armor_layer(plates: Array) -> void:
+	Sound.play(&"crash", global_position, 0.0, 0.8)
 	Game.shake(0.25)
 	for p: Node3D in plates:
 		if not is_instance_valid(p):
@@ -663,6 +700,7 @@ func die(cause: StringName) -> void:
 
 
 func _explode() -> void:
+	Sound.play(&"kill" if max_health > 20.0 else &"kill_small", global_position)
 	collision_layer = 0
 	collision_mask = 0
 	Fx.burst(self, global_position, hit_color, 30, 15.0, 0.28)
@@ -681,6 +719,7 @@ func _explode() -> void:
 
 
 func _volatile_blast() -> void:
+	Sound.play(&"explosion", global_position, -3.0)
 	var tint := StateLook.tint(&"volatile")
 	Fx.ring(self, global_position, tint, VOLATILE_BLAST, 0.35)
 	Fx.burst(self, global_position, tint, 26, 14.0, 0.26)

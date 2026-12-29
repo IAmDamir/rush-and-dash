@@ -18,6 +18,16 @@ func status_text() -> String:
 	return ""
 
 
+## Override for a boss that is taken apart: the share of hull left in every part, grouped by
+## stage. The HUD then shows one block per part instead of one long bar.
+func bar_parts() -> Array:
+	return []
+
+
+func bar_stage() -> int:
+	return 0
+
+
 ## Weak points that rolled fire can burn, whatever the player is doing.
 func burnable_points() -> Array[int]:
 	return exposed_points()

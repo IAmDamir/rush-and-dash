@@ -133,8 +133,8 @@ func _build_model(color: Color) -> void:
 		Encounters.Kind.ARMOR:
 			ShipMeshes.build_frigate(_model, 1.5, 0.9, 0.35, 0.95, 60.0)
 		Encounters.Kind.BOSS:
-			ShipMeshes.build_dreadnought(_model, 13.0, 7.5, 1.4)
-			_model.scale = Vector3.ONE * 0.13
+			ShipMeshes.build_dreadnought(_model, 13.5, 8.0, 1.6)
+			_model.scale = Vector3.ONE * 0.1
 		Encounters.Kind.MIRROR:
 			ShipMeshes.build_player_ship(_model, 1.9, 1.2, 0.3, Color(0.42, 0.18, 0.4), Color(0.16, 0.08, 0.18), Mirror.TINT)
 		Encounters.Kind.WEAVER:
@@ -256,6 +256,7 @@ func dashed_through(player: Player) -> bool:
 
 
 func pop_chosen() -> void:
+	Sound.play(&"orb")
 	_gone = true
 	var color: Color = Encounters.INFO[offer.kind].color
 	Fx.ring(self, global_position, color, 9.0, 0.5)

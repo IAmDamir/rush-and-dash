@@ -73,7 +73,7 @@ func _add_states() -> void:
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e != null and StateLook.floor_light(e.look) > 0.0:
-			lit.append({"node": e, "radius": 3.2 + e.hit_radius(), "color": StateLook.tint(e.look),
+			lit.append({"node": e, "radius": 3.2 + e.hit_radius(), "color": StateLook.light_color(e.look),
 				"energy": StateLook.floor_light(e.look)})
 	for n in get_tree().get_nodes_in_group("glows"):
 		var g: Dictionary = n.call("glow")

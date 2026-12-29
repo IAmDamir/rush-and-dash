@@ -68,6 +68,16 @@ func elapsed_text() -> String:
 const SECTION := "three_sectors"   ## best results of the shorter one-sector runs stay under "best"
 
 
+## Best results so far: {stops, kills, wins, runs}.
+static func best() -> Dictionary:
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	var out := {}
+	for key: String in ["stops", "kills", "wins", "runs"]:
+		out[key] = int(cfg.get_value(SECTION, key, 0))
+	return out
+
+
 ## Saves best results and returns {best_stops, best_kills, wins, runs}.
 func record_result(kills: int) -> Dictionary:
 	var cfg := ConfigFile.new()
@@ -80,6 +90,6 @@ func record_result(kills: int) -> Dictionary:
 	cfg.set_value(SECTION, "kills", best_kills)
 	cfg.set_value(SECTION, "wins", wins)
 	cfg.set_value(SECTION, "runs", runs)
-	if not "--autopilot" in OS.get_cmdline_user_args():   # bot runs must not count as the player's
+	if OS.get_cmdline_user_args().is_empty():   # test runs must not count as the player's
 		cfg.save(SAVE_PATH)
 	return {"best_stops": best_stops, "best_kills": best_kills, "wins": wins, "runs": runs}

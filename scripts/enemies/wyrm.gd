@@ -1,289 +1,206 @@
 class_name Wyrm
-extends Boss
-## Sector 2 boss: an armored engine pulling a long train of cars. Every car can be dashed at
-## any time, and one dash along the body cuts through many of them.
-## Its jaws guard the front: a head-on dash is bitten and thrown back.
-##  - HUNT: it winds after the player. Its cars fire to both sides, one after another.
-##  - COIL: it circles the player and tightens. The way out is a dash through its body.
-##  - RUN: it marks a lane, races down it, then lies stretched out in a straight line for a
-##    moment: the time to dash along it.
-##  - With all cars gone the engine loses its armor and races alone, stopping to cool down.
-## The train closes up when a car is lost, and gets faster.
-## This node sits on the engine. The cars follow the engine's own path.
+extends TornBoss
+## A pack of three short trains that hunt from beyond the edge of the arena.
+##  CLASH  They lunge across in marked lanes. Only one shows the blue light: dash into that one
+##         head-on. The jaws of the others bite.
+##  RUN    The train it hits derails, and its cars scatter over the floor. Dash from wreck to
+##         wreck; with the last car gone the engine lies open.
+##  Parts  Three cars (each fires to both sides as the train goes by) and the engine, per train.
+## Every stage costs it one train. Three come side by side. Two cross, and the light jumps from
+## one to the other. The last comes three times in a row and shows the light only once.
+## Whoever only dodges sees the marked train run hot and stall now and then.
 
-const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
-const CARS := 9
-const HEAD := 9                 ## point index of the engine
-const GAP := 2.35               ## distance between cars
-const STEP := 0.2               ## distance between two saved points of the path
-const FIRE := Color(1.0, 0.5, 0.18)
+const TRAINS := 3
+const CARS := 3
+const PER_TRAIN := CARS + 1
+const CAR_GAP := 4.1             ## meters between two cars
+const NOSE := 3.6                ## from the middle of an engine to the tips of its jaws
+const BEYOND := 13.0             ## how far outside the arena a lunge starts
+const HALF_WIDTH := 1.7
 
-enum State { ARRIVE, HUNT, COIL, AIM, RUN, STRETCH, COOL, DYING }
+enum State { REST, MARK, LUNGE }
 
-@export var car_health: float = 235.0
-@export var head_health: float = 1100.0
-@export var hunt_speed: float = 11.0
-@export var run_speed: float = 33.0
-@export var run_damage: float = 20.0
-@export var touch_damage: float = 10.0
-@export var bullet_damage: float = 8.0
+@export var mark_time: Array[float] = [1.7, 1.75, 1.35]     ## warning before a lunge, by stage
+@export var lunge_speed: Array[float] = [34.0, 37.0, 41.0]
+@export var rest_time: Array[float] = [1.3, 1.0, 1.0]
+@export var lane_gap: float = 8.5
 @export var bite_damage: float = 14.0
-@export var armored_multiplier: float = 0.5   ## on the engine while it still has cars
-@export var stretch_multiplier: float = 1.2
-@export var cool_multiplier: float = 1.5
-@export var other_damage_multiplier: float = 0.6
+@export var clash_reach: float = 2.7
+@export var rally_haste: float = 0.12
+@export var dodges_to_stall: int = 2
 
-var state: State = State.ARRIVE
-var phase: int = 1
-var run_dir: Vector3 = Vector3.FORWARD
 
-var _path: Array[Vector3] = []             ## where the engine was, newest first, STEP apart
-var _cars: Array[Dictionary] = []          ## {node, mat, core, hp, pos, back}: back = distance behind the engine
-var _head: Node3D
-var _head_hp: float = 0.0
-var _core_mat: StandardMaterial3D
-var _heading: Vector3 = Vector3.FORWARD
-var _speed: float = 0.0
-var _state_left: float = 1.6
-var _attacks: int = 0
-var _runs_left: int = 0
-var _coil_center: Vector3 = Vector3.ZERO
-var _coil_radius: float = 7.0
-var _coil_sign: float = 1.0
-var _ripple: float = 2.5
-var _touch_wait: float = 0.0
-var _trail_wait: float = 0.0
-var _age: float = 0.0
-var _lane: MeshInstance3D
-var _lane_mat: StandardMaterial3D
+class Train:
+	var on: Array[Node3D] = []         ## holders: the cars from front to back, then the engine
+	var body: Array[Node3D] = []       ## the meshes on them
+	var chevrons: Array[MeshInstance3D] = []
+	var lane: MeshInstance3D
+	var from := Vector3.ZERO           ## where its lunge starts
+	var dir := Vector3.FORWARD
+	var gone: float = 0.0              ## meters of the lunge behind it
+	var delay: float = 0.0
+	var runs: bool = false             ## takes part in this lunge
+	var met: bool = false
+	var fired: int = 0
+	var shown: StringName = &""
+	var goals: Array[Vector3] = []
+	var spins: Array[float] = []
+
+
+var state: State = State.REST
+var lit: Train = null            ## the one that shows the blue light
+var trains: Array[Train] = []
+
+var _state_left: float = 1.5
+var _mark_total: float = 1.5
+var _dodged: int = 0
+var _in_row: int = 0             ## lunges of the last train since it rested
+var _blue_in_row: int = 0
+var _fire_wait: float = 0.0
+var _scattered: bool = false
+var _leaving: bool = false
+
+
+func _init() -> void:
+	core_health = 140.0
+	run_time = 1.8
+	run_gap = 1.25
+	stun_time = 2.8
+	far_view = 1.45
 
 
 func _ready() -> void:
-	car_health *= health_multiplier
-	head_health *= health_multiplier
 	super._ready()
-	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
 	collision_layer = 0
 	collision_mask = 0
-	_head_hp = head_health
-	for c in _cars:
-		c.hp = car_health
-	max_health = head_health + car_health * CARS
-	health = max_health
+	for t in trains:
+		t.lane = _new_lane()
+		_put_away(t)
 
 
 func _build_visual() -> void:
-	_head = Node3D.new()
-	_head.top_level = true
-	_visual.add_child(_head)
-	var parts := ShipMeshes.build_wyrm_head(_head)
-	_hull_material = parts.hull_mat
-	_core_mat = parts.core_mat
-	for i in CARS:
-		var node := Node3D.new()
-		node.top_level = true
-		_visual.add_child(node)
-		var car := ShipMeshes.build_wyrm_car(node, i == CARS - 1)
-		_cars.append({"node": node, "mat": car.hull_mat, "core": car.core_mat, "hp": 1.0, "pos": Vector3.ZERO,
-			"back": GAP * (i + 1) + 0.7, "alive": true})
-	_lane = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(2.6, 0.02, 1.0)
-	_lane.mesh = bm
-	_lane_mat = StandardMaterial3D.new()
-	_lane_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_lane_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_lane.material_override = _lane_mat
-	_lane.top_level = true
-	_lane.visible = false
-	_lane.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(_lane)
+	for k in TRAINS:
+		var t := Train.new()
+		for i in PER_TRAIN:
+			var on := Node3D.new()
+			on.top_level = true
+			add_child(on)
+			var body := Node3D.new()
+			body.scale = Vector3.ONE * 1.35
+			on.add_child(body)
+			var model := ShipMeshes.build_wyrm_head(body) if i == CARS else ShipMeshes.build_wyrm_car(body, i == CARS - 1)
+			t.on.append(on)
+			t.body.append(body)
+			t.goals.append(Vector3.ZERO)
+			t.spins.append(0.0)
+			_add_part(on, Vector3.ZERO, 1.6 if i == CARS else 1.35, core_health if i == CARS else part_health, [body], model.core_mat, 1.7)
+		for c in TRAINS:
+			t.chevrons.append(_new_chevron(t.body[CARS], -2.75 - 0.75 * c, 0.75))
+		trains.append(t)
 
 
-# --- What the player and HUD ask ----------------------------------------------------
+# --- What the player and HUD ask --------------------------------------------------------------
 
-func is_huge() -> bool:
-	return true
-
-
-func hit_radius() -> float:
-	return 1.4
+func stages() -> Array:
+	return [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]]
 
 
-func cars_left() -> int:
-	var n := 0
-	for c in _cars:
-		if c.alive:
-			n += 1
-	return n
+## The train that is taken apart in this stage.
+func prey() -> Train:
+	return trains[phase]
 
 
+## The engine lies open once its cars are gone.
 func exposed_points() -> Array[int]:
-	var out: Array[int] = []
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return out
-	for i in CARS:
-		if _cars[i].alive:
-			out.append(i)
-	out.append(HEAD)
+	var out := super.exposed_points()
+	if out.size() > 1:
+		out.erase(phase * PER_TRAIN + CARS)
 	return out
 
 
-func point_position(i: int) -> Vector3:
-	return Vector3(global_position.x, 0.0, global_position.z) if i == HEAD else _cars[i].pos
+func hit_radius() -> float:
+	return 2.4
 
 
-func point_radius(i: int) -> float:
-	return 0.8 if i == HEAD else 0.6
-
-
-func dash_bonus() -> float:
-	if state == State.COOL:
-		return cool_multiplier
-	return stretch_multiplier if state == State.STRETCH else 1.0
-
-
-func point_bonus(i: int) -> float:
-	return dash_bonus() * (armored_multiplier if i == HEAD and cars_left() > 0 else 1.0)
-
-
-## Only while it cools down do the jaws hang open.
-func guards_point(i: int, dir: Vector3, lateral: float) -> bool:
-	return i == HEAD and state != State.COOL and lateral < 1.7 and dir.dot(_heading) < -0.45
-
-
-func on_guarded(player: Player, dir: Vector3) -> void:
-	var at := global_position + _heading * 1.8
-	Fx.burst(self, at, Color(1.0, 0.7, 0.35), 24, 15.0, 0.2)
-	Fx.ring(self, at, FIRE, 4.0, 0.3)
-	Fx.flash(self, at, FIRE, 7.0, 10.0, 0.3)
-	Fx.warp(at, 6.0, 1.7, 0.4)
-	Game.shake(0.5)
-	Game.hitstop(0.07)
-	player.stats["bitten"] = int(player.stats.get("bitten", 0)) + 1
-	player.take_damage(bite_damage, at)
-	player.apply_push(-dir * 14.0)
-	announced.emit("BITTEN: STRIKE FROM THE SIDE OR BEHIND")
-
-
-func status_text() -> String:
-	match state:
-		State.DYING:
-			return "DERAILED"
-		State.STRETCH:
-			return "STRETCHED OUT  ·  DASH ALONG IT"
-		State.COOL:
-			return "COOLING DOWN  ·  STRIKE"
-		State.COIL:
-			return "IT COILS  ·  DASH OUT THROUGH ITS BODY"
-	return "CUT THE TRAIN  ·  CARS: %d" % cars_left() if cars_left() > 0 else "THE ENGINE IS BARE"
-
-
-func _current_look() -> StringName:
-	if state == State.COOL or state == State.STRETCH:
-		return &"overheated"
-	if state == State.AIM or state == State.COIL:
-		return &"stoked"
-	return super._current_look()
-
-
-# --- Damage --------------------------------------------------------------------------
-
-func hit_point(i: int, amount: float) -> bool:
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return false
-	if i == HEAD:
-		_flash()
-		_head_hp = maxf(_head_hp - amount, 0.0)
-		_sum_health()
-		if _head_hp <= 0.0:
-			_derail()
-			return true
-		return false
-	var c := _cars[i]
-	if not c.alive:
-		return false
-	c.hp = maxf(float(c.hp) - amount, 0.0)
-	var m: StandardMaterial3D = c.mat
-	m.albedo_color = Color(0.62, 0.56, 0.52).lerp(Color(1.3, 0.42, 0.14), 1.0 - float(c.hp) / car_health)
-	m.emission_enabled = true
-	m.emission = Color.WHITE
-	m.emission_energy_multiplier = 2.5
-	create_tween().tween_property(m, "emission_energy_multiplier", 0.0, 0.16)
-	if c.hp > 0.0:
-		_sum_health()
-		return false
-	_lose_car(i)
-	return true
-
-
-func _sum_health() -> void:
-	var sum := _head_hp
-	for c in _cars:
-		if c.alive:
-			sum += float(c.hp)
-	health = sum
-	status_changed.emit()
-
-
-func _lose_car(i: int) -> void:
-	var c := _cars[i]
-	c.alive = false
-	(c.node as Node3D).visible = false
-	_burst_at(c.pos, 5.0)
-	Game.shake(0.45)
-	Game.hitstop(0.05)
-	var player := Game.player as Player
-	if is_instance_valid(player):
-		player.refund_dash(0.4)
-	_sum_health()
-	var due := 3 if cars_left() == 0 else (2 if cars_left() <= 5 else 1)
-	if due > phase:
-		phase = due
-		announced.emit("IT COILS: DASH OUT THROUGH ITS BODY" if phase == 2 else "THE ENGINE RUNS WILD")
-		if phase == 3:
-			_lane.visible = false
-			_runs_left = 3
-			_enter(State.HUNT, 1.0)
-		else:
-			_attacks = 1   # the new attack comes first
-
-
-func _burst_at(at: Vector3, size: float) -> void:
-	Fx.burst(self, at, Color(1.0, 0.65, 0.3), 26, 15.0, 0.28)
-	Fx.ring(self, at, FIRE, size, 0.35)
-	Fx.flash(self, at, FIRE, 6.0, 11.0, 0.4)
-	Fx.warp(at, size + 1.5, 1.4, 0.4)
-
-
-func burn_point(i: int, amount: float) -> void:
-	hit_point(i, amount * (armored_multiplier if i == HEAD and cars_left() > 0 else 1.0))
-
-
-func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") -> bool:
-	return take_damage(damage, cause)
-
-
-## Blasts, wingmen and shots hit whatever part is closest to the player.
-func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
-	var player := Game.player as Player
-	if amount <= 0.0 or not is_instance_valid(player):
-		return false
-	var best := -1
-	for i in exposed_points():
-		if best < 0 or point_position(i).distance_squared_to(player.global_position) < point_position(best).distance_squared_to(player.global_position):
-			best = i
-	if best >= 0:
-		hit_point(best, shown_damage(amount))
+## Trains that have left stay hidden where they were last seen: only what is visible is there.
+func covers(at: Vector3, margin: float) -> bool:
+	for t in trains:
+		for i in PER_TRAIN:
+			if _has(t, i) and t.on[i].visible and Vector2(t.on[i].global_position.x - at.x, t.on[i].global_position.z - at.z).length() < 2.0 + margin:
+				return true
 	return false
 
 
-func shown_damage(amount: float) -> float:
-	return amount * other_damage_multiplier
+func body_point() -> Vector3:
+	var t := prey()
+	var i := randi() % PER_TRAIN
+	if not _has(t, i):
+		i = CARS
+	return t.on[i].global_position
 
 
-# --- Behaviour --------------------------------------------------------------------------
+func view_point() -> Vector3:
+	var player := Game.player as Player
+	if mode != Mode.FIGHT:
+		var at := prey().on[CARS].global_position
+		if mode == Mode.RUN and _target >= 0:
+			at = point_position(_target)
+		return at.limit_length(Game.ARENA_RADIUS)
+	if not is_instance_valid(player):
+		return Vector3.ZERO
+	var from := Vector3.ZERO
+	if state != State.REST:
+		# Toward where they all come from, so it does not give the marked one away.
+		for t in trains:
+			if t.runs:
+				from -= t.dir * 13.0
+	return player.global_position + from
+
+
+func hint() -> String:
+	return "Only one of them shows blue lights: dash into it head-on"
+
+
+func fight_text() -> String:
+	return ["THREE TRAINS  ·  DASH INTO THE BLUE ONE", "TWO TRAINS  ·  THE BLUE LIGHT JUMPS", "LAST TRAIN  ·  ONE LUNGE IN THREE IS BLUE"][phase]
+
+
+func _current_look() -> StringName:
+	if mode == Mode.FIGHT:
+		return lit.shown if lit != null and state != State.REST else &""
+	return super._current_look()
+
+
+func _has(t: Train, i: int) -> bool:
+	return alive(trains.find(t) * PER_TRAIN + i)
+
+
+func cars_left(t: Train) -> int:
+	var n := 0
+	for i in CARS:
+		n += int(_has(t, i))
+	return n
+
+
+# --- Lunges --------------------------------------------------------------------------------------
+
+func _fight(delta: float, player: Player) -> void:
+	_state_left -= delta
+	match state:
+		State.REST:
+			if _state_left <= 0.0:
+				_mark(player, false)
+		State.MARK:
+			_aim(player)
+			if _state_left <= 0.0:
+				_enter(State.LUNGE, 0.0)
+				Sound.play(&"thunder", null, -7.0, 0.8)
+				Game.shake(0.3)
+		State.LUNGE:
+			_lunge(delta, player)
+
 
 func _enter(next: State, duration: float) -> void:
 	state = next
@@ -291,281 +208,347 @@ func _enter(next: State, duration: float) -> void:
 	status_changed.emit()
 
 
-func _ai(delta: float) -> void:
-	if state == State.DYING:
-		return
-	_age += delta
-	_state_left -= delta
-	_touch_wait -= delta
-	if _path.is_empty():
-		_lay_first_path()
+func _resume() -> void:
+	lit = null
+	_in_row = 0
+	for t in trains:
+		_put_away(t)
+	_enter(State.REST, rest_time[phase])
+
+
+## Thrown back: it turns around beyond the edge and comes straight back, alone.
+func _again() -> void:
 	var player := Game.player as Player
-	if not is_instance_valid(player) or player.is_dead:
-		_lane.visible = false
-		_move(_heading.rotated(Vector3.UP, 1.2 * delta), 6.0, delta)
-		_place_cars(delta)
-		return
-	var at := Vector3(global_position.x, 0.0, global_position.z)
-	var to := player.global_position - at
-	to.y = 0.0
-	var pace := hunt_speed * (1.0 + 0.16 * (phase - 1)) * (1.0 + 0.03 * float(CARS - cars_left()))
-	match state:
-		State.ARRIVE:
-			_move(_turned(to, 1.4, delta), pace, delta)
-			if _state_left <= 0.0:
-				_enter(State.HUNT, 2.6)
-		State.HUNT:
-			# Winding, never quite at the player: it steers past them.
-			var sway := to.normalized().rotated(Vector3.UP, 0.55 * sin(_age * 1.7))
-			_move(_turned(sway, 1.5 + 0.35 * phase, delta), pace, delta)
-			_fire_ripple(delta)
-			if _state_left <= 0.0:
-				_attack(player, at)
-		State.COIL:
-			_coil(delta, player, at, pace)
-			_fire_ripple(delta)
-		State.AIM:
-			# It turns to the lane while the body draws in behind it.
-			_move(_turned(run_dir, 6.0, delta), 2.5, delta)
-			_show_lane(at)
-			if _state_left <= 0.0:
-				_lane.visible = false
-				_enter(State.RUN, 2.4)
-				Game.shake(0.4)
-				Fx.flash(self, at, FIRE, 7.0, 12.0, 0.4)
-				Fx.warp(at, 8.0, 1.8, 0.5)
-		State.RUN:
-			_move(run_dir, run_speed, delta)
-			_run_trail(delta)
-			var r := Vector3(global_position.x, 0.0, global_position.z)
-			if _state_left <= 0.0 or (r.length() > Game.ARENA_RADIUS - 2.5 and r.dot(run_dir) > 0.0):
-				_end_run()
-		State.STRETCH, State.COOL:
-			_speed = 0.0
-			if _state_left <= 0.0:
-				_runs_left = 3
-				_enter(State.HUNT, 2.4 - 0.4 * phase)
-	_place_cars(delta)
-	_touch(player)
+	for t in trains:
+		_put_away(t)
+	_mark(player, true)
 
 
-func _lay_first_path() -> void:
-	var at := Vector3(global_position.x, 0.0, global_position.z)
-	_heading = -at.normalized() if at.length() > 1.0 else Vector3.FORWARD
-	# Curled up behind the engine, so the whole train starts inside the arena.
-	var p := at
-	var back := -_heading
-	for i in roundi((GAP * (CARS + 2)) / STEP):
-		_path.append(p)
-		back = back.rotated(Vector3.UP, STEP / 5.0)
-		p += back * STEP
-	for c in _cars:
-		c.pos = _path_point(c.back)
-		(c.node as Node3D).global_position = c.pos
-		(c.node as Node3D).reset_physics_interpolation()
-	_head.global_position = at
-	_head.reset_physics_interpolation()
+## Chooses the lanes of the next lunge.
+func _mark(player: Player, alone: bool) -> void:
+	_mark_total = 0.95 if alone else mark_time[phase]
+	lit = prey()
+	var way := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+	var places: Array[float] = [0.0]
+	var turn := 0.0
+	var pack: Array[Train] = [prey()]
+	if not alone and phase == 0:
+		places = [-lane_gap, 0.0, lane_gap]
+		places.shuffle()
+		pack = trains.duplicate()
+	elif not alone and phase == 1:
+		places = [0.0, 0.0]
+		turn = randf_range(1.2, 1.9) * (1.0 if randf() < 0.5 else -1.0)
+		pack = [trains[1], trains[2]]
+		if randf() < 0.65:
+			lit = trains[2]   # a feint: the light jumps over halfway through the warning
+	elif not alone:
+		if _in_row == 0:
+			_blue_in_row = randi() % 3
+		if _in_row != _blue_in_row:
+			lit = null
+	for k in pack.size():
+		var t := pack[k]
+		t.runs = true
+		t.met = false
+		t.gone = 0.0
+		t.fired = 0
+		t.dir = way.rotated(Vector3.UP, turn * k)
+		t.delay = 0.0
+		t.goals[0] = Vector3(-t.dir.z, 0.0, t.dir.x) * places[k]   # its offset from the player
+	if pack.size() == 2:
+		pack[randi() % 2].delay = 0.4   # they cross one after the other
+	_aim(player)
+	_enter(State.MARK, _mark_total)
+	Sound.play(&"warn")
 
 
-func _turned(to: Vector3, rate: float, delta: float) -> Vector3:
-	if to.length_squared() < 0.01:
-		return _heading
-	var angle := _heading.signed_angle_to(to.normalized(), Vector3.UP)
-	return _heading.rotated(Vector3.UP, clampf(angle, -rate * delta, rate * delta))
+## Lanes follow the player for the first half of the warning, then stay.
+func _aim(player: Player) -> void:
+	var left := _state_left / _mark_total if state == State.MARK else 1.0
+	if left > 0.45:
+		for t in trains:
+			if not t.runs:
+				continue
+			var through := player.global_position + t.goals[0]
+			through.y = 0.0
+			through = through.limit_length(Game.ARENA_RADIUS - 5.0)
+			t.from = through - t.dir * (_to_edge(through, -t.dir) + BEYOND)
+	elif lit != null and lit != prey():
+		lit = prey()
+		Sound.play(&"refund", null, -2.0, 0.7)
+		Fx.flash(self, player.global_position - lit.dir * 9.0, OPEN, 4.0, 10.0, 0.3)
 
 
-func _move(dir: Vector3, speed: float, delta: float) -> void:
-	_heading = dir.normalized()
-	_speed = lerpf(_speed, speed, 1.0 - exp(-6.0 * delta)) if state != State.RUN else speed
-	var next := Vector3(global_position.x, 0.0, global_position.z) + _heading * _speed * delta
-	global_position = next.limit_length(Game.ARENA_RADIUS - 1.5)
-	# Save the path at even steps, however fast the engine goes.
-	var at := Vector3(global_position.x, 0.0, global_position.z)
-	while at.distance_to(_path[0]) >= STEP:
-		_path.push_front(_path[0].move_toward(at, STEP))
-	var keep := roundi((GAP * (CARS + 2)) / STEP)
-	if _path.size() > keep:
-		_path.resize(keep)
-	_head.global_position = at
-	_head.rotation.y = atan2(-_heading.x, -_heading.z)
-
-
-func _path_point(back: float) -> Vector3:
-	var f := clampf(back / STEP, 0.0, float(_path.size() - 1))
-	var i := mini(int(f), _path.size() - 2)
-	return _path[i].lerp(_path[i + 1], f - float(i))
-
-
-func _place_cars(delta: float) -> void:
-	var slot := 0
-	for c in _cars:
-		if not c.alive:
+func _lunge(delta: float, player: Player) -> void:
+	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
+	var busy := false
+	for t in trains:
+		if not t.runs:
 			continue
-		slot += 1
-		# The rest of the train closes up after a loss.
-		c.back = move_toward(float(c.back), GAP * slot + 0.7, 9.0 * delta)
-		c.pos = _path_point(c.back)
-		var ahead := _path_point(float(c.back) - 0.8) - (c.pos as Vector3)
-		var node: Node3D = c.node
-		node.global_position = c.pos
-		if ahead.length() > 0.05:
-			node.rotation.y = lerp_angle(node.rotation.y, atan2(-ahead.x, -ahead.z), 1.0 - exp(-16.0 * delta))
-
-
-func _attack(player: Player, at: Vector3) -> void:
-	_attacks += 1
-	if phase == 2 and _attacks % 2 == 0:
-		_coil_center = Vector3(player.global_position.x, 0.0, player.global_position.z)
-		_coil_radius = 8.0
-		var rel := at - _coil_center
-		_coil_sign = 1.0 if rel.cross(_heading).y > 0.0 else -1.0
-		_enter(State.COIL, 4.4)
-		Fx.ring(self, _coil_center, FIRE, 8.0, 0.6)
-		Fx.warp(_coil_center, 9.0, -1.0, 0.7)
-		return
-	_runs_left = maxi(_runs_left, 1) if phase == 3 else 1
-	_aim_run(player, at)
-
-
-func _aim_run(player: Player, at: Vector3) -> void:
-	var lead := player.global_position + player.velocity.limit_length(13.0) * 0.25 - at
-	lead.y = 0.0
-	run_dir = lead.normalized() if lead.length() > 0.5 else _heading
-	_enter(State.AIM, 1.0 if phase < 3 else 0.7)
-
-
-func _show_lane(at: Vector3) -> void:
-	var along := at.dot(run_dir)
-	var length := -along + sqrt(maxf(along * along - at.length_squared() + Game.ARENA_RADIUS * Game.ARENA_RADIUS, 0.0))
-	_lane.visible = true
-	_lane.global_transform = Transform3D(Basis(Vector3.UP, atan2(run_dir.x, run_dir.z)), at + run_dir * length * 0.5 + Vector3(0.0, -0.45, 0.0)).scaled_local(Vector3(1.0, 1.0, maxf(length, 0.1)))
-	_lane_mat.albedo_color = Color(1.8, 0.45, 0.14, 0.2 + 0.16 * sin(_age * 26.0))
-
-
-func _end_run() -> void:
-	Game.shake(0.45)
-	Fx.burst(self, global_position, Color(1.0, 0.7, 0.4), 24, 14.0, 0.24)
-	Fx.warp(global_position, 7.0, 1.6, 0.4)
-	_runs_left -= 1
-	var player := Game.player as Player
-	if phase == 3 and _runs_left > 0 and is_instance_valid(player):
-		_aim_run(player, Vector3(global_position.x, 0.0, global_position.z))
-		return
-	if phase == 3:
-		_enter(State.COOL, 2.6)
-	else:
-		_enter(State.STRETCH, 2.1)
-	Fx.flash(self, global_position, FIRE, 5.0, 10.0, 0.5)
-
-
-func _run_trail(delta: float) -> void:
-	_trail_wait -= delta
-	if _trail_wait <= 0.0:
-		_trail_wait = 0.05
-		Fx.burst(self, global_position - run_dir * 1.5, FIRE, 5, 5.0, 0.22)
-		Fx.flash(self, global_position, FIRE, 2.5, 8.0, 0.25)
-
-
-## Circles the player, ever closer, until they break out or it is over.
-func _coil(delta: float, player: Player, at: Vector3, pace: float) -> void:
-	var p := Vector3(player.global_position.x, 0.0, player.global_position.z)
-	_coil_center = _coil_center.move_toward(p, 2.2 * delta).limit_length(Game.ARENA_RADIUS - 9.0)
-	_coil_radius = move_toward(_coil_radius, 3.6, 1.15 * delta)
-	var rel := at - _coil_center
-	var angle := atan2(rel.z, rel.x) - _coil_sign * 0.7
-	var goal := _coil_center + Vector3(cos(angle), 0.0, sin(angle)) * _coil_radius
-	_move(_turned(goal - at, 7.0, delta), pace * 1.75, delta)
-	var escaped := p.distance_to(_coil_center) > _coil_radius + 3.0 and _state_left < 3.0
-	if _state_left <= 0.0 or escaped:
-		_enter(State.HUNT, 1.6)
-
-
-## Cars fire to both sides one after another, front to back.
-func _fire_ripple(delta: float) -> void:
-	_ripple -= delta
-	if _ripple > 0.0 or cars_left() == 0:
-		return
-	_ripple = 1.9 if state == State.COIL else 3.0 - 0.5 * phase
-	var wait := 0.35
-	for i in CARS:
-		if not _cars[i].alive:
+		t.delay -= delta
+		if t.delay > 0.0:
+			busy = true
 			continue
-		(_cars[i].core as StandardMaterial3D).albedo_color = Color(3.0, 2.0, 0.9)
-		_fire_car(i, wait)
-		wait += 0.09
-
-
-func _fire_car(i: int, wait: float) -> void:
-	await get_tree().create_timer(wait, false).timeout
-	if is_dead or not _cars[i].alive or state == State.DYING:
-		return
-	var side := (_cars[i].node as Node3D).global_basis.x
-	for s: float in [-1.0, 1.0]:
-		var d := Vector3(side.x, 0.0, side.z).normalized() * s
-		var bullet: EnemyBullet = BULLET_SCENE.instantiate()
-		bullet.velocity = d * 11.0
-		bullet.damage = bullet_damage
-		get_tree().current_scene.add_child(bullet)
-		bullet.global_position = (_cars[i].pos as Vector3) + d * 1.4
-		bullet.reset_physics_interpolation()
-
-
-func _touch(player: Player) -> void:
-	if player.is_dashing:
-		_touch_wait = maxf(_touch_wait, 0.45)
-		return
-	if _touch_wait > 0.0 or player.is_invulnerable() or state == State.ARRIVE:
-		return
-	for i in exposed_points():
-		var off := player.global_position - point_position(i)
-		off.y = 0.0
-		if off.length() > (2.4 if i == HEAD else 2.0):
-			continue
-		_touch_wait = 0.9
-		var out := off.normalized() if off.length() > 0.1 else Vector3(-_heading.z, 0.0, _heading.x)
-		if state == State.RUN:
-			# Thrown off the tracks to the side, not carried along.
-			var side := out - run_dir * out.dot(run_dir)
-			out = side.normalized() if side.length() > 0.2 else Vector3(-run_dir.z, 0.0, run_dir.x)
-			player.take_damage(run_damage if i == HEAD else touch_damage, player.global_position)
-			player.apply_push(out * 20.0)
+		t.gone += speed * delta
+		_line_up(t)
+		if t.gone < _length_of(t) + CAR_GAP * PER_TRAIN:
+			busy = true
 		else:
-			player.take_damage(touch_damage, player.global_position)
-			player.apply_push(out * 13.0)
+			_put_away(t)
+			continue
+		_meet(t, player)
+		if mode != Mode.FIGHT:
+			return
+		_side_shots(t, player)
+		if phase == 2:
+			_drop_fire(t, delta)
+	if lit != null and lit.runs and not lit.met and _dodged >= dodges_to_stall and lit.gone > _length_of(lit) * 0.62:
+		_stall()
 		return
+	if not busy:
+		_after_lunge()
 
 
-func _process(delta: float) -> void:
-	var hot := state in [State.STRETCH, State.COOL, State.AIM, State.RUN]
-	var beat := 0.5 + 0.5 * sin(_age * (18.0 if hot else 5.0))
-	_core_mat.albedo_color = Color(1.0, 0.5, 0.18) * lerpf(1.6, 3.0 if hot else 2.0, beat)
-	for i in _cars.size():
-		var m: StandardMaterial3D = _cars[i].core
-		var glow := Color(1.0, 0.48, 0.16) * (1.3 + 0.5 * sin(_age * 5.0 - i * 0.7) + (1.2 * beat if hot else 0.0))
-		m.albedo_color = m.albedo_color.lerp(glow, 1.0 - exp(-5.0 * delta))
-
-
-func _derail() -> void:
-	if state == State.DYING:
+func _after_lunge() -> void:
+	if lit != null:
+		_dodged += 1
+	rally = 0
+	if phase == 2 and _in_row < 2:
+		_in_row += 1
+		_mark(Game.player as Player, false)
 		return
-	_enter(State.DYING, 0.0)
-	_lane.visible = false
-	Game.slowmo(1.2)
-	for i in CARS:
-		if _cars[i].alive:
-			_cars[i].alive = false
-			_burst_at(_cars[i].pos, 6.0)
-			Game.shake(0.4)
-			(_cars[i].node as Node3D).visible = false
-			await get_tree().create_timer(0.14, false).timeout
-	await get_tree().create_timer(0.5, false).timeout
-	is_dead = true
-	Fx.shockwave(self, global_position, 14.0, 20.0, self)
-	Fx.burst(self, global_position, Color(1.0, 0.85, 0.6), 80, 24.0, 0.36)
-	Fx.ring(self, global_position, FIRE, 10.0, 0.5)
-	Fx.flash(self, global_position, FIRE, 10.0, 18.0, 0.7)
-	Fx.warp(global_position, 18.0, 2.4, 0.8)
-	Game.report_kill(self, &"boss")
-	died.emit(self)
-	Game.shake(1.0)
-	queue_free()
+	_in_row = 0
+	lit = null
+	_enter(State.REST, rest_time[phase])
+
+
+## The whole way of a lunge, from start to the far edge.
+func _length_of(t: Train) -> float:
+	return BEYOND + _to_edge(t.from + t.dir * BEYOND, t.dir) + 6.0
+
+
+## Engine first, cars in a row behind it.
+func _line_up(t: Train) -> void:
+	var head := t.from + t.dir * t.gone
+	var yaw := atan2(-t.dir.x, -t.dir.z)
+	var row := 0
+	for k in PER_TRAIN:
+		var i := CARS if k == 0 else k - 1
+		if not _has(t, i):
+			continue
+		var fresh := not t.on[i].visible
+		t.on[i].visible = true
+		t.on[i].global_transform = Transform3D(Basis(Vector3.UP, yaw), head - t.dir * CAR_GAP * row)
+		if fresh:
+			t.on[i].reset_physics_interpolation()
+		row += 1
+
+
+## Jaws against prow, or the train against whoever stands in its lane.
+func _meet(t: Train, player: Player) -> void:
+	if t.met or player.is_dead:
+		return
+	var head := t.from + t.dir * (t.gone + NOSE)
+	var side := Vector3(-t.dir.z, 0.0, t.dir.x)
+	if player.is_dashing:
+		var way := player.dash_direction()
+		var rel := player.global_position + way * player.hull_length * 0.5 - head
+		var ahead := rel.dot(t.dir)
+		if way.dot(t.dir) > -0.6 or ahead > 1.6 or ahead < -5.0 or absf(rel.dot(side)) > clash_reach:
+			return
+		t.met = true
+		if t == lit:
+			_dodged = 0
+			for o in trains:   # the others pass, but their attack is over
+				if o != t:
+					_put_away(o)
+			_land_clash(player, head, t.dir)
+			if mode == Mode.STAGGER:
+				_leaving = true
+				for i in PER_TRAIN:
+					t.goals[i] = t.on[i].global_position - t.dir * 45.0
+					t.spins[i] = 0.0
+		else:
+			_spoil_clash(player, head, "NOT THAT ONE", _aside(player, head, t.dir) * 24.0)
+			Sound.play(&"crash", head, 0.0, 0.8)
+		return
+	if player.is_invulnerable():
+		return
+	var off := player.global_position - head
+	var back := -off.dot(t.dir)
+	if absf(off.dot(side)) < HALF_WIDTH + 0.9 and back > -1.5 and back < NOSE * 2.0 + CAR_GAP * cars_left(t):
+		t.met = true
+		player.take_damage(bite_damage, player.global_position)
+		player.apply_push(_aside(player, head, t.dir) * 22.0)
+
+
+## Every car that still runs fires to both sides as it goes by.
+func _side_shots(t: Train, player: Player) -> void:
+	if t.fired >= CARS or _quiet > 0.0:
+		return
+	var i := t.fired
+	if not _has(t, i):
+		t.fired += 1
+		return
+	var at := t.on[i].global_position
+	var side := Vector3(-t.dir.z, 0.0, t.dir.x)
+	if (at - player.global_position).dot(t.dir) < -3.0 + 2.0 * i:
+		return
+	t.fired += 1
+	for s: float in [-1.0, 1.0]:
+		for k in 1 + mini(phase, 1):
+			var from := at + side * s * 2.2
+			if from.distance_to(player.global_position) < 5.0:
+				continue
+			_fire_bullet(from, side.rotated(Vector3.UP, (float(k) - mini(phase, 1) * 0.5) * 0.3) * s, 8.5, 7.0)
+	Sound.play(&"broadside", at, -8.0, 1.3)
+
+
+## The last train burns: it leaves blasts in its lane.
+func _drop_fire(t: Train, delta: float) -> void:
+	_fire_wait -= delta
+	var at := t.from + t.dir * (t.gone - 2.0)
+	if _fire_wait > 0.0 or at.length() > Game.ARENA_RADIUS - 2.0:
+		return
+	_fire_wait = 0.24
+	_shell_at(at, 0.85, 2.2, 8.0)
+
+
+## Dodged often enough, it runs hot and stops in the middle of the arena.
+func _stall() -> void:
+	_dodged = 0
+	for t in trains:
+		if t != lit:
+			_put_away(t)
+	Fx.burst(self, lit.on[CARS].global_position, Color(0.8, 0.8, 0.85), 30, 9.0, 0.3)
+	Sound.play(&"power_down", lit.on[CARS].global_position)
+	announced.emit("IT STALLS")
+	_stun()
+
+
+func clash_now(player: Player) -> bool:
+	if mode != Mode.FIGHT or state != State.LUNGE or lit == null or lit.met or lit.delay > 0.0:
+		return false
+	var rel := player.global_position - lit.from - lit.dir * (lit.gone + NOSE)
+	rel.y = 0.0
+	var gap := rel.dot(lit.dir) - player.hull_length * 0.5
+	if gap < 0.0 or (rel - lit.dir * rel.dot(lit.dir)).length() > clash_reach - 0.3:
+		return false
+	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
+	return gap < player.predicted_dash_length() * (player.dash_speed + speed) / player.dash_speed * 0.92
+
+
+# --- Derailed ------------------------------------------------------------------------------------------
+
+## The cars tumble over the floor in a zigzag, each one a dash from the last, the engine at the end.
+func _on_open(player: Player) -> void:
+	var t := prey()
+	var ahead := player.dash_direction()
+	var at := player.global_position + ahead * 2.0
+	at.y = 0.0
+	var turn := 1.0 if randf() < 0.5 else -1.0
+	_scattered = true
+	for i in PER_TRAIN:
+		if not _has(t, i):
+			continue
+		var goal := at
+		for tries in 8:
+			goal = at + ahead.rotated(Vector3.UP, turn * (0.75 + 0.35 * tries)) * 7.2
+			if goal.length() < Game.ARENA_RADIUS - 4.0:
+				break
+			turn = -turn
+		ahead = (goal - at).normalized()
+		turn = -turn
+		t.goals[i] = goal
+		t.spins[i] = randf_range(-2.5, 2.5)
+		at = goal
+
+
+func _on_closed(_player: Player) -> void:
+	_scattered = false
+	_leaving = true
+	var t := prey()
+	for i in PER_TRAIN:
+		var out := t.on[i].global_position
+		out.y = 0.0
+		t.goals[i] = out + (out.normalized() if out.length() > 1.0 else Vector3.RIGHT) * 60.0
+
+
+func _on_stage(_player: Player) -> void:
+	_scattered = false
+	_dodged = 0
+	for t in trains:
+		_put_away(t)
+
+
+func _hold(delta: float) -> void:
+	if not _scattered and not _leaving:
+		return
+	var t := prey()
+	for i in PER_TRAIN:
+		var on := t.on[i]
+		if _scattered:
+			on.global_position = on.global_position.lerp(t.goals[i], 1.0 - exp(-9.0 * delta))
+			on.rotation.y += t.spins[i] * delta * clampf(on.global_position.distance_to(t.goals[i]), 0.0, 3.0)
+		else:
+			on.global_position = on.global_position.move_toward(t.goals[i], 48.0 * delta)
+
+
+func _put_away(t: Train) -> void:
+	t.runs = false
+	t.shown = &""
+	if t.lane != null:
+		t.lane.visible = false
+	for on in t.on:
+		on.visible = false
+	_leaving = false
+
+
+# --- What it looks like ----------------------------------------------------------------------------------
+
+func _show_guard() -> void:
+	for t in trains:
+		for k in t.chevrons.size():
+			if is_instance_valid(t.chevrons[k]):
+				t.chevrons[k].visible = k < guard
+
+
+func _show(_delta: float) -> void:
+	var player := Game.player as Player
+	if not is_instance_valid(player):
+		return
+	var spot := prey() if lit == null else lit
+	if spot.on[CARS].visible:
+		global_position = Vector3(spot.on[CARS].global_position.x, 0.0, spot.on[CARS].global_position.z)
+	elif mode == Mode.FIGHT and state != State.REST:
+		global_position = spot.from
+	var now := clash_now(player)
+	for t in trains:
+		var look: StringName = &""
+		if mode == Mode.FIGHT and t.runs:
+			var len := _length_of(t) - t.gone - 6.0
+			if len > 0.5 and state != State.REST:
+				_lay_lane(t.lane, t.from + t.dir * t.gone, t.dir, len, HALF_WIDTH * 2.0 + 1.2,
+					state == State.LUNGE or _state_left < _mark_total * 0.45, (1.0 if now else 0.5) if t == lit else 0.0)
+			else:
+				t.lane.visible = false
+			look = (&"dash_now" if now else &"dashable") if t == lit else &""
+		elif mode != Mode.FIGHT:
+			t.lane.visible = false
+			look = super._current_look() if t == prey() else &""
+		if look != t.shown:
+			t.shown = look
+			for i in PER_TRAIN:
+				if _has(t, i):
+					StateLook.apply(t.body[i], look)
+		# The lights themselves: blue on the marked one, dark on the others.
+		for i in PER_TRAIN:
+			var blue := t == lit and mode == Mode.FIGHT and state != State.REST
+			_parts[trains.find(t) * PER_TRAIN + i].lit = Color(0.5, 2.2, 3.2) if blue else Color(1.5, 0.6, 0.2)
+
+
+func _on_dying() -> void:
+	_scattered = false
+	for t in trains:
+		t.lane.visible = false

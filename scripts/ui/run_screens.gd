@@ -6,11 +6,10 @@ extends CanvasLayer
 
 signal closed
 
-const BG := Color(0.03, 0.05, 0.1, 0.92)
-const TEXT := Color(0.85, 0.9, 1.0)
-const DIM := Color(0.6, 0.68, 0.8)
-const RARE := Color(1.0, 0.75, 0.35)
-const COMMON := Color(0.55, 0.85, 1.0)
+const TEXT := UiKit.TEXT
+const DIM := UiKit.DIM
+const RARE := UiKit.GOLD
+const CARD := Vector2(246, 312)
 
 var is_open: bool = false
 var _root: Control
@@ -47,14 +46,14 @@ func _open(title: String, subtitle: String = "") -> VBoxContainer:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(center)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(BG, Color(0.45, 0.75, 1.0, 0.6), 2, 10, 26))
+	panel.add_theme_stylebox_override("panel", UiKit.box(UiKit.BG, Color(UiKit.LINE, 0.6), 2, 10, 26))
 	center.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 16)
 	panel.add_child(box)
-	box.add_child(_label(title, 34, Color.WHITE, true))
+	box.add_child(UiKit.label(title, 34, Color.WHITE, true))
 	if subtitle != "":
-		box.add_child(_label(subtitle, 18, DIM, true))
+		box.add_child(UiKit.rich(subtitle, 18, DIM, RARE, true))
 	_root.modulate.a = 0.0
 	create_tween().tween_property(_root, "modulate:a", 1.0, 0.15)
 	return box
@@ -81,40 +80,13 @@ func auto_pick() -> void:
 		_auto.call()
 
 
-func _box(bg: Color, border: Color, border_w: int, radius: int, margin: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(border_w)
-	s.set_corner_radius_all(radius)
-	s.set_content_margin_all(margin)
-	return s
-
-
-func _label(text: String, size: int, color: Color, centered: bool = false) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	l.add_theme_constant_override("outline_size", 4)
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if centered:
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return l
-
-
 ## A clickable card: title, body text and a footer line. Returns the Button.
 func _card(title: String, body: String, footer: String, accent: Color, size: Vector2, on_press: Callable, enabled: bool = true) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = size
 	b.focus_mode = Control.FOCUS_ALL
 	b.disabled = not enabled
-	b.add_theme_stylebox_override("normal", _box(Color(0.07, 0.1, 0.18, 0.95), accent * Color(1, 1, 1, 0.55), 2, 8, 14))
-	b.add_theme_stylebox_override("hover", _box(Color(0.12, 0.17, 0.28, 0.98), accent, 3, 8, 14))
-	b.add_theme_stylebox_override("focus", _box(Color(0.12, 0.17, 0.28, 0.98), accent, 3, 8, 14))
-	b.add_theme_stylebox_override("pressed", _box(Color(0.18, 0.24, 0.36, 1.0), accent, 3, 8, 14))
-	b.add_theme_stylebox_override("disabled", _box(Color(0.05, 0.06, 0.1, 0.8), Color(0.3, 0.3, 0.35, 0.5), 2, 8, 14))
+	UiKit.style_button(b, accent)
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 14
@@ -124,92 +96,91 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 	v.add_theme_constant_override("separation", 6)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	v.add_child(_label(title, 22, accent if enabled else DIM))
-	var body_l := _label(body, 16, TEXT if enabled else DIM)
-	body_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body_l.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(body_l)
+	if title != "":
+		v.add_child(UiKit.label(title, 20, accent if enabled else DIM))
+	if body != "":
+		var text := UiKit.rich(body, 15, TEXT if enabled else DIM, RARE if enabled else DIM)
+		text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		v.add_child(text)
 	if footer != "":
-		v.add_child(_label(footer, 15, DIM))
+		v.add_child(UiKit.label(footer, 16, RARE if enabled else DIM))
+	b.pressed.connect(func() -> void: Sound.play(&"click"))
 	b.pressed.connect(on_press)
+	b.mouse_entered.connect(b.grab_focus)
 	return b
 
 
-## An upgrade at a glance: type icon, name, one short line, one number. Everything else
-## appears in the detail line under the cards when the player points at it.
+## An upgrade in full: type, name, the main number, everything it does, and what it changes
+## about this ship. Nothing is hidden behind pointing at it.
 func _upgrade_card(id: StringName, player: Player, price: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
-	var owned := int(player.upgrades.get(id, 0))
 	var color: Color = Upgrades.TYPE_COLORS[inf.type]
-	var b := _card("", "", "", color, Vector2(230, 236), on_press, enabled)
+	var b := _card("", "", "", color, CARD, on_press, enabled)
 	var v := b.get_child(0) as VBoxContainer
-	for c in v.get_children():
-		v.remove_child(c)
-		c.queue_free()
 	var top := HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(TypeBadge.make(inf.type, 1, false, 26.0))
-	var tag := _label("RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
+	top.add_theme_constant_override("separation", 8)
+	top.add_child(Icon.upgrade(id, 42.0, enabled))
+	top.add_child(UiKit.label(Upgrades.TYPE_NAMES[inf.type], 14, color if enabled else DIM))
+	var tag := UiKit.label("RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
 	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top.add_child(tag)
 	v.add_child(top)
-	var card_name := Upgrades.name_of(id, owned + 1)
-	v.add_child(_label(card_name, 23 if card_name.length() <= 15 else 19, Color.WHITE if enabled else DIM))
-	var line := _label(Upgrades.text(id, "short", player.upgrades), 17, TEXT * Color(1, 1, 1, 0.85) if enabled else DIM)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	line.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(line)
-	v.add_child(_label(Upgrades.stat(id, player.upgrades), 20, color if enabled else DIM))
+	var card_name := Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1)
+	var name_l := UiKit.label(card_name, 22 if card_name.length() <= 14 else 19, Color.WHITE if enabled else DIM)
+	name_l.add_theme_font_override("font", UiKit.TITLE_FONT)
+	v.add_child(name_l)
+	v.add_child(UiKit.label(Upgrades.stat(id, player.upgrades), 18, color if enabled else DIM))
+	var text := UiKit.rich(Upgrades.describe(id, player.upgrades), 15, TEXT if enabled else DIM, RARE if enabled else DIM)
+	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(text)
+	var change := Upgrades.change(id, player)
+	if not change.is_empty():
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 6)
+		row.add_child(UiKit.label(change[0], 14, DIM))
+		row.add_child(UiKit.label(change[1], 15, TEXT if enabled else DIM))
+		row.add_child(UiKit.label(">", 15, DIM))
+		row.add_child(UiKit.label(change[2], 15, UiKit.GOOD if enabled else DIM))
+		v.add_child(row)
 	if price != "":
-		v.add_child(_label(price, 16, RARE if enabled else DIM))
-	b.mouse_entered.connect(func() -> void:
-		b.grab_focus()
-		_show_details(id, player))
-	b.focus_entered.connect(func() -> void:
-		if _quiet_focus:
-			_quiet_focus = false   # the screen's own first focus: stay quiet until the player moves
-		else:
-			_show_details(id, player))
+		v.add_child(UiKit.label(price, 17, RARE if enabled else DIM))
 	return b
 
 
-var _details: VBoxContainer
-var _quiet_focus: bool = false
+## The build so far, one column per type. Types on offer also say what their path gives:
+## the bonus of the main path and the one for three upgrades.
+func _path_row(player: Player, offered: Array[StringName]) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 26)
+	var types: Array[int] = []
+	for id in offered:
+		if not types.has(Upgrades.type_of(id)):
+			types.append(Upgrades.type_of(id))
+	for t: int in Upgrades.TYPES:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 4)
+		row.add_child(col)
+		var have := Upgrades.count_of_type(player.upgrades, t)
+		col.add_child(TypeBadge.make(t, have))
+		if not types.has(t):
+			continue
+		col.custom_minimum_size.x = 232
+		var main := player.main_type == t
+		var lead := "Main path" if main else ("Would become main path" if _new_main(t, player) else "As main path")
+		col.add_child(_path_line("%s: %s" % [lead, Upgrades.DRIVE_DESC[t]], main, t))
+		col.add_child(_path_line("%d upgrades: %s" % [Upgrades.MASTERY_AT, Upgrades.MASTERY_DESC[t]], have >= Upgrades.MASTERY_AT, t))
+	return row
 
 
-## The space under the cards for the details of the card being pointed at. Its size is
-## fixed, so nothing moves when the text changes.
-func _add_details(box: VBoxContainer) -> void:
-	_details = VBoxContainer.new()
-	_details.custom_minimum_size = Vector2(760, 92)
-	_details.add_theme_constant_override("separation", 3)
-	box.add_child(_details)
-	_details.add_child(_label("Point at a card for details", 15, DIM * Color(1, 1, 1, 0.7), true))
-
-
-func _show_details(id: StringName, player: Player) -> void:
-	if not is_instance_valid(_details):
-		return
-	for c in _details.get_children():
-		_details.remove_child(c)
-		c.queue_free()
-	var lines: Array = [[Upgrades.describe(id, player.upgrades), TEXT]]
-	# In hits, for the ships of the next stop.
-	var threat := Encounters.threat_level(Game.run.stop + 1) if Game.run != null else 0
-	var numbers := Upgrades.numbers(id, player.upgrades, threat)
-	if not numbers.is_empty():
-		lines.append([numbers[-1] if numbers.size() < 3 else numbers[1], Color(1.0, 0.9, 0.65)])
-	var type := Upgrades.type_of(id)
-	var have := Upgrades.count_of_type(player.upgrades, type)
-	if _new_main(type, player):
-		lines.append(["Makes %s your main path: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.DRIVE_DESC[type]], Upgrades.TYPE_COLORS[type]])
-	elif have == Upgrades.MASTERY_AT - 1:
-		lines.append(["%s mastery: %s" % [Upgrades.TYPE_NAMES[type], Upgrades.MASTERY_DESC[type]], Upgrades.TYPE_COLORS[type]])
-	for l: Array in lines:
-		var label := _label(l[0], 15, l[1], true)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_details.add_child(label)
+func _path_line(text: String, active: bool, type: int) -> Label:
+	var l := UiKit.label(text, 13, Upgrades.TYPE_COLORS[type] if active else DIM)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 232
+	return l
 
 
 ## True if one more upgrade of this type would make it the main path.
@@ -220,16 +191,10 @@ func _new_main(type: int, player: Player) -> bool:
 	return Upgrades.count_of_type(player.upgrades, type) + 1 > most
 
 
-## The build so far: one badge per type.
-func _mastery_row(player: Player) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 30)
-	for t: int in Upgrades.TYPES:
-		var badge := TypeBadge.make(t, Upgrades.count_of_type(player.upgrades, t))
-		badge.main = player.main_type == t
-		row.add_child(badge)
-	return row
+func _centered(c: Control) -> CenterContainer:
+	var center := CenterContainer.new()
+	center.add_child(c)
+	return center
 
 
 # --- Encounter choice --------------------------------------------------------------
@@ -253,16 +218,16 @@ func show_choice(state: RunState) -> void:
 	top.offset_top = 14
 	top.add_theme_constant_override("separation", 4)
 	_choice.add_child(top)
-	top.add_child(_label("DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
+	top.add_child(UiKit.label("DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
 	var sector := Encounters.sector_of(state.stop + 1)
 	var place := Sectors.info(sector)
-	top.add_child(_label("SECTOR %d / %d  ·  %s" % [sector + 1, Encounters.SECTORS, place.name], 16, place.color, true))
+	top.add_child(UiKit.label("SECTOR %d / %d  ·  %s" % [sector + 1, Encounters.SECTORS, place.name], 16, place.color, true))
 	top.add_child(_route_track(state))
 	var bottom := PanelContainer.new()
-	bottom.add_theme_stylebox_override("panel", _box(Color(0.03, 0.05, 0.1, 0.72), Color(0.45, 0.75, 1.0, 0.35), 1, 8, 12))
+	bottom.add_theme_stylebox_override("panel", UiKit.box(Color(0.03, 0.05, 0.1, 0.72), Color(0.45, 0.75, 1.0, 0.35), 1, 8, 12))
 	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom.offset_left = -380
-	bottom.offset_right = 380
+	bottom.offset_left = -430
+	bottom.offset_right = 430
 	bottom.offset_bottom = -10
 	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_choice_info = VBoxContainer.new()
@@ -285,12 +250,14 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	var title := HBoxContainer.new()
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
 	title.add_theme_constant_override("separation", 14)
-	title.add_child(_label(("ELITE " if offer.elite else "") + str(inf.name), 22, inf.color))
+	title.add_child(UiKit.label(("ELITE " if offer.elite else "") + str(inf.name), 22, inf.color))
 	if Encounters.has_sector_hazard(offer.kind, stop):
 		var place := Sectors.info(Encounters.sector_of(stop))
-		title.add_child(_label("+ " + str(place.hazard_name), 17, place.color))
+		title.add_child(UiKit.label("+ " + str(place.hazard_name), 17, place.color))
+	if Encounters.is_fight(offer.kind):
+		title.add_child(UiKit.label("Threat " + str(Encounters.THREAT[Encounters.threat_level(stop)].name), 17, DIM))
 	_choice_info.add_child(title)
-	_choice_info.add_child(_label(inf.desc, 16, TEXT, true))
+	_choice_info.add_child(UiKit.rich(inf.desc, 16, TEXT, RARE, true))
 	var reward: int = offer.reward
 	if reward < 0:
 		return
@@ -300,24 +267,23 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	row.add_child(TypeBadge.make(reward, Upgrades.count_of_type(player.upgrades, reward), true, 18.0))
 	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
 	if _new_main(reward, player):
-		win += ": " + str(Upgrades.DRIVE_DESC[reward])
-	row.add_child(_label(win, 16, Upgrades.TYPE_COLORS[reward]))
+		win += ". New main path: " + str(Upgrades.DRIVE_DESC[reward])
+	row.add_child(UiKit.label(win, 16, Upgrades.TYPE_COLORS[reward]))
 	_choice_info.add_child(row)
-	_choice_info.add_child(_label(_ship_list(offer.kind, player), 15, DIM, true))
+	_choice_info.add_child(_ship_icons(offer.kind))
 	var team := Encounters.teamwork(offer.kind, stop)
 	if team != "":
-		_choice_info.add_child(_label("Beware: " + team, 15, Color(1.0, 0.72, 0.6), true))
+		_choice_info.add_child(UiKit.label("They team up: " + team, 15, Color(1.0, 0.72, 0.6), true))
 
 
-## "Perfect dashes to kill:  Gunboat 2  ..." for the stop being chosen.
-func _ship_list(kind: int, player: Player) -> String:
-	var stop := Game.run.stop + 1
-	var threat := Encounters.threat_level(stop)
-	var perfect := Upgrades.perfect_dash(player.upgrades)
-	var out: Array[String] = []
-	for ship in Encounters.ships_of(kind, stop):
-		out.append("%s %d" % [Encounters.ship_name(ship), ceili(Encounters.ship_hull(ship, threat) / perfect)])
-	return "Perfect dashes to kill:   " + "   ".join(out)
+## The kinds of ships that can wait at the stop being chosen.
+func _ship_icons(kind: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	for ship in Encounters.ships_of(kind, Game.run.stop + 1):
+		row.add_child(Icon.make(ship, 38.0))
+	return row
 
 
 func hide_choice() -> void:
@@ -364,9 +330,9 @@ func _route_track(state: RunState) -> HBoxContainer:
 			text = "NEXT"
 			col = Color.WHITE
 		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", _box(Color(0.12, 0.17, 0.28) if next else Color(0.05, 0.07, 0.12), col * Color(1, 1, 1, 1.0 if next else 0.45), 2 if next else 1, 5, 6))
+		p.add_theme_stylebox_override("panel", UiKit.box(Color(0.12, 0.17, 0.28) if next else Color(0.05, 0.07, 0.12), col * Color(1, 1, 1, 1.0 if next else 0.45), 2 if next else 1, 5, 6))
 		p.custom_minimum_size = Vector2(70, 0)
-		p.add_child(_label(text, 12, col, true))
+		p.add_child(UiKit.label(text, 12, col, true))
 		row.add_child(p)
 	return row
 
@@ -382,25 +348,18 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 	var first: Button = null
 	for id in choices:
 		var b := _upgrade_card(id, player, "", func() -> void:
+			Sound.play(&"upgrade")
 			Upgrades.apply(player, id)
 			close()
 			on_done.call(id))
 		row.add_child(b)
 		if first == null:
 			first = b
-	_add_details(box)
-	box.add_child(_mastery_row(player))
-	var skip := Button.new()
-	skip.text = "Skip  (+%d scrap)" % skip_scrap
-	skip.add_theme_font_size_override("font_size", 16)
-	skip.pressed.connect(func() -> void:
+	box.add_child(_path_row(player, choices))
+	box.add_child(_centered(UiKit.button("Skip  (+%d scrap)" % skip_scrap, func() -> void:
 		close()
-		on_done.call(&""))
-	var c := CenterContainer.new()
-	c.add_child(skip)
-	box.add_child(c)
+		on_done.call(&""), DIM, 16)))
 	if first != null:
-		_quiet_focus = true
 		first.grab_focus.call_deferred()
 	_auto = func() -> void:
 		if choices.is_empty():
@@ -416,7 +375,7 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 # --- Shop -------------------------------------------------------------------------
 
 func show_shop(state: RunState, player: Player, offers: Array[StringName], on_done: Callable) -> void:
-	var box := _open("SALVAGE TRADER", "Scrap: %d" % state.scrap)
+	var box := _open("SALVAGE TRADER", "You have %d scrap" % state.scrap)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
@@ -430,28 +389,24 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 				return
 			state.scrap -= price
 			sold.append(id)
+			Sound.play(&"upgrade")
 			Upgrades.apply(player, id)
 			show_shop(state, player, offers.filter(func(o: StringName) -> bool: return o != id), on_done))
 		row.add_child(b)
 	var repair_cost := 30
 	var can_repair := state.scrap >= repair_cost and player.health < player.max_health
-	var rb := _card("Hull patch", "Repair 20 hull.", "%d scrap" % repair_cost, Color(0.5, 1.0, 0.6), Vector2(150, 236), func() -> void:
+	var patched := minf(player.health + 20.0, player.max_health)
+	var rb := _card("Hull patch", "Repair 20 hull.\n\nHull %d > %d" % [ceili(player.health), ceili(patched)], "%d scrap" % repair_cost, UiKit.GOOD, Vector2(140, CARD.y), func() -> void:
 		state.scrap -= repair_cost
+		Sound.play(&"heal")
 		player.heal(20.0)
 		show_shop(state, player, offers, on_done), can_repair)
 	row.add_child(rb)
-	_quiet_focus = false
-	_add_details(box)
-	box.add_child(_mastery_row(player))
-	var leave := Button.new()
-	leave.text = "Leave"
-	leave.add_theme_font_size_override("font_size", 18)
-	leave.pressed.connect(func() -> void:
+	box.add_child(_path_row(player, offers))
+	var leave := UiKit.button("Leave", func() -> void:
 		close()
 		on_done.call())
-	var c := CenterContainer.new()
-	c.add_child(leave)
-	box.add_child(c)
+	box.add_child(_centered(leave))
 	leave.grab_focus.call_deferred()
 	_auto = func() -> void:
 		for id in offers:
@@ -480,11 +435,14 @@ func show_repair(player: Player, on_done: Callable) -> void:
 	row.add_theme_constant_override("separation", 16)
 	box.add_child(row)
 	var heal_amount := ceilf(player.max_health * 0.3)
-	var a := _card("Full service", "Repair %d hull." % heal_amount, "", Color(0.5, 1.0, 0.6), Vector2(260, 150), func() -> void:
+	var healed := minf(player.health + heal_amount, player.max_health)
+	var a := _card("Full service", "Repair %d hull, 30%% of your max.\n\nHull %d > %d" % [heal_amount, ceili(player.health), ceili(healed)], "", UiKit.GOOD, Vector2(270, 150), func() -> void:
+		Sound.play(&"heal")
 		player.heal(heal_amount)
 		close()
 		on_done.call())
-	var b := _card("Armor refit", "+10 max hull and repair 10.", "", Color(0.55, 0.85, 1.0), Vector2(260, 150), func() -> void:
+	var b := _card("Armor refit", "+10 max hull and repair 10.\n\nMax hull %d > %d" % [ceili(player.max_health), ceili(player.max_health + 10.0)], "", UiKit.LINE, Vector2(270, 150), func() -> void:
+		Sound.play(&"upgrade")
 		player.max_health += 10.0
 		player.heal(10.0)
 		player.refresh_signals()
@@ -509,7 +467,7 @@ func show_repair(player: Player, on_done: Callable) -> void:
 ## event = {title, text, options: [{label, desc, enabled: bool}]}; on_done(index).
 func show_event(event: Dictionary, on_done: Callable) -> void:
 	var box := _open(event.title)
-	var text := _label(event.text, 18, TEXT)
+	var text := UiKit.label(event.text, 18, TEXT)
 	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text.custom_minimum_size = Vector2(620, 0)
 	box.add_child(text)
@@ -539,22 +497,49 @@ func show_event(event: Dictionary, on_done: Callable) -> void:
 
 # --- Run end ---------------------------------------------------------------------
 
-func show_end(won: bool, subtitle: String, lines: Array[String], best_line: String, on_restart: Callable) -> void:
+## stats: [[value, name], ...] shown as a row of numbers.
+func show_end(won: bool, subtitle: String, stats: Array, player: Player, best_line: String, on_restart: Callable) -> void:
 	var box := _open("RUN COMPLETE" if won else "HULL DESTROYED", subtitle)
-	(box.get_child(0) as Label).add_theme_color_override("font_color", Color(0.6, 1.0, 0.75) if won else Color(1.0, 0.45, 0.35))
-	for l in lines:
-		var line := _label(l, 20, TEXT, true)
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # a full run ends with a long upgrade list
-		line.custom_minimum_size = Vector2(860, 0)
-		box.add_child(line)
-	box.add_child(_label(best_line, 17, RARE, true))
-	var again := Button.new()
-	again.text = "Fly again  (R)"
-	again.add_theme_font_size_override("font_size", 20)
-	again.pressed.connect(on_restart)
-	var c := CenterContainer.new()
-	c.add_child(again)
-	box.add_child(c)
+	(box.get_child(0) as Label).add_theme_color_override("font_color", UiKit.GOOD if won else UiKit.BAD)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 34)
+	for s: Array in stats:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.add_child(UiKit.label(str(s[0]), 30, Color.WHITE, true))
+		col.add_child(UiKit.label(str(s[1]), 14, DIM, true))
+		row.add_child(col)
+	box.add_child(row)
+	var build := HFlowContainer.new()
+	build.alignment = FlowContainer.ALIGNMENT_CENTER
+	build.custom_minimum_size.x = 860
+	build.add_theme_constant_override("h_separation", 8)
+	build.add_theme_constant_override("v_separation", 8)
+	for t: int in Upgrades.TYPES:
+		for id: StringName in player.upgrades:
+			if Upgrades.type_of(id) != t:
+				continue
+			var chip := PanelContainer.new()
+			var color: Color = Upgrades.TYPE_COLORS[t]
+			chip.add_theme_stylebox_override("panel", UiKit.box(Color(0.07, 0.1, 0.18), Color(color, 0.5), 1, 6, 7))
+			var inside := HBoxContainer.new()
+			inside.add_theme_constant_override("separation", 7)
+			inside.add_child(Icon.upgrade(id, 20.0))
+			inside.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, color))
+			chip.add_child(inside)
+			build.add_child(chip)
+	if build.get_child_count() > 0:
+		box.add_child(build)
+	if best_line != "":
+		box.add_child(UiKit.rich(best_line, 16, DIM, RARE, true))
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 14)
+	var again := UiKit.button("Fly again  (R)", on_restart, UiKit.GOOD, 20)
+	buttons.add_child(again)
+	buttons.add_child(UiKit.button("Main menu", Game.to_title, DIM, 20))
+	box.add_child(buttons)
 	again.grab_focus.call_deferred()
 	_auto = on_restart
 	_restart = on_restart

@@ -2,12 +2,14 @@ class_name FloatingRock
 extends RigidBody3D
 ## Heavy floating rock. Launched ships crash into it and wrecks explode on it. A dash sends
 ## it flying like a cue ball: it hits ships, knocks other rocks on, and breaks up.
+## It glows blue, because a dash always throws it: bright while a dash started now would hit it.
 
 const PUNT_SPEED := 34.0
 const PUNT_TIME := 1.0
+const RETURN_SPEED := 42.0  ## a boss's own rock, knocked back at it
 const SHIP_DAMAGE := 48.0
 const HITS := 2            ## ships it can hit before it breaks
-const PLAYER_DAMAGE := 15.0
+const PLAYER_DAMAGE := 18.0
 
 var radius: float = 1.6
 var _visual: Node3D
@@ -19,14 +21,13 @@ var _gone: bool = false
 ## Carried by The Lodestone. A dash knocks it loose.
 var held: bool = false
 ## Glowing with the magnet's pull: it hurts. A dark one only shoves the player aside.
-var hot: bool = false:
-	set(value):
-		if value != hot:
-			hot = value
-			StateLook.apply(_visual, &"magnetized" if hot else &"")
+var hot: bool = false
 ## Thrown at the player, until the player knocks it back.
 var hostile: bool = false
+## Knocked back while it was hostile or glowing: the boss gets its own rock in return.
+var returned: bool = false
 var _bruise_wait: float = 0.0
+var _look: StringName = &""
 
 
 func _ready() -> void:
@@ -61,9 +62,21 @@ func is_thrown() -> bool:
 
 
 func glow() -> Dictionary:
-	if not is_thrown():
+	if _look == &"":
 		return {}
-	return {"radius": 3.5 + radius, "color": StateLook.tint(&"magnetized" if hostile else &"thrown"), "energy": 0.28}
+	return {"radius": 3.0 + radius, "color": StateLook.tint(_look), "energy": StateLook.floor_light(_look)}
+
+
+func _update_look() -> void:
+	var player := Game.player as Player
+	var now := &"magnetized" if hot or hostile else &"dashable"
+	if is_thrown() and not hostile:
+		now = &"dash_now"
+	elif is_instance_valid(player) and player.dash_hits_now(global_position, radius):
+		now = &"dash_now"
+	if now != _look:
+		_look = now
+		StateLook.apply(_visual, now)
 
 
 func visual() -> Node3D:
@@ -77,7 +90,6 @@ func hold() -> void:
 	_thrown_left = 0.0
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = true
-	StateLook.apply(_visual, &"")
 
 
 func carry_to(at: Vector3) -> void:
@@ -87,11 +99,12 @@ func carry_to(at: Vector3) -> void:
 
 func throw_at_player(dir: Vector3, speed: float) -> void:
 	punt(dir)
+	returned = false
 	hostile = true
+	_solid(true)
 	_thrown_left = 2.0
 	linear_velocity = dir.normalized() * speed
 	linear_damp = 0.0
-	StateLook.apply(_visual, &"magnetized")
 
 
 ## A carried or thrown rock hurts the player on contact.
@@ -120,25 +133,27 @@ func _bruise(delta: float) -> void:
 func punt(dir: Vector3) -> void:
 	if _gone:
 		return
+	returned = hostile or hot
 	held = false
 	hot = false
 	hostile = false
 	freeze = false
-	_thrown_left = PUNT_TIME
+	_thrown_left = 1.8 if returned else PUNT_TIME
+	_solid(not returned)
 	_hits_left = HITS
 	_hit.clear()
 	linear_damp = 0.6
 	linear_velocity = dir.normalized() * PUNT_SPEED
 	angular_velocity = Vector3.UP * randf_range(-9.0, 9.0)
-	StateLook.apply(_visual, &"thrown")
 	Fx.burst(self, global_position, Color(0.85, 0.8, 0.9), 14, 11.0, 0.2)
 	Fx.warp(global_position, radius + 3.0, 1.4, 0.35)
-	Fx.flash(self, global_position, StateLook.tint(&"thrown"), 3.5, 7.0, 0.25)
+	Fx.flash(self, global_position, StateLook.DASH_BLUE, 3.5, 7.0, 0.25)
 
 
 func _physics_process(delta: float) -> void:
 	if _gone:
 		return
+	_update_look()
 	if held or hostile:
 		_bruise(delta)
 	if _gone or _thrown_left <= 0.0:
@@ -150,8 +165,9 @@ func _physics_process(delta: float) -> void:
 	if _thrown_left <= 0.0 or linear_velocity.length() < 7.0:
 		_thrown_left = 0.0
 		hostile = false
+		returned = false
+		_solid(true)
 		linear_damp = 4.0
-		StateLook.apply(_visual, &"")
 		return
 	_dust_wait -= delta
 	if _dust_wait <= 0.0:
@@ -159,6 +175,8 @@ func _physics_process(delta: float) -> void:
 		Fx.burst(self, global_position, Color(0.75, 0.7, 0.8), 3, 3.0, 0.22)
 	if hostile:
 		return   # the boss's own throw spares its friends
+	if returned:
+		_fly_home()
 	var dir := Vector3(linear_velocity.x, 0.0, linear_velocity.z).normalized()
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
@@ -172,6 +190,8 @@ func _physics_process(delta: float) -> void:
 		if _hits_left <= 0:
 			_shatter()
 			return
+	if returned:
+		return   # nothing gets in the way of a rock sent back
 	for n in get_tree().get_nodes_in_group("rocks"):
 		var r := n as FloatingRock
 		if r == self or r._gone or r.is_thrown():
@@ -186,9 +206,27 @@ func _physics_process(delta: float) -> void:
 			return
 
 
+## A rock knocked back always reaches the ship that threw it.
+func _fly_home() -> void:
+	var boss := get_tree().get_first_node_in_group("boss") as Node3D
+	if boss == null:
+		return
+	var to := boss.global_position - global_position
+	to.y = 0.0
+	linear_velocity = to.normalized() * RETURN_SPEED
+
+
+func _solid(on: bool) -> void:
+	collision_layer = (1 << 0) if on else 0
+	collision_mask = ((1 << 0) | (1 << 1) | (1 << 2)) if on else 0
+
+
 func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	_hit[e.get_instance_id()] = true
 	_hits_left = 0 if e.is_huge() else _hits_left - 1
+	Sound.play(&"rock", e.global_position)
+	if e.on_rock(self, dir):
+		return
 	var at := e.global_position - to * e.hit_radius()
 	var player := Game.player as Player
 	if is_instance_valid(player):
@@ -204,6 +242,7 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 
 
 func _shatter() -> void:
+	Sound.play(&"shatter", global_position)
 	_vanish()
 	Fx.burst(self, global_position, Color(0.55, 0.52, 0.62), 26, 14.0, 0.42)
 	Fx.ring(self, global_position, Color(0.8, 0.78, 0.9), radius + 2.5, 0.3)

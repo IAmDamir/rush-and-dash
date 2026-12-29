@@ -1,83 +1,97 @@
 class_name Furnace
-extends Boss
-## Sector 2 boss: a round ship with a burning core behind three armor plates that turn
-## around it. A dash that comes in through a gap hits the core. A dash into a plate damages
-## the plate, and goes on into the core if that breaks it.
-##  - FLARE: fire bursts out of the gaps while the armor turns, so the way in is also the danger.
-##  - ERUPT: every vent of the arena goes off, and new cracks open around the player. Vents the
-##    player has emptied stay quiet.
-##  - INHALE (from 66%): it draws the player in, then blasts. Its core is weak meanwhile.
-##  - OPEN: all plates broken. The core takes extra damage from every side until new plates close.
-## Fire rolled out of a vent by the player breaks a plate at once.
+extends TornBoss
+## A round ship with a burning core inside a ring of armor that turns around it.
+##  CLASH  Fire bursts out of the gaps in the ring. Dash in through a gap at that very moment,
+##         when its lane turns blue. Too early the hatch is shut, too late you meet the fire.
+##  RUN    You land in the middle and smash your way out through a plate, back across, and out
+##         through the next.
+##  Parts  Three plates, then three fuel cells (each one a crack that opens under the player when
+##         it erupts), then the core.
+## From the second stage it breathes in first: it drags the player to it against waves of embers,
+## then the fire comes. Embers fly from what still burns, never out of the gaps, and turn with the
+## ring: a clear lane stays in front of every gap and ends where the dash has to start. A torn
+## cell throws none.
+## Let its fire go by a few times, or roll a vent's fire into it, and it burns out: half open.
 
 const PLATES := 3
-const CORE := 3
-const PLATE_HALF := 0.66        ## half the angle one plate covers, radians
-const RING := 3.0               ## distance of the plates from the core
+const CORE := 6
+const PLATE_HALF := 0.62        ## half the angle one plate covers, radians
+const RING := 4.4               ## distance of the plates from the core
 const FIRE := Color(1.0, 0.48, 0.16)
-const JET_LENGTH := 10.0
-const JET_WIDTH := 1.0
+const JET_LENGTH := 14.0
+const JET_WIDTH := 1.35
+const DRAG_SPEED := 8.0
 
-enum State { ARRIVE, DRIFT, STOKE, FLARE, ERUPT, INHALE, OPEN, DYING }
+enum State { DRIFT, INHALE, STOKE, FLARE, ERUPT }
 
-@export var plate_health: float = 115.0
-@export var drift_speed: float = 3.4
+@export var drift_speed: float = 3.6
 @export var jet_damage: float = 15.0
-@export var crack_damage: float = 15.0
-@export var blast_damage: float = 18.0
+@export var crack_damage: float = 11.0
 @export var touch_damage: float = 8.0
-@export var open_time: float = 5.0
-@export var open_multiplier: float = 1.5
-@export var inhale_multiplier: float = 1.4
-@export var other_damage_multiplier: float = 0.6
+@export var blue_time: float = 0.38                              ## the last moment before the fire bursts
+@export var flares_to_burn_out: int = 3
+@export var inhale_time: float = 2.6
+@export var inhale_warning: float = 1.0                         ## the drag starts this long before the first embers
+@export var ember_damage: float = 7.0
+@export var ember_speed: float = 10.0
+## By stage:
+@export var stoke_time: Array[float] = [1.35, 1.2, 1.1]
+@export var spin: Array[float] = [0.45, 0.6, 0.75]
+@export var pause: Array[float] = [1.5, 1.2, 1.0]
+@export var ember_wait: Array[float] = [0.0, 0.42, 0.34]         ## seconds between two waves
 
-var state: State = State.ARRIVE
-var phase: int = 1
-## Cracks about to erupt, for the bot.
-var pending_zones: Array[Vector3] = []
+var state: State = State.DRIFT
 
 var _turn: float = 0.0                 ## angle of the armor ring
-var _spin: float = 0.5
+var _spin_now: float = 0.5
 var _spin_sign: float = 1.0
-var _plate_hp: Array[float] = [0.0, 0.0, 0.0]
-var _plates: Array[Node3D] = []
-var _plate_mats: Array[StandardMaterial3D] = []
 var _armor: Node3D
 var _core_mesh: MeshInstance3D
-var _core_mat: StandardMaterial3D
 var _fan: Node3D
 var _jets: Array[Node3D] = []
 var _jet_mats: Array[StandardMaterial3D] = []
+var _lanes: Array[MeshInstance3D] = []
+var _rings: Array[MeshInstance3D] = []
+var _ring_mat: StandardMaterial3D
 var _state_left: float = 1.4
 var _attacks: int = 0
+var _flares: int = 0
 var _touch_wait: float = 0.0
 var _suck_wait: float = 0.0
-var _age: float = 0.0
-var _dash_id: int = -1
-var _dash_plate: int = -1              ## the plate in the way of the current dash, -1 = none
-var _dash_misses: bool = false
-var _dash_entry: Vector3 = Vector3.ZERO
+var _ember_wait: float = 0.0
+var _embers: Array[EnemyBullet] = []
+var _was_outside: bool = true
+var _burnt_wait: float = 0.0           ## a vent's fire can choke it only now and then
+
+
+func _init() -> void:
+	color = FIRE
+	run_time = 1.8
+	run_gap = 1.25
 
 
 func _ready() -> void:
 	super._ready()
-	# Dashes find the plates and the core by distance, so no physics is needed.
+	# Dashes find the parts by distance, so no physics is needed.
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	freeze = true
 	collision_layer = 0
 	collision_mask = 0
-	_close_plates(false)
+	for i in PLATES:
+		_lanes.append(_new_lane())
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_furnace(_visual, RING, PLATES, PLATE_HALF)
-	_hull_material = parts.hull_mat
-	_core_mat = parts.core_mat
-	_core_mesh = parts.core
-	_fan = parts.fan
-	_armor = parts.armor
-	_plates.assign(parts.plates)
-	_plate_mats.assign(parts.plate_mats)
+	var model := ShipMeshes.build_furnace(_visual, RING, PLATES, PLATE_HALF)
+	_hull_material = model.hull_mat
+	_core_mesh = model.core
+	_fan = model.fan
+	_armor = model.armor
+	for i in PLATES:
+		_add_part(_armor, _ray(_plate_offset(i)) * RING, 1.4, part_health, [model.plates[i]], model.plate_glows[i], 1.6)
+	for i in PLATES:
+		_add_part(_armor, _ray(_plate_offset(i)) * RING * 0.82, 1.3, part_health, [model.cells[i]], model.cell_glows[i], 1.6)
+	_add_part(_visual, Vector3.ZERO, 1.7, core_health, [_core_mesh], model.core_mat, 2.2)
 	for i in PLATES:
 		var jet := Node3D.new()
 		_armor.add_child(jet)
@@ -85,7 +99,7 @@ func _build_visual() -> void:
 		for k in 2:
 			var mi := MeshInstance3D.new()
 			var cone := CylinderMesh.new()
-			cone.bottom_radius = 0.35
+			cone.bottom_radius = 0.5
 			cone.top_radius = JET_WIDTH * (1.15 - 0.5 * k)
 			cone.height = JET_LENGTH - RING + 1.5
 			cone.radial_segments = 10
@@ -103,24 +117,32 @@ func _build_visual() -> void:
 			_jet_mats.append(m)
 		jet.visible = false
 		_jets.append(jet)
+	# The guard: glowing hoops around the core, one for every layer that still stands.
+	_ring_mat = ShipMeshes.make_glow_material(Color(1.0, 0.55, 0.2), 1.8)
+	for k in 3:
+		_rings.append(_new_hoop(_visual, 2.2 + 0.4 * k, 0.9 - 0.25 * k, _ring_mat))
 
 
-# --- What the player and HUD ask ----------------------------------------------------
+# --- What the player and HUD ask ----------------------------------------------------------------
 
-func is_huge() -> bool:
-	return true
+func stages() -> Array:
+	return [[0, 1, 2], [3, 4, 5], [CORE]]
 
 
 func hit_radius() -> float:
-	return RING
+	return [RING, RING * 0.82, 2.2][phase]
 
 
-func plates_left() -> int:
-	var n := 0
-	for hp in _plate_hp:
-		if hp > 0.0:
-			n += 1
-	return n
+func body_point() -> Vector3:
+	return global_position + _ray(randf() * TAU) * randf_range(0.5, hit_radius())
+
+
+func hint() -> String:
+	return "Dash in through a gap when its lane turns blue"
+
+
+func fight_text() -> String:
+	return ["THE FURNACE", "FUEL CELLS OPEN", "CORE OPEN"][phase] + "  ·  DASH IN AS THE FIRE BURSTS"
 
 
 ## Direction of angle `a` around the core.
@@ -141,176 +163,71 @@ func gap_dir(i: int) -> Vector3:
 	return _ray(_turn + _gap_offset(i))
 
 
-## The whole plate covering direction `dir` from the core, or -1.
-func plate_at(dir: Vector3) -> int:
-	var a := atan2(dir.z, dir.x)
+## The gap the player stands in front of, or -1.
+func gap_at(at: Vector3) -> int:
+	var rel := at - global_position
+	var a := atan2(rel.z, rel.x)
 	for i in PLATES:
-		if _plate_hp[i] > 0.0 and absf(angle_difference(_turn + _plate_offset(i), a)) < PLATE_HALF:
+		if absf(angle_difference(_turn + _gap_offset(i), a)) < PI / PLATES - PLATE_HALF + 0.06:
 			return i
 	return -1
 
 
-## Works out once per dash what stands in its way.
-func _read_dash(player: Player) -> void:
-	if int(player.stats.dashes) == _dash_id:
-		return
-	_dash_id = int(player.stats.dashes)
-	var rel := player.global_position - global_position
-	rel.y = 0.0
-	var dir: Vector3 = player._dash_dir
-	var along := rel.dot(dir)
-	var side := (rel - dir * along).length()
-	_dash_misses = side > RING + 1.3
-	_dash_plate = -1
-	if rel.length() < RING - 0.4 or _dash_misses:
-		return
-	# Where the dash meets the ring (or passes it closest, for a graze).
-	var entry := rel - dir * (along + sqrt(maxf(RING * RING - side * side, 0.0)))
-	_dash_entry = entry.limit_length(RING)
-	_dash_plate = plate_at(entry)
-
-
-func exposed_points() -> Array[int]:
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return []
-	var player := Game.player as Player
-	if is_instance_valid(player) and player.is_dashing:
-		_read_dash(player)
-		if _dash_misses:
-			return []
-		return [_dash_plate] if _dash_plate >= 0 and _plate_hp[_dash_plate] > 0.0 else [CORE]
-	return burnable_points()
-
-
-func burnable_points() -> Array[int]:
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return []
-	var out: Array[int] = [CORE]
-	for i in PLATES:
-		if _plate_hp[i] > 0.0:
-			out.append(i)
-	return out
-
-
-func point_position(i: int) -> Vector3:
-	var at := Vector3(global_position.x, 0.0, global_position.z)
-	if i == CORE:
-		return at
-	var player := Game.player as Player
-	if i == _dash_plate and is_instance_valid(player) and player.is_dashing:
-		return at + _dash_entry
-	return at + _ray(_turn + _plate_offset(i)) * RING
-
-
-func point_radius(i: int) -> float:
-	return 1.2 if i == CORE else 0.5
-
-
-func dash_bonus() -> float:
-	if state == State.OPEN:
-		return open_multiplier
-	return inhale_multiplier if state == State.INHALE else 1.0
-
-
-func point_bonus(i: int) -> float:
-	return dash_bonus() if i == CORE else 1.0
-
-
-func status_text() -> String:
-	match state:
-		State.DYING:
-			return "BURNT OUT"
-		State.OPEN:
-			return "WIDE OPEN  ·  HIT THE CORE"
-		State.STOKE, State.FLARE:
-			return "FIRE FROM THE GAPS"
-		State.INHALE:
-			return "IT BREATHES IN  ·  DASH THE CORE"
-	return "DASH IN THROUGH A GAP  ·  PLATES: %d" % plates_left()
-
-
 func _current_look() -> StringName:
-	if state == State.OPEN:
-		return &"overheated"
-	if state == State.STOKE or state == State.INHALE:
+	if mode == Mode.FIGHT and (state == State.STOKE or state == State.INHALE):
+		var player := Game.player as Player
+		if is_instance_valid(player) and clash_now(player):
+			return &"dash_now"
 		return &"stoked"
 	return super._current_look()
 
 
-# --- Damage --------------------------------------------------------------------------
-
-func hit_point(i: int, amount: float) -> bool:
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return false
-	if i == CORE:
-		_flash()
-		return _lose(amount)
-	if _plate_hp[i] <= 0.0:
-		return false
-	_plate_hp[i] -= amount
-	_show_plate(i)
-	if _plate_hp[i] > 0.0:
-		return false
-	_break_plate(i)
-	return true
-
-
-func _show_plate(i: int) -> void:
-	var left := clampf(_plate_hp[i] / plate_health, 0.0, 1.0)
-	_plate_mats[i].albedo_color = Color(0.72, 0.68, 0.66).lerp(Color(1.6, 0.5, 0.15), 1.0 - left)
-
-
-func _break_plate(i: int) -> void:
-	_plate_hp[i] = 0.0
-	_plates[i].visible = false
-	var at := point_position(i)
-	Fx.burst(self, at, Color(1.0, 0.65, 0.3), 30, 16.0, 0.3)
-	Fx.ring(self, at, Color(1.0, 0.65, 0.35), 5.0, 0.35)
-	Fx.flash(self, at, FIRE, 7.0, 12.0, 0.4)
-	Fx.warp(at, 7.0, 1.6, 0.4)
-	Game.shake(0.55)
-	Game.hitstop(0.07)
-	var player := Game.player as Player
-	if is_instance_valid(player):
-		player.refund_dash(0.5)
-	if plates_left() == 0:
-		_open_up()
-	status_changed.emit()
-
-
-func _lose(amount: float) -> bool:
-	health = maxf(health - amount, 0.0)
-	status_changed.emit()
-	if health <= 0.0:
-		_burn_out()
-		return true
-	return false
-
-
+## Fire the player rolled into it chokes it for a moment.
 func burn_point(i: int, amount: float) -> void:
-	if i == CORE:
-		if plates_left() < PLATES:
-			_lose(shown_damage(amount))
-	elif _plate_hp[i] > 0.0:
-		_break_plate(i)
+	if mode == Mode.FIGHT and _burnt_wait <= 0.0:
+		_burnt_wait = 12.0
+		_burn_out()
+	else:
+		super.burn_point(i, amount)
 
 
-func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") -> bool:
-	return take_damage(damage, cause)
+# --- The fight ----------------------------------------------------------------------------------------
 
+func _fight(delta: float, player: Player) -> void:
+	_state_left -= delta
+	var to := player.global_position - global_position
+	to.y = 0.0
+	if _enters(player, to):
+		return
+	match state:
+		State.DRIFT:
+			var next := global_position + to.normalized() * drift_speed * smoothstep(4.0, 9.0, to.length()) * delta
+			global_position = next.limit_length(Game.ARENA_RADIUS - 9.0)
+			if _state_left <= 0.0:
+				_attack(player)
+		State.INHALE:
+			_inhale(delta, player, to)
+		State.STOKE:
+			if _state_left <= 0.0:
+				_enter(State.FLARE, 0.9)
+				Game.shake(0.4)
+				Sound.play(&"blast", global_position)
+				for i in PLATES:
+					Fx.flash(self, global_position + gap_dir(i) * 7.0, FIRE, 6.0, 11.0, 0.5)
+		State.FLARE:
+			_burn_with_jets(player)
+			if _state_left <= 0.0:
+				_flares += 1
+				_spin_sign = -_spin_sign
+				rally = 0
+				if _flares >= flares_to_burn_out:
+					_burn_out()
+				else:
+					_enter(State.DRIFT, pause[phase])
+		State.ERUPT:
+			if _state_left <= 0.0:
+				_enter(State.DRIFT, pause[phase] * 0.5)
 
-func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
-	if amount <= 0.0 or is_dead or state == State.ARRIVE or state == State.DYING:
-		return false
-	_flash()
-	return _lose(shown_damage(amount))
-
-
-func shown_damage(amount: float) -> float:
-	return amount * other_damage_multiplier
-
-
-# --- Behaviour --------------------------------------------------------------------------
 
 func _enter(next: State, duration: float) -> void:
 	state = next
@@ -318,75 +235,71 @@ func _enter(next: State, duration: float) -> void:
 	status_changed.emit()
 
 
-func _ai(delta: float) -> void:
-	if state == State.DYING:
-		return
-	_age += delta
-	_state_left -= delta
-	_touch_wait -= delta
-	var want_spin := (0.45 + 0.12 * phase) * (1.55 if state == State.FLARE else (0.35 if state == State.STOKE else 1.0))
-	_spin = move_toward(_spin, want_spin * _spin_sign, 2.5 * delta)
-	_turn = wrapf(_turn + _spin * delta, -PI, PI)
-	# The node's basis stays put; only the ring turns. A turn by `a` in _ray() is -a around Y.
-	global_rotation = Vector3.ZERO
-	_armor.rotation.y = -_turn
-	var player := Game.player as Player
-	if not is_instance_valid(player) or player.is_dead:
-		_show_jets(0.0)
-		return
-	var to := player.global_position - global_position
-	to.y = 0.0
-	match state:
-		State.ARRIVE:
-			if _state_left <= 0.0:
-				_enter(State.DRIFT, 2.0)
-		State.DRIFT:
-			var speed := drift_speed * (1.0 + 0.2 * phase) * smoothstep(3.5, 8.0, to.length())
-			var next := global_position + to.normalized() * speed * delta
-			global_position = next.limit_length(Game.ARENA_RADIUS - 7.0)
-			if _state_left <= 0.0 and not _next_phase_due():
-				_attack(player)
-		State.STOKE:
-			if _state_left <= 0.0:
-				_enter(State.FLARE, 1.7 + 0.25 * phase)
-				Game.shake(0.3)
-				for i in PLATES:
-					Fx.flash(self, global_position + gap_dir(i) * 6.0, FIRE, 6.0, 11.0, 0.5)
-		State.FLARE:
-			_burn_with_jets(player)
-			if _state_left <= 0.0:
-				_spin_sign = -_spin_sign
-				_enter(State.DRIFT, 2.6 - 0.25 * phase)
-		State.ERUPT:
-			if _state_left <= 0.0:
-				_enter(State.DRIFT, 2.0 - 0.2 * phase)
-		State.INHALE:
-			_inhale(delta, player, to)
-		State.OPEN:
-			if _state_left <= 0.0:
-				_close_plates(true)
-	_show_jets(_jet_amount())
-	_touch(player, to)
+func _resume() -> void:
+	_attacks = 0
+	_enter(State.DRIFT, pause[phase])
+
+
+## The ring jumps on, so the next gap has to be found quickly.
+func _again() -> void:
+	_spin_sign = -_spin_sign
+	_enter(State.STOKE, 1.05)
+	Sound.play(&"warn", global_position)
 
 
 func _attack(player: Player) -> void:
 	_attacks += 1
-	match _attacks % (3 if phase >= 2 else 2):
-		1:
-			_enter(State.STOKE, 0.95)
-			Fx.warp(global_position, 8.0, -1.0, 0.8)
-		0:
-			_start_eruption(player)
-		_:
-			_enter(State.INHALE, 1.7)
+	if _attacks % 2 == 0:
+		_start_eruption(player)
+	elif phase > 0:
+		_enter(State.INHALE, inhale_time)
+		_ember_wait = inhale_warning
+		Sound.play(&"warn", global_position)
+	else:
+		_stoke()
 
 
-func _jet_amount() -> float:
-	if state == State.STOKE:
-		return 0.12
-	if state == State.FLARE:
-		return minf(1.0, _state_left / 0.25)
-	return 0.0
+func _stoke() -> void:
+	_enter(State.STOKE, stoke_time[phase])
+	Sound.play(&"warn", global_position)
+	Fx.warp(global_position, 8.0, -1.0, 0.8)
+
+
+## The moment the player's dash passes the ring.
+func _enters(player: Player, to: Vector3) -> bool:
+	var inside := to.length() < RING + player.hull_length * 0.5
+	var crossed := inside and _was_outside
+	_was_outside = not inside
+	if not crossed or not player.is_dashing or player.dash_direction().dot(to) > -0.3 * to.length():
+		return false
+	var out := to.normalized()
+	if _began_blue:
+		_flares = 0
+		_show_jets(0.0)
+		_land_clash(player, global_position + out * RING, out)
+		return true
+	if state != State.STOKE or gap_at(player.global_position) < 0:
+		return false
+	_spoil_clash(player, global_position + out * RING, "TOO EARLY", out * 26.0)
+	return false
+
+
+func clash_now(player: Player) -> bool:
+	if mode != Mode.FIGHT or state != State.STOKE or _state_left > blue_time:
+		return false
+	var to := player.global_position - global_position
+	to.y = 0.0
+	var gap := to.length() - RING - player.hull_length * 0.5
+	return gap > -1.0 and gap < player.predicted_dash_length() * 0.92 and gap_at(player.global_position) >= 0
+
+
+func _burn_out() -> void:
+	_flares = 0
+	_show_jets(0.0)
+	announced.emit("BURNT OUT")
+	Sound.play(&"power_down", global_position)
+	Fx.burst(self, global_position, Color(0.6, 0.55, 0.55), 40, 9.0, 0.3)
+	_stun()
 
 
 func _show_jets(amount: float) -> void:
@@ -400,167 +313,159 @@ func _show_jets(amount: float) -> void:
 
 
 func _burn_with_jets(player: Player) -> void:
-	if player.is_invulnerable() or _jet_amount() < 0.6:
+	if player.is_invulnerable() or _state_left < 0.15:
 		return
 	var rel := player.global_position - global_position
 	rel.y = 0.0
 	for i in PLATES:
 		var d := gap_dir(i)
 		var along := rel.dot(d)
-		var off := rel - d * along
-		if along > 0.5 and along < JET_LENGTH + 0.4 and off.length() < JET_WIDTH * (0.35 + 0.65 * along / JET_LENGTH) + 0.7:
+		if along > 0.5 and along < JET_LENGTH + 0.4 and (rel - d * along).length() < JET_WIDTH * (0.35 + 0.65 * along / JET_LENGTH) + 0.7:
 			player.take_damage(jet_damage, player.global_position)
-			# Pushed on ahead of the fire, not back into it.
-			player.apply_push(Vector3(-d.z, 0.0, d.x) * signf(_spin) * 9.0 + d * 5.0)
+			player.apply_push(Vector3(-d.z, 0.0, d.x) * signf(_spin_now) * 9.0 + d * 8.0)
 			return
 
 
+## Every part of this stage that still stands opens one crack in the floor.
 func _start_eruption(player: Player) -> void:
-	_enter(State.ERUPT, 1.5)
+	_enter(State.ERUPT, 1.3)
 	Game.shake(0.3)
 	Fx.ring(self, global_position, FIRE, 9.0, 0.5)
 	Fx.warp(global_position, 14.0, 1.6, 0.7)
 	for n in get_tree().get_nodes_in_group("vents"):
 		(n as FireVent).stoke()
 	var lead := player.global_position + player.velocity.limit_length(13.0) * 0.6
-	for i in 1 + phase:
-		var a := randf() * TAU
-		_crack(lead if i == 0 else player.global_position + _ray(a) * randf_range(3.5, 7.0), 1.05 + 0.12 * i)
+	for i in (4 if phase == 2 else alive_of(stages()[phase])):
+		var at := lead if i == 0 else player.global_position + _ray(randf() * TAU) * randf_range(3.5, 7.0)
+		at.y = 0.0
+		_shell_at(at.limit_length(Game.ARENA_RADIUS - 1.0), 1.05 + 0.12 * i, 2.6, crack_damage)
+	if phase == 2:
+		_ring_volley(14, global_position)
 
 
-## A crack in the ground: marked, then it erupts once.
-func _crack(at: Vector3, wait: float) -> void:
-	at.y = 0.0
-	at = at.limit_length(Game.ARENA_RADIUS - 1.0)
-	pending_zones.append(at)
-	Fx.danger_zone(self, at, 2.5, wait)
-	await get_tree().create_timer(wait, false).timeout
-	pending_zones.erase(at)
-	if is_dead or state == State.DYING:
-		return
-	Fx.burst(self, at, Color(1.0, 0.6, 0.2), 24, 15.0, 0.26)
-	Fx.ring(self, at, FIRE, 3.2, 0.3)
-	Fx.flash(self, at, FIRE, 6.0, 10.0, 0.4)
-	Game.shake(0.2)
-	var player := Game.player as Player
-	if is_instance_valid(player) and not player.is_dead and Vector2(player.global_position.x - at.x, player.global_position.z - at.z).length() < 2.9:
-		player.take_damage(crack_damage, player.global_position)
-
-
+## It drags the player to the ring; right after, the fire comes.
 func _inhale(delta: float, player: Player, to: Vector3) -> void:
-	if not player.is_dashing and to.length() > RING + 1.5:
-		player.velocity -= to.normalized() * 34.0 * smoothstep(20.0, 6.0, to.length()) * delta
+	var out := to.normalized()
+	if not player.is_dashing and to.length() > RING + 5.0 and player.velocity.dot(-out) < DRAG_SPEED:
+		player.velocity -= out * 34.0 * delta
 	_suck_wait -= delta
 	if _suck_wait <= 0.0:
-		_suck_wait = 0.28
-		Fx.warp(global_position, 11.0, -1.3, 0.35)
+		_suck_wait = 0.25
+		Fx.warp(global_position, 13.0, -1.3, 0.35)
 		Fx.flash(self, global_position, FIRE, 3.0, 9.0, 0.3)
-	if _state_left > 0.0:
+	# The last wave is gone before a lane can turn blue.
+	_ember_wait -= delta
+	if _ember_wait <= 0.0 and _state_left > 0.35:
+		_ember_wait = ember_wait[phase]
+		_throw_embers()
+	if _state_left <= 0.0:
+		_stoke()
+
+
+## One wave of embers: a fan from every cell that still stands, or from the whole bare core.
+func _throw_embers() -> void:
+	if _quiet > 0.0:
 		return
-	Fx.shockwave(self, global_position, 8.0, 14.0, self)
-	Fx.ring(self, global_position, FIRE, 8.0, 0.4)
-	Fx.burst(self, global_position, Color(1.0, 0.6, 0.25), 40, 19.0, 0.3)
-	Fx.flash(self, global_position, FIRE, 9.0, 16.0, 0.5)
-	Game.shake(0.6)
-	if to.length() < 8.0 and not player.is_invulnerable():
-		player.take_damage(blast_damage, player.global_position)
-		player.apply_push(to.normalized() * 22.0)
-	_enter(State.DRIFT, 2.0)
-
-
-func _open_up() -> void:
-	if state == State.DYING or state == State.OPEN:
-		return
-	_enter(State.OPEN, open_time)
-	announced.emit("ARMOR GONE: HIT THE CORE")
-	Fx.flash(self, global_position, FIRE, 9.0, 16.0, 0.6)
-	Fx.warp(global_position, 12.0, 2.0, 0.6)
-
-
-## New plates slide in. In the middle of the fight they push the player off.
-func _close_plates(push: bool) -> void:
+	var in_fan := 5
 	for i in PLATES:
-		_plate_hp[i] = plate_health
-		_show_plate(i)
-		_plates[i].visible = true
-		_plates[i].scale = Vector3.ONE * 0.2
-		_plates[i].create_tween().tween_property(_plates[i], "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if not push:
-		return
-	Fx.ring(self, global_position, FIRE, 7.0, 0.4)
-	Fx.flash(self, global_position, FIRE, 5.0, 12.0, 0.4)
-	Game.shake(0.3)
+		if phase == 1 and not alive(PLATES + i):
+			continue
+		for k in in_fan:
+			var dir := _ray(_turn + _plate_offset(i) + lerpf(-PLATE_HALF, PLATE_HALF, float(k) / float(in_fan - 1)) * 0.8)
+			_embers.append(_fire_bullet(global_position + dir * (RING + 1.0), dir, ember_speed, ember_damage))
+	Fx.flash(self, global_position, FIRE, 5.0, 13.0, 0.2)
+
+
+## The embers in the air turn with the ring, so the lanes in front of the gaps stay clear.
+func _turn_embers(by: float) -> void:
+	for i in range(_embers.size() - 1, -1, -1):
+		var ember := _embers[i]
+		if not is_instance_valid(ember) or ember.is_queued_for_deletion():
+			_embers.remove_at(i)
+			continue
+		ember.global_position = global_position + (ember.global_position - global_position).rotated(Vector3.UP, by)
+		ember.velocity = ember.velocity.rotated(Vector3.UP, by)
+
+
+# --- Open --------------------------------------------------------------------------------------------------
+
+func _on_stage(_player: Player) -> void:
+	_flares = 0
+	_hull_material.albedo_color = [Color(0.4, 0.34, 0.33), Color(0.42, 0.27, 0.24), Color(0.45, 0.2, 0.16)][phase]
+
+
+func _hold(_delta: float) -> void:
+	_show_jets(0.0)
+
+
+func _show_guard() -> void:
+	for k in _rings.size():
+		_rings[k].visible = k < guard
+
+
+func _show(delta: float) -> void:
 	var player := Game.player as Player
-	if is_instance_valid(player):
-		var off := player.global_position - global_position
-		off.y = 0.0
-		if off.length() < 7.0:
-			player.apply_push(off.normalized() * 16.0)
-	_enter(State.DRIFT, 1.8)
-	_next_phase_due()
-
-
-## At 66% and 33%. Returns true if it just changed.
-func _next_phase_due() -> bool:
-	var due := 3 if health <= max_health * 0.33 else (2 if health <= max_health * 0.66 else 1)
-	if due <= phase:
-		return false
-	phase = due
-	_attacks = 1 if phase == 2 else 0   # in phase 2 the new attack comes first
-	announced.emit("IT BREATHES IN: STRIKE BEFORE THE BLAST" if phase == 2 else "OVERSTOKED: FASTER, MORE FIRE")
-	Fx.ring(self, global_position, FIRE, 9.0, 0.5)
-	Fx.warp(global_position, 12.0, 1.8, 0.6)
-	Game.shake(0.5)
-	_enter(State.DRIFT, 1.2)
-	return true
+	_burnt_wait -= delta
+	_touch_wait -= delta
+	# The node's basis stays put; only the ring turns. A turn by `a` in _ray() is -a around Y.
+	global_rotation = Vector3.ZERO
+	var want := spin[phase]
+	if mode == Mode.RUN:
+		want *= 0.3
+	elif mode != Mode.FIGHT:
+		want = 0.0
+	elif state == State.INHALE:
+		want *= 0.75
+	elif state == State.STOKE:
+		want *= 0.12 if _state_left < 0.7 else 1.0
+	elif state == State.FLARE:
+		want *= 1.5
+	_spin_now = move_toward(_spin_now, want * _spin_sign, 4.0 * delta)
+	_turn = wrapf(_turn + _spin_now * delta, -PI, PI)
+	_armor.rotation.y = -_turn
+	_turn_embers(-_spin_now * delta)
+	_visual.position.y = move_toward(_visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	_show_jets(minf(1.0, _state_left / 0.2) if mode == Mode.FIGHT and state == State.FLARE else (0.1 if mode == Mode.FIGHT and state == State.STOKE else 0.0))
+	var heat := 2.4 + 0.4 * sin(_age * 24.0) if state == State.STOKE or state == State.INHALE else 1.5 + 0.25 * sin(_age * 3.0)
+	_parts[CORE].lit = Color(1.0, 0.5, 0.18) * heat
+	# What is about to throw embers flares up, so the clear ways between are seen beforehand.
+	if state == State.INHALE and mode == Mode.FIGHT:
+		var glow := 1.5 + 2.5 * clampf(1.0 - _ember_wait / inhale_warning, 0.0, 1.0)
+		for i in PLATES:
+			if alive(PLATES + i):
+				_parts[PLATES + i].lit = FIRE * glow
+	_ring_mat.albedo_color = Color(1.0, 0.55, 0.2) * 1.8 * maxf(_power, 0.14)
+	_fan.rotate_y(delta * (9.0 if state == State.INHALE else 2.0) * _power)
+	if not is_instance_valid(player):
+		return
+	var mine := gap_at(player.global_position)
+	var now := clash_now(player)
+	for i in PLATES:
+		_lanes[i].visible = false
+		if mode == Mode.FIGHT and state == State.STOKE:
+			_lay_lane(_lanes[i], global_position + gap_dir(i) * RING, gap_dir(i), JET_LENGTH - RING, 3.0, _state_left < 0.7, 1.0 if now and i == mine else 0.0)
+	if mode == Mode.FIGHT or mode == Mode.REEL:
+		_touch(player)
 
 
 ## The hull is solid and hot. A dash that ends inside only gets pushed out.
-func _touch(player: Player, to: Vector3) -> void:
+func _touch(player: Player) -> void:
 	if player.is_dashing:
 		_touch_wait = 0.55
 		return
-	var reach := (RING if plates_left() > 0 else 1.7) + 1.3
-	if to.length() > reach or state == State.ARRIVE:
+	var to := player.global_position - global_position
+	to.y = 0.0
+	if to.length() > hit_radius() + 1.6:
 		return
 	var out := to.normalized() if to.length() > 0.2 else Vector3.BACK
-	player.velocity += out * 1.6
+	player.velocity += out * 1.8
 	if _touch_wait <= 0.0 and not player.is_invulnerable():
 		_touch_wait = 0.9
 		player.take_damage(touch_damage, player.global_position)
 		player.apply_push(out * 15.0)
 
 
-func _process(delta: float) -> void:
-	var heat := 1.5 + 0.25 * sin(_age * 3.0)
-	if state == State.OPEN:
-		heat = 2.6 + 0.5 * sin(_age * 16.0)
-	elif state == State.STOKE or state == State.INHALE:
-		heat = 2.3 + 0.4 * sin(_age * 24.0)
-	_core_mat.albedo_color = Color(1.0, 0.5, 0.18) * heat
-	_core_mesh.scale = Vector3.ONE * (1.0 + 0.05 * sin(_age * 5.0) + (0.12 if state == State.OPEN else 0.0))
-	_fan.rotate_y(delta * (9.0 if state == State.INHALE else 2.0))
-
-
-func _burn_out() -> void:
-	if state == State.DYING:
-		return
-	_enter(State.DYING, 0.0)
+func _on_dying() -> void:
 	_show_jets(0.0)
-	Game.slowmo(1.2)
-	for i in PLATES:
-		await get_tree().create_timer(0.35, false).timeout
-		var at := global_position + _ray(randf() * TAU) * 1.8
-		_plates[i].visible = false
-		Fx.burst(self, at, Color(1.0, 0.7, 0.35), 40, 18.0, 0.3)
-		Fx.ring(self, at, FIRE, 8.0, 0.45)
-		Fx.flash(self, at, FIRE, 8.0, 16.0, 0.6)
-		Game.shake(0.7)
-	is_dead = true
-	Fx.shockwave(self, global_position, 14.0, 20.0, self)
-	Fx.burst(self, global_position, Color(1.0, 0.85, 0.6), 80, 24.0, 0.36)
-	Fx.warp(global_position, 18.0, 2.4, 0.8)
-	Game.report_kill(self, &"boss")
-	died.emit(self)
-	Game.shake(1.0)
-	queue_free()
+	for lane in _lanes:
+		lane.visible = false

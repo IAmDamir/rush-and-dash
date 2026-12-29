@@ -37,6 +37,7 @@ var _wave_cleared_sent: bool = false
 var _restart_ready: bool = false
 var _env_lighting: EnvLighting
 var _screens: RunScreens
+var _menus: Menus
 var _endless: bool = false
 var _fight_waves: Array[WaveData] = []
 var _fight_pos: int = 0
@@ -78,6 +79,12 @@ func _ready() -> void:
 	_hud.bind_player(_player)
 	_screens = RunScreens.new()
 	add_child(_screens)
+	_menus = Menus.new()
+	_menus.player = _player
+	_menus.can_pause = func() -> bool: return not _player.is_dead and not _restart_ready
+	_menus.play_pressed.connect(func() -> void: _open_with(&"run"))
+	_menus.tutorial_pressed.connect(func() -> void: _open_with(&"tutorial"))
+	add_child(_menus)
 
 	Game.enemy_killed.connect(_on_enemy_killed)
 	Game.player_died.connect(_on_player_died)
@@ -105,7 +112,14 @@ func _ready() -> void:
 		if wave_set == null:
 			wave_set = load(DEFAULT_WAVES_PATH)
 		_start_next_wave.call_deferred()
-	else:
+		return
+	# Any test flag goes straight to a run.
+	if Game.mode == &"":
+		Game.mode = &"run" if not OS.get_cmdline_user_args().is_empty() else &"title"
+		for m: String in ["title", "tutorial"]:
+			if "--" + m in OS.get_cmdline_user_args():
+				Game.mode = StringName(m)
+	if Game.mode == &"run":
 		Game.run = RunState.new(seed_value)
 		# Testing: start further along the route, with chosen upgrades.
 		if start_stop > 1 or start_sector > 1:
@@ -117,6 +131,49 @@ func _ready() -> void:
 				Upgrades.apply(_player, StringName(id))
 		_hud.set_run_info(Game.run)
 		_choose_next.call_deferred()
+	else:
+		_open_with.call_deferred(Game.mode)
+
+
+## Shows the title, or starts the tutorial or a run in the arena that is already flying.
+func _open_with(mode: StringName) -> void:
+	Game.mode = mode
+	Sound.music(&"calm", 0)
+	match mode:
+		&"title":
+			_player.process_mode = Node.PROCESS_MODE_DISABLED
+			_hud.show_run_info(false)
+			_player.show_gauge(false)
+			(Game.camera as FollowCamera).frame_offset = Vector3(-7.0, 0.0, 0.0)   # the ship on the right, beside the menu
+			_menus.show_title()
+			return
+		&"tutorial":
+			_hud.show_run_info(false)
+			await _take_off()
+			var lessons := Tutorial.new()
+			lessons.arena = self
+			lessons.player = _player
+			lessons.finished.connect(func() -> void: _open_with(&"run"))
+			add_child(lessons)
+		_:
+			await _take_off()
+			_player.health = _player.max_health
+			_player.dash_energy = float(_player.max_dash_charges)
+			_player.refresh_signals()
+			Game.kills = 0
+			_alive = 0
+			Game.run = RunState.new()
+			_hud.show_run_info(true)
+			_hud.set_run_info(Game.run)
+			_choose_next()
+
+
+## Gives the player the controls. Waits a moment, so the click on a button is not a dash.
+func _take_off() -> void:
+	(Game.camera as FollowCamera).frame_offset = Vector3.ZERO
+	await get_tree().create_timer(0.2, false).timeout
+	_player.process_mode = Node.PROCESS_MODE_INHERIT
+
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -133,6 +190,7 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Orbs with the next encounters appear around the player; dashing through one picks it.
 func _choose_next() -> void:
 	var run := Game.run
+	Sound.music(&"calm", Encounters.sector_of(run.stop + 1))
 	_hud.show_next_stop(run)
 	var ring := EncounterRing.new()
 	ring.player = _player
@@ -181,6 +239,7 @@ func _start_fight(wave_count: int) -> void:
 	var run := Game.run
 	_fight_waves = Encounters.build_waves(_encounter.kind, run.stop, _encounter.elite, wave_count, run.rng)
 	_fight_pos = 0
+	Sound.music(&"fight", run.sector())
 	_fight_scrap_start = run.scrap_earned
 	_set_up_sector_hazard()
 	_start_wave(_fight_waves[0], 1.0)
@@ -195,6 +254,8 @@ func _start_boss() -> void:
 	Game.wave += 1
 	Game.wave_title = Encounters.INFO[_encounter.kind].name
 	_wave_cleared_sent = false
+	Sound.music(&"boss")
+	Sound.play(&"boss")
 	Game.wave_started.emit(Game.wave)
 	_pending_groups = 1
 	# Opposite side of the arena from the player, far enough that the long hull starts clear.
@@ -207,6 +268,7 @@ func _start_boss() -> void:
 
 
 func _fight_won() -> void:
+	Sound.music(&"calm", Game.run.sector())
 	_remove_hazards()
 	# Nothing left over may hurt the player while they choose where to go next.
 	for group: String in ["mines", "enemy_bullets"]:
@@ -269,6 +331,7 @@ func _fly_to_next_sector() -> void:
 	_player.refund_dash(float(_player.max_dash_charges))
 	Game.shake(0.3)
 	var tw := create_tween()
+	Sound.play(&"wind", null, 4.0, 0.7)
 	tw.tween_method(func(t: float) -> void:
 		_cloud_rush = sin(t * PI)
 		_set_look(Sectors.blend(from, to, smoothstep(0.15, 0.85, t))), 0.0, 1.0, FLIGHT_TIME)
@@ -289,13 +352,13 @@ func _run_event() -> void:
 				"options": [{"label": "Cut it open", "desc": "+30 scrap. Take 15 hull damage."}, {"label": "Fly on", "desc": "Nothing happens."}]}
 		"tinkerer":
 			ev = {"title": "BLACK-MARKET TINKERER", "text": "A tinkerer in a patched-up skiff offers to bolt something experimental onto your hull. No refunds.",
-				"options": [{"label": "Pay 50 scrap", "desc": "Get a random rare upgrade.", "enabled": run.scrap >= 50}, {"label": "Decline", "desc": "Nothing happens."}]}
+				"options": [{"label": "Pay 50 scrap", "desc": "Get a random rare upgrade. You have %d scrap." % run.scrap, "enabled": run.scrap >= 50}, {"label": "Decline", "desc": "Nothing happens."}]}
 		"beacon":
 			ev = {"title": "DISTRESS BEACON", "text": "A beacon pings from a cloud bank. Could be survivors with something to trade. Could be bait.",
 				"options": [{"label": "Answer it", "desc": "Fight an ambush. Win a rare upgrade pick."}, {"label": "Ignore it", "desc": "Nothing happens."}]}
 		_:
 			ev = {"title": "ION STORM", "text": "A charged storm front blocks the route. Riding through it would scorch the hull, but the charge could tune your capacitors.",
-				"options": [{"label": "Ride it out", "desc": "Take 20 hull damage. Gain Fast Recharge."}, {"label": "Go around", "desc": "Nothing happens."}]}
+				"options": [{"label": "Ride it out", "desc": "Take 20 hull damage. " + ("Get Fast Recharge: charges refill 25% faster." if _player.has_upgrade(&"fast_recharge") == 0 else "Get 20 scrap.")}, {"label": "Go around", "desc": "Nothing happens."}]}
 	_screens.show_event(ev, _resolve_event.bind(id))
 
 
@@ -315,7 +378,7 @@ func _resolve_event(choice: int, id: String) -> void:
 			var pick := Upgrades.roll(1, player.upgrades, 1.0, run.rng)
 			if not pick.is_empty():
 				Upgrades.apply(player, pick[0])
-				_hud.show_message("Installed: " + str(Upgrades.info(pick[0]).name))
+				_hud.show_message("%s: %s" % [Upgrades.info(pick[0]).name, Upgrades.describe_owned(pick[0], player.upgrades)])
 			_stop_done()
 		"beacon":
 			# An ambush: a short elite fight with a random upgrade type as the prize.
@@ -334,20 +397,21 @@ func _resolve_event(choice: int, id: String) -> void:
 func _end_run(won: bool) -> void:
 	var run := Game.run
 	var best := run.record_result(Game.kills)
-	var names: Array[String] = []
-	for id: StringName in _player.upgrades:
-		var n := int(_player.upgrades[id])
-		names.append(Upgrades.name_of(id, n))
-	var lines: Array[String] = [
-		"Reached sector %d of %d, %s  ·  Stops cleared: %d / %d" % [run.sector() + 1, Encounters.SECTORS, Sectors.info(run.sector()).name, run.stops_cleared, Encounters.TOTAL],
-		"Kills: %d   ·   Scrap earned: %d   ·   Time: %s" % [Game.kills, run.scrap_earned, run.elapsed_text()],
-		"Upgrades: " + (", ".join(names) if not names.is_empty() else "none"),
+	var hits := int(_player.stats.prow_hits)
+	var tiles := [
+		["%d / %d" % [run.stops_cleared, Encounters.TOTAL], "stops cleared"],
+		[Game.kills, "kills"],
+		["%d%%" % roundi(100.0 * int(_player.stats.full_hits) / maxf(hits, 1.0)), "perfect hits"],
+		["x%d" % int(_player.stats.get("best_chain", 0)), "best chain"],
+		[run.scrap_earned, "scrap earned"],
+		[run.elapsed_text(), "time"],
 	]
-	var best_line := "Best: %d stops  ·  %d kills  ·  Runs won: %d of %d" % [best.best_stops, best.best_kills, best.wins, best.runs]
-	var subtitle := ""
+	var best_line := "Best run: %d stops, %d kills. Won %d of %d runs." % [best.best_stops, best.best_kills, best.wins, best.runs]
+	var subtitle := "Sector %d of %d, %s" % [run.sector() + 1, Encounters.SECTORS, Sectors.info(run.sector()).name]
 	if won:
 		subtitle = ("The Lodestone is broken." if _encounter.kind == Encounters.Kind.LODESTONE else "The Weaver is unstrung.") + " All three sectors are clear."
-	_screens.show_end(won, subtitle, lines, best_line, Game.restart)
+	Sound.play(&"win" if won else &"lose")
+	_screens.show_end(won, subtitle, tiles, _player, best_line, Game.restart)
 
 
 # --- Waves -------------------------------------------------------------------------
@@ -366,6 +430,7 @@ func _start_wave(wave: WaveData, count_mult: float) -> void:
 	Game.wave += 1
 	_wave_cleared_sent = false
 	Game.wave_title = wave.title
+	Sound.play(&"wave")
 	Game.wave_started.emit(Game.wave)
 	_hud.set_fight_progress(_fight_pos + 1, _fight_waves.size())
 	_set_up_hazards(wave)
@@ -539,6 +604,8 @@ func _hazard_point(placed: Array[Vector3], spacing: float, max_r: float) -> Vect
 
 
 func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
+	if enemy is Boss:
+		Sound.play(&"explosion", null, 2.0, 0.8)
 	_alive -= 1
 	if Game.run != null:
 		var e := enemy as Enemy
@@ -551,6 +618,8 @@ func _on_enemy_killed(enemy: Node3D, _cause: StringName) -> void:
 
 
 func _check_wave_cleared() -> void:
+	if Game.run == null and not _endless:
+		return   # the tutorial keeps its own count
 	# Later in the run the next wave does not wait for the last stragglers.
 	var more_waves := not _endless and _fight_pos + 1 < _fight_waves.size()
 	var may_fly := Encounters.OVERLAP_SHIPS if more_waves and Game.run.stop >= Encounters.OVERLAP_FROM else 0
@@ -581,8 +650,7 @@ func _on_player_died() -> void:
 	if Game.run != null:
 		_end_run(false)
 	else:
-		var lines: Array[String] = ["Reached wave %d  ·  %d kills" % [Game.wave, Game.kills]]
-		_screens.show_end(false, "", lines, "", Game.restart)
+		_screens.show_end(false, "", [[Game.wave, "wave"], [Game.kills, "kills"]], _player, "", Game.restart)
 
 
 # --- World -------------------------------------------------------------------------

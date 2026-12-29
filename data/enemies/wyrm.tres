@@ -6,9 +6,9 @@
 [resource]
 script = ExtResource("1_data")
 id = &"wyrm"
-display_name = "The Wyrm"
+display_name = "The Wyrms"
 scene = ExtResource("2_scene")
-description = "An armored engine pulling a long train. Cut it apart, best with a dash along its body."
+description = "Three armored trains that lunge from outside the arena. Only the one with blue lights can be derailed."
 max_health = 2600.0
 mass = 6.0
 knockback_resistance = 3.0

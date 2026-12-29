@@ -155,6 +155,7 @@ func _find_mine(at: Vector3) -> Mine:
 
 func _fire(dir: Vector3) -> void:
 	var harpoon: Harpoon = HARPOON_SCENE.instantiate()
+	Sound.play(&"harpoon", global_position)
 	harpoon.velocity = dir * harpoon_speed
 	harpoon.source = self
 	harpoon.tether_duration = tether_duration

@@ -6,15 +6,15 @@ var _kills_label: Label
 var _wave_label: Label
 var _chain_label: Label
 var _banner: Label
-var _hint: Label
-var _ups: VBoxContainer
+var _hint: HBoxContainer
+var _corner: VBoxContainer
 var _badges: HBoxContainer
 var _badge: Dictionary = {}          ## Upgrades.Type -> TypeBadge
 var _scrap_label: Label
-var _upgrade_lines: Dictionary = {}   ## Upgrades.Type -> Label
 var _focus_tint: ColorRect
 var _boss_box: VBoxContainer
 var _boss_bar: ProgressBar
+var _boss_parts: BossParts
 var _boss_label: Label
 var _message: Label
 var _player: Player
@@ -23,6 +23,7 @@ var _fight_text: String = ""
 var _bars: EnemyBars
 var _scrap_threat: String = ""
 var _was_tethered: bool = false
+var _tweens: Dictionary = {}         ## Label -> Tween that shows and hides it
 var _hook_told: int = -1   ## wave in which the hook warning was last shown
 
 
@@ -46,6 +47,7 @@ func _ready() -> void:
 	_place(right, Control.PRESET_TOP_RIGHT, -460, 20, -24, 110)
 	right.alignment = BoxContainer.ALIGNMENT_BEGIN
 	root.add_child(right)
+	_corner = right
 	_wave_label = _make_label("WAVE 1", 24, Color.WHITE)
 	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_wave_label)
@@ -56,7 +58,7 @@ func _ready() -> void:
 	_scrap_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(_scrap_label)
 
-	# Bottom left: one badge per upgrade type. Holding Tab shows the names above it.
+	# Bottom left: one badge per upgrade type. Tab opens the whole build (see Menus).
 	_badges = HBoxContainer.new()
 	_place(_badges, Control.PRESET_BOTTOM_LEFT, 24, -42, 500, -18)
 	_badges.add_theme_constant_override("separation", 22)
@@ -67,19 +69,6 @@ func _ready() -> void:
 		badge.visible = false
 		_badges.add_child(badge)
 		_badge[t] = badge
-	var ups := VBoxContainer.new()
-	_ups = ups
-	_place(ups, Control.PRESET_BOTTOM_LEFT, 24, -170, 700, -56)
-	ups.alignment = BoxContainer.ALIGNMENT_END
-	ups.visible = false
-	ups.add_theme_constant_override("separation", 2)
-	ups.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(ups)
-	for t: int in Upgrades.TYPES:
-		var l := _make_label("", 15, Upgrades.TYPE_COLORS[t] * Color(1, 1, 1, 0.85))
-		l.visible = false
-		ups.add_child(l)
-		_upgrade_lines[t] = l
 
 	# Top center: boss health and what to do.
 	_boss_box = VBoxContainer.new()
@@ -94,12 +83,21 @@ func _ready() -> void:
 	_boss_bar.show_percentage = false
 	_style_bar(_boss_bar, Color(1.0, 0.45, 0.3))
 	_boss_box.add_child(_boss_bar)
+	_boss_parts = BossParts.new()
+	_boss_parts.custom_minimum_size = Vector2(520, 16)
+	_boss_box.add_child(_boss_parts)
 
 	# Center: short messages (e.g. an upgrade installed by an event).
 	_message = _make_label("", 26, Color(1.0, 0.85, 0.5))
 	_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_message, Control.PRESET_CENTER, -500, 140, 500, 180)
+	_place(_message, Control.PRESET_CENTER, 0, 140, 0, 180)
 	_message.modulate.a = 0.0
+	# A dark plate just as wide as the text, so it reads over ships, orbs and clouds.
+	var plate := UiKit.box(Color(0.03, 0.05, 0.1, 0.82), Color(1.0, 0.85, 0.5, 0.35), 1, 8, 8)
+	plate.content_margin_left = 18
+	plate.content_margin_right = 18
+	_message.add_theme_stylebox_override("normal", plate)
+	_message.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	root.add_child(_message)
 
 	# Center top: kill chain.
@@ -117,9 +115,10 @@ func _ready() -> void:
 	root.add_child(_banner)
 
 	# Bottom: controls hint.
-	_hint = _make_label("WASD move   Mouse aim   Space dash   Shift thrusters   Tab upgrades", 15, Color(0.8, 0.85, 0.95, 0.7))
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place(_hint, Control.PRESET_CENTER_BOTTOM, -600, -44, 600, -16)
+	_hint = Menus._keys()
+	_hint.alignment = BoxContainer.ALIGNMENT_CENTER
+	_hint.modulate.a = 0.8
+	_place(_hint, Control.PRESET_CENTER_BOTTOM, -600, -50, 600, -18)
 	root.add_child(_hint)
 
 	Game.enemy_killed.connect(_on_enemy_killed)
@@ -147,6 +146,8 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.add_theme_font_size_override("font_size", font_size)
+	if font_size >= 40:
+		l.add_theme_font_override("font", UiKit.TITLE_FONT)
 	l.add_theme_color_override("font_color", color)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
 	l.add_theme_constant_override("outline_size", 6)
@@ -218,22 +219,21 @@ func show_sector(sector: int) -> void:
 ## While the player picks an orb: which stop they are choosing.
 func show_next_stop(run: RunState) -> void:
 	set_run_info(run)
-	_wave_label.text = "NEXT: " + _stop_name(run.stop + 1)
+	_wave_label.text = ""   # the route strip shows it
 
 
-## Off while the encounter info panel takes the bottom of the screen: the upgrade list
-## moves up out of its way.
+## Off while the encounter info panel takes the bottom of the screen: the badges
+## move up out of its way.
 func show_hint(on: bool) -> void:
 	_hint.visible = on and (Game.run == null or Game.run.stop < 2)   # by then the keys are known
 	_badges.offset_top = -42.0 if on else -190.0
 	_badges.offset_bottom = _badges.offset_top + 24.0
-	_ups.offset_bottom = -56.0 if on else -200.0
 	_message.offset_top = 140.0 if on else 120.0
 	_message.offset_bottom = _message.offset_top + 40.0
-	_ups.offset_top = _ups.offset_bottom - 114.0
 
 
 func set_run_info(run: RunState) -> void:
+	_kills_label.text = "KILLS %d" % Game.kills
 	var stop := _stop_name(maxi(run.stop, 0))
 	if stop != _stop_text:
 		_stop_text = stop
@@ -263,17 +263,22 @@ func set_fight_progress(wave_index: int, wave_count: int) -> void:
 func bind_boss(boss: Boss) -> void:
 	_boss_box.visible = true
 	_boss_bar.max_value = boss.max_health
+	var in_parts := not boss.bar_parts().is_empty()
+	_boss_bar.visible = not in_parts
+	_boss_parts.visible = in_parts
 	var refresh := func() -> void:
 		_boss_bar.value = boss.health
+		if in_parts:
+			_boss_parts.show_parts(boss.bar_parts(), boss.bar_stage())
 		_boss_label.text = boss.status_text()
 	refresh.call()
 	boss.status_changed.connect(refresh)
 	boss.announced.connect(show_message)
+	boss.announced.connect(func(_t: String) -> void: Sound.play(&"warn"))
 	boss.died.connect(func(_e: Enemy) -> void: _boss_box.visible = false)
 
 
 func _process(delta: float) -> void:
-	_ups.visible = Input.is_physical_key_pressed(KEY_TAB) and not get_tree().paused
 	var on := Game.is_focused() and not get_tree().paused
 	var held := is_instance_valid(_player) and _player.is_tethered()
 	if held and not _was_tethered and _hook_told != Game.wave:
@@ -285,34 +290,47 @@ func _process(delta: float) -> void:
 
 func show_message(text: String) -> void:
 	_message.text = text
+	# Long sentences are smaller and stay longer.
+	_message.add_theme_font_size_override("font_size", 26 if text.length() < 48 else 21)
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if text.length() > 90 else TextServer.AUTOWRAP_OFF
+	var half := 450.0 if text.length() > 90 else 0.0
+	_message.offset_left = -half
+	_message.offset_right = half
+	_flash_label(_message, 1.4 + text.length() * 0.025, 0.5)
+
+
+## Fades a label in, holds it and fades it out. A new text replaces the old one's timing.
+func _flash_label(l: Label, hold: float, out: float) -> void:
+	if _tweens.has(l) and (_tweens[l] as Tween).is_valid():
+		(_tweens[l] as Tween).kill()
 	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw.tween_property(_message, "modulate:a", 1.0, 0.2)
-	tw.tween_interval(1.6)
-	tw.tween_property(_message, "modulate:a", 0.0, 0.5)
+	_tweens[l] = tw
+	tw.tween_property(l, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(hold)
+	tw.tween_property(l, "modulate:a", 0.0, out)
+
+
+## The title and the tutorial need the arena without the numbers of a run.
+func show_run_info(on: bool) -> void:
+	_corner.visible = on
+	_badges.visible = on
+	_chain_label.visible = on
+	if not on:
+		_hint.visible = false
 
 
 func _refresh_upgrades() -> void:
 	if _player == null:
 		return
 	for t: int in Upgrades.TYPES:
-		var names: Array[String] = []
-		for id: StringName in _player.upgrades:
-			if Upgrades.type_of(id) == t:
-				var n := int(_player.upgrades[id])
-				names.append(Upgrades.name_of(id, n))
+		var have := Upgrades.count_of_type(_player.upgrades, t)
 		var badge := _badge[t] as TypeBadge
-		badge.visible = not names.is_empty()
+		badge.visible = have > 0
 		badge.main = _player.main_type == t
-		badge.set_count(Upgrades.count_of_type(_player.upgrades, t))
-		var l := _upgrade_lines[t] as Label
-		l.visible = not names.is_empty()
-		l.text = "%s%s   %s" % [Upgrades.TYPE_NAMES[t], " MASTERY" if _player.mastered(t) else "", ", ".join(names)]
+		badge.set_count(have)
 
 
 func _show_banner(text: String, color: Color) -> void:
 	_banner.text = text
 	_banner.add_theme_color_override("font_color", color)
-	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw.tween_property(_banner, "modulate:a", 1.0, 0.2)
-	tw.tween_interval(1.0)
-	tw.tween_property(_banner, "modulate:a", 0.0, 0.4)
+	_flash_label(_banner, 1.0, 0.4)

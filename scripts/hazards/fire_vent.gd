@@ -9,7 +9,7 @@ enum Phase { REST, WARN, BURN }
 const RADIUS := 2.7
 const WARN_TIME := 1.1
 const BURN_TIME := 1.0
-const PLAYER_DAMAGE := 15.0
+const PLAYER_DAMAGE := 12.0
 const SHIP_DAMAGE := 42.0
 const EMPTY_TIME := 7.0      ## seconds without fire after a dash took it
 
@@ -86,6 +86,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 	phase = Phase.REST
 	_left = EMPTY_TIME + randf_range(0.3, 1.5)
 	player.stats["fire_waves"] = int(player.stats.get("fire_waves", 0)) + 1
+	Sound.play(&"fire")
 	FireWave.roll(self, global_position, dir)
 	Fx.burst(self, global_position, Color(1.0, 0.6, 0.2), 20, 13.0, 0.24)
 	Fx.ring(self, global_position, Color(1.0, 0.6, 0.25), RADIUS + 1.5, 0.3)

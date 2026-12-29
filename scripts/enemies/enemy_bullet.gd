@@ -31,6 +31,8 @@ func _ready() -> void:
 	mi.material_override = _material
 	add_child(mi)
 	body_entered.connect(_on_body_entered)
+	# Deferred: the shot is moved to its muzzle right after it is added.
+	(func() -> void: Sound.play(&"shot", global_position)).call_deferred()
 
 
 func _physics_process(delta: float) -> void:

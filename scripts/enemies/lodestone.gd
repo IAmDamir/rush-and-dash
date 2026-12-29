@@ -1,53 +1,63 @@
 class_name Lodestone
-extends Boss
-## Sector 3 boss, built around rocks: a magnet ship that wears a turning ring of them.
-##  - The ring is its armor: a rock in the way stops the dash. But a dash sends that rock flying,
-##    and any rock that hits the core hurts far more than the dash does and stuns the ship.
-## Rocks that glow hurt. Dark ones only push the player aside.
-##  - HURL: it throws rocks at the player. A dash into one sends it straight back.
-##  - RECALL: every loose rock is dragged back to the ring, through whoever is in the way.
-##  - SPREAD (from 66%): the ring opens wide across the arena, then snaps shut.
-##  - STUNNED: the ring stands still and the core takes extra damage.
+extends TornBoss
+## A magnet ship that fights with rocks.
+##  CLASH  It throws rocks at the player. Dash into one when it turns blue and it flies straight
+##         back: every rock returned takes a layer of its guard.
+##  RUN    The magnet flips and drags the ship to the player. Go inward: from pylon to pylon,
+##         then the coils, then the core.
+##  Parts  Four pylons (each holds one rock to throw), three coils (spread the ring of rocks and
+##         call loose ones back), the core.
+## Any other rock knocked into it only stuns it: half open for a moment.
 
 const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
-const TINT := Color(0.62, 0.5, 1.0)
-const RING := 5.4
-const WIDE := 14.0
+const TINT := Color(0.72, 0.45, 1.0)
+const OUTER := 6.0            ## distance of the pylons from the core
+const INNER := 3.0            ## and of the coils
+const RING := 8.6             ## and of the rocks it holds
+const WIDE := 15.0
+const CORE := 7
 const CORE_RADIUS := 1.9
-const STEP_TIME := 0.5        ## between two thrown rocks
 
-enum State { ARRIVE, ORBIT, HURL, RECALL, SPREAD, STUNNED, DYING }
+enum State { ORBIT, HURL, SPREAD }
 
-@export var rock_damage: float = 170.0        ## a rock sent into the core
-@export var stun_time: float = 2.0
-@export var stun_wait: float = 5.0            ## seconds before it can be stunned again
-@export var stunned_multiplier: float = 1.5
-@export var other_damage_multiplier: float = 0.6
-@export var hurl_speed: float = 27.0
-@export var aim_time: float = 0.75
-@export var drift_speed: float = 3.6
+@export var drift_speed: float = 3.4
 @export var touch_damage: float = 9.0
+@export var stun_wait: float = 9.0            ## seconds before a stray rock can stun it again
+@export var volleys_to_tire: int = 3
+## By stage:
+@export var hurl_speed: Array[float] = [25.0, 28.0, 31.0]
+@export var aim_time: Array[float] = [0.95, 0.85, 0.75]
+@export var step_time: Array[float] = [0.8, 0.68, 0.56]       ## between two rocks
+@export var orbit_time: Array[float] = [1.8, 1.4, 1.1]
 
-var state: State = State.ARRIVE
-var phase: int = 1
+var state: State = State.ORBIT
 
 var _held: Array[Dictionary] = []             ## {rock, a, r}: angle and distance on the ring
 var _aimed: Array[Dictionary] = []            ## {rock, left, dir, lane}: about to be thrown
-var _state_left: float = 1.4
-var _spin: float = 0.0
-var _spin_sign: float = 1.0
+var _spare_lanes: Array[MeshInstance3D] = []
+var _state_left: float = 1.8
+var _turn: float = 0.0
+var _spin: float = 0.5
 var _to_throw: int = 0
 var _throw_wait: float = 0.0
 var _attacks: int = 0
+var _volleys: int = 0
 var _raise_wait: float = 0.0
 var _stun_ready: float = 0.0
 var _touch_wait: float = 0.0
-var _pull_wait: float = 0.0
-var _age: float = 0.0
-var _core_mat: StandardMaterial3D
+var _drag_to: Vector3 = Vector3.ZERO
+var _frame: Node3D
 var _poles: Node3D
-var _field: MeshInstance3D
-var _field_mat: StandardMaterial3D
+var _hoops: Array[MeshInstance3D] = []
+var _hoop_mat: StandardMaterial3D
+
+
+func _init() -> void:
+	color = TINT
+	far_clash = true
+	run_time = 2.0
+	run_gap = 1.25
+	far_view = 1.4
 
 
 func _ready() -> void:
@@ -59,128 +69,109 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
-	var parts := ShipMeshes.build_lodestone(_visual, CORE_RADIUS)
-	_hull_material = parts.hull_mat
-	_core_mat = parts.core_mat
-	_poles = parts.poles
-	# The magnetic field: a thin ring on the floor where the rocks turn.
-	_field = MeshInstance3D.new()
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.985
-	torus.outer_radius = 1.0
-	torus.rings = 64
-	torus.ring_segments = 4
-	_field.mesh = torus
-	_field_mat = StandardMaterial3D.new()
-	_field_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_field_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_field.material_override = _field_mat
-	_field.position.y = -0.5
-	add_child(_field)
+	var model := ShipMeshes.build_lodestone(_visual, CORE_RADIUS)
+	_hull_material = model.hull_mat
+	_poles = model.poles
+	_frame = Node3D.new()
+	_visual.add_child(_frame)
+	for part in ShipMeshes.build_lodestone_parts(_frame, OUTER, INNER, TINT):
+		_add_part(_frame, part.pos, 1.35 if _parts.size() < 4 else 1.25, part_health, part.nodes, part.glow, 1.7)
+	_add_part(_visual, Vector3.ZERO, 1.6, core_health, [], model.core_mat, 1.9)
+	_hoop_mat = ShipMeshes.make_glow_material(TINT, 1.6)
+	for k in 3:
+		_hoops.append(_new_hoop(_visual, 2.3 + 0.4 * k, 1.0 - 0.25 * k, _hoop_mat))
 
 
-# --- What the player and HUD ask ----------------------------------------------------
+# --- What the player and HUD ask ----------------------------------------------------------------
 
-func is_huge() -> bool:
-	return true
+func stages() -> Array:
+	return [[0, 1, 2, 3], [4, 5, 6], [CORE]]
 
 
 func hit_radius() -> float:
-	return CORE_RADIUS
+	return [OUTER, INNER + 0.6, CORE_RADIUS][phase]
 
 
-func exposed_points() -> Array[int]:
-	if is_dead or state == State.ARRIVE or state == State.DYING:
-		return []
-	return [0]
+func body_point() -> Vector3:
+	var a := randf() * TAU
+	return global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(0.4, hit_radius())
 
 
-func point_radius(_i: int) -> float:
-	return 1.1
+func hint() -> String:
+	return "Dash its rocks back at it when they turn blue"
 
 
-func dash_bonus() -> float:
-	return stunned_multiplier if state == State.STUNNED else 1.0
-
-
-func rocks_wanted() -> int:
-	return 4 + phase
-
-
-func status_text() -> String:
-	match state:
-		State.DYING:
-			return "BROKEN"
-		State.STUNNED:
-			return "STUNNED  ·  HIT THE CORE"
-		State.HURL:
-			return "DASH ITS ROCKS BACK AT IT"
-		State.RECALL:
-			return "IT CALLS ITS ROCKS BACK"
-	return "KNOCK ITS ROCKS INTO THE CORE"
+func fight_text() -> String:
+	return ["THE LODESTONE", "COILS OPEN", "CORE OPEN"][phase] + "  ·  DASH ITS ROCKS BACK"
 
 
 func _current_look() -> StringName:
-	if state == State.STUNNED:
-		return &"overheated"
-	if state == State.HURL or state == State.RECALL or state == State.SPREAD:
+	if mode == Mode.FIGHT and state != State.ORBIT:
 		return &"magnetized"
 	return super._current_look()
 
 
-# --- Damage --------------------------------------------------------------------------
-
-func hit_point(_i: int, amount: float) -> bool:
-	if exposed_points().is_empty():
+## True while a rock it threw is in reach of a dash: the rock itself shows the light.
+func clash_now(player: Player) -> bool:
+	if mode != Mode.FIGHT and mode != Mode.STAGGER:
 		return false
-	_flash()
-	return _lose(amount)
-
-
-func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") -> bool:
-	return take_damage(damage, cause)
-
-
-func take_damage(amount: float, cause: StringName = &"damage") -> bool:
-	if amount <= 0.0 or exposed_points().is_empty():
-		return false
-	_flash()
-	if cause == &"rock":
-		_struck_by_rock()
-		return _lose(rock_damage)
-	return _lose(amount * other_damage_multiplier)
-
-
-func shown_damage(amount: float) -> float:
-	return rock_damage if is_equal_approx(amount, FloatingRock.SHIP_DAMAGE) else amount * other_damage_multiplier
-
-
-func _lose(amount: float) -> bool:
-	health = maxf(health - amount, 0.0)
-	status_changed.emit()
-	if health <= 0.0:
-		_break_apart()
-		return true
+	for n in get_tree().get_nodes_in_group("rocks"):
+		var rock := n as FloatingRock
+		if (rock.hostile or rock.hot) and player.dash_hits_now(rock.global_position, rock.radius):
+			return true
 	return false
 
 
-func _struck_by_rock() -> void:
-	Fx.warp(global_position, 11.0, 2.2, 0.5)
-	Fx.flash(self, global_position, Color(1.0, 0.85, 0.6), 9.0, 15.0, 0.4)
-	Game.shake(0.6)
-	Game.hitstop(0.08)
-	if Game.time < _stun_ready or state == State.DYING:
-		return
-	_stun_ready = Game.time + stun_time + stun_wait
-	_drop_aim()
-	_enter(State.STUNNED, stun_time)
+## Its own rock comes back: a clash. Any other rock only rattles it.
+func on_rock(rock: FloatingRock, dir: Vector3) -> bool:
 	var player := Game.player as Player
-	if is_instance_valid(player):
-		player.refund_dash(1.0)
-	announced.emit("STUNNED: HIT THE CORE")
+	if not is_instance_valid(player) or mode == Mode.BREAKING or mode == Mode.DYING:
+		return true
+	var at := rock.global_position
+	player.stats["rock_hits"] = int(player.stats.get("rock_hits", 0)) + 1
+	Fx.burst(self, at, Color(0.9, 0.85, 0.8), 30, 16.0, 0.3)
+	Fx.warp(at, 9.0, 1.6, 0.4)
+	Game.shake(0.5)
+	if mode != Mode.FIGHT and mode != Mode.STAGGER:
+		return true
+	if rock.returned:
+		_volleys = 0
+		_drop_aim()
+		_land_clash(player, at, -dir)
+	elif mode == Mode.FIGHT and _stun_ready <= 0.0:
+		_stun_ready = stun_wait
+		_drop_aim()
+		_stun()
+	return true
 
 
-# --- Behaviour --------------------------------------------------------------------------
+# --- The fight ----------------------------------------------------------------------------------------
+
+func _rocks_wanted() -> int:
+	return [maxi(alive_of([0, 1, 2, 3]), 2), 1 + maxi(alive_of([4, 5, 6]), 1), 3][phase]
+
+
+func _fight(delta: float, player: Player) -> void:
+	_state_left -= delta
+	_stun_ready -= delta
+	var to := player.global_position - global_position
+	to.y = 0.0
+	match state:
+		State.ORBIT:
+			var want := 17.0
+			var way := to.normalized() * clampf((to.length() - want) * 0.4, -1.0, 1.0)
+			global_position = (global_position + way * drift_speed * (3.0 if to.length() < 13.0 else 1.0) * delta).limit_length(Game.ARENA_RADIUS - 9.0)
+			_raise(delta)
+			if _state_left <= 0.0 and _held.size() >= 1:
+				_attack()
+		State.HURL:
+			_hurl(delta, player)
+		State.SPREAD:
+			if _state_left <= 0.0:
+				for h in _held:
+					(h.rock as FloatingRock).hot = false
+				_enter(State.ORBIT, orbit_time[phase])
+
 
 func _enter(next: State, duration: float) -> void:
 	state = next
@@ -188,297 +179,249 @@ func _enter(next: State, duration: float) -> void:
 	status_changed.emit()
 
 
-func _ai(delta: float) -> void:
-	if state == State.DYING:
-		return
-	_age += delta
-	_state_left -= delta
-	_touch_wait -= delta
-	global_rotation = Vector3.ZERO
-	_forget_lost_rocks()
-	var player := Game.player as Player
-	if not is_instance_valid(player) or player.is_dead:
-		_drop_aim()
-		_turn_ring(delta, 0.5, RING)
-		return
-	var to := player.global_position - global_position
-	to.y = 0.0
-	match state:
-		State.ARRIVE:
-			_raise_rocks(delta, 0.16)
-			_turn_ring(delta, 1.2, RING)
-			if _state_left <= 0.0:
-				_enter(State.ORBIT, 1.8)
-		State.ORBIT:
-			var speed := drift_speed * (0.85 + 0.15 * phase) * smoothstep(4.0, 9.0, to.length())
-			global_position = (global_position + to.normalized() * speed * delta).limit_length(Game.ARENA_RADIUS - 8.0)
-			_turn_ring(delta, 0.75 + 0.15 * phase, RING)
-			if _state_left <= 0.0 and not _next_phase_due():
-				_attack()
-		State.HURL:
-			_turn_ring(delta, 0.15, RING)
-			_hurl(delta, player)
-		State.RECALL:
-			_turn_ring(delta, 1.1, RING)
-			_raise_rocks(delta, 0.35)
-			_pull_wait -= delta
-			if _pull_wait <= 0.0:
-				_pull_wait = 0.3
-				Fx.warp(global_position, 15.0, -1.4, 0.4)
-				Fx.flash(self, global_position, TINT, 3.0, 11.0, 0.3)
-			if _state_left <= 0.0:
-				_enter(State.ORBIT, 1.7 - 0.2 * phase)
-		State.SPREAD:
-			# Out in the first half, back in the second.
-			_turn_ring(delta, 0.95, WIDE if _state_left > 1.7 else RING)
-			if _state_left <= 0.0:
-				_enter(State.ORBIT, 1.6)
-		State.STUNNED:
-			_turn_ring(delta, 0.0, RING)
-			if _state_left <= 0.0:
-				_enter(State.ORBIT, 0.6)
-				Fx.ring(self, global_position, TINT, 7.0, 0.4)
-	_touch(player, to)
+func _resume() -> void:
+	_enter(State.ORBIT, orbit_time[phase])
+
+
+## Thrown back: the next rock comes at once.
+func _again() -> void:
+	if _held.is_empty():
+		_raise_wait = 0.0
+		_raise(0.0)
+	_to_throw = 1
+	_throw_wait = 0.0
+	_enter(State.HURL, 0.0)
 
 
 func _attack() -> void:
 	_attacks += 1
-	var step := _attacks % (3 if phase >= 2 else 2)
-	if step == 1 and _held.size() >= 2:
-		_to_throw = 1 + phase
-		_throw_wait = 0.0
-		_enter(State.HURL, 9.0)
-	elif step == 2:
-		_spin_sign = -_spin_sign
-		_enter(State.SPREAD, 3.6)
-		Fx.ring(self, global_position, TINT, WIDE, 0.8)
-		Fx.warp(global_position, WIDE, 1.8, 0.8)
-		Game.shake(0.3)
-	else:
-		_call_rocks_back()
-
-
-func _next_phase_due() -> bool:
-	var due := 3 if health <= max_health * 0.33 else (2 if health <= max_health * 0.66 else 1)
-	if due <= phase:
-		return false
-	phase = due
-	_attacks = 1 if phase == 2 else 0
-	announced.emit("THE RING OPENS WIDE" if phase == 2 else "OVERCHARGED: MORE ROCKS")
-	Fx.ring(self, global_position, TINT, 10.0, 0.5)
-	Fx.warp(global_position, 13.0, 2.0, 0.6)
-	Game.shake(0.5)
-	_enter(State.ORBIT, 1.0)
-	return true
-
-
-# --- Rocks -----------------------------------------------------------------------------------
-
-func _forget_lost_rocks() -> void:
-	for i in range(_held.size() - 1, -1, -1):
-		var rock: Variant = _held[i].rock
-		if not is_instance_valid(rock) or not (rock as FloatingRock).held:
-			_held.remove_at(i)
-
-
-## New rocks appear in the biggest gap of the ring, one at a time.
-func _raise_rocks(delta: float, every: float) -> void:
-	_raise_wait -= delta
-	if _raise_wait > 0.0 or _held.size() >= rocks_wanted():
+	if _attacks % 3 == 0 and phase < 2 and alive_of([4, 5, 6]) > 0:
+		_call_back()
+		_enter(State.SPREAD, 2.6)
+		Sound.play(&"warn", global_position)
+		for h in _held:
+			(h.rock as FloatingRock).hot = true
 		return
-	_raise_wait = every
-	var a := _free_angle()
+	_to_throw = _held.size()
+	_throw_wait = 0.0
+	_enter(State.HURL, 0.0)
+
+
+## Lifts new rocks onto the ring, one after the other.
+func _raise(delta: float) -> void:
+	_raise_wait -= delta
+	if _held.size() >= _rocks_wanted() or _raise_wait > 0.0:
+		return
+	_raise_wait = 0.35
 	var rock: FloatingRock = ROCK_SCENE.instantiate()
-	rock.radius = randf_range(1.3, 1.7)
+	rock.radius = randf_range(1.3, 1.6)
 	get_tree().current_scene.add_child(rock)
-	rock.global_position = global_position + Vector3(cos(a), 0.0, sin(a)) * RING
-	rock.reset_physics_interpolation()
 	rock.hold()
-	_held.append({"rock": rock, "a": a, "r": RING})
-	Fx.burst(self, rock.global_position, TINT, 8, 7.0, 0.16)
+	_held.append({"rock": rock, "a": _free_angle(), "r": 5.0})
+	rock.carry_to(_ring_point(_held[-1]))
+	rock.reset_physics_interpolation()
 
 
+## The middle of the widest gap between the rocks it holds.
 func _free_angle() -> float:
-	if _held.is_empty():
-		return randf() * TAU
 	var angles: Array[float] = []
 	for h in _held:
-		angles.append(fposmod(float(h.a), TAU))
+		angles.append(wrapf(h.a, 0.0, TAU))
+	if angles.is_empty():
+		return randf() * TAU
 	angles.sort()
 	var best := 0.0
-	var gap := -1.0
+	var widest := -1.0
 	for i in angles.size():
 		var next := angles[(i + 1) % angles.size()] + (TAU if i == angles.size() - 1 else 0.0)
-		if next - angles[i] > gap:
-			gap = next - angles[i]
-			best = angles[i] + gap * 0.5
+		if next - angles[i] > widest:
+			widest = next - angles[i]
+			best = angles[i] + widest * 0.5
 	return best
 
 
-func _call_rocks_back() -> void:
-	_enter(State.RECALL, 2.4)
-	announced.emit("LOOSE ROCKS FLY BACK")
+func _ring_point(h: Dictionary) -> Vector3:
+	return global_position + Vector3(cos(h.a), 0.0, sin(h.a)) * float(h.r)
+
+
+## Loose rocks in the arena slide back to the ring, through whoever is in the way.
+func _call_back() -> void:
 	for n in get_tree().get_nodes_in_group("rocks"):
 		var rock := n as FloatingRock
-		if rock == null or rock.held or _held.size() >= rocks_wanted():
+		if rock.held or rock.is_thrown() or _held.size() >= 6:
 			continue
-		var rel := rock.global_position - global_position
+		var off := rock.global_position - global_position
 		rock.hold()
-		Fx.beam(self, global_position, rock.global_position, TINT, 0.5, true)
-		_held.append({"rock": rock, "a": atan2(rel.z, rel.x), "r": Vector2(rel.x, rel.z).length()})
+		_held.append({"rock": rock, "a": atan2(off.z, off.x), "r": maxf(off.length(), RING)})
 
 
-func _turn_ring(delta: float, spin: float, wanted: float) -> void:
-	_spin = move_toward(_spin, spin * _spin_sign, 2.2 * delta)
-	var n := _held.size()
-	for i in n:
-		var h := _held[i]
-		# Rocks keep their distance from each other: a soft push along the ring.
-		var push := 0.0
-		for j in n:
-			if j != i:
-				var d := angle_difference(float(_held[j].a), float(h.a))
-				push += signf(d) * maxf(TAU / float(maxi(n, 3)) - absf(d), 0.0)
-		h.a = float(h.a) + (_spin + clampf(push, -1.0, 1.0) * 0.9) * delta
-		h.r = move_toward(float(h.r), wanted, (13.0 if state != State.SPREAD else 9.0) * delta)
-		if not _is_aimed(h.rock):
-			(h.rock as FloatingRock).hot = state == State.SPREAD or float(h.r) > RING + 1.0
-			(h.rock as FloatingRock).carry_to(global_position + Vector3(cos(h.a), 0.0, sin(h.a)) * float(h.r))
-
-
-func _is_aimed(rock: FloatingRock) -> bool:
-	return _aimed.any(func(x: Dictionary) -> bool: return x.rock == rock)
-
-
-## Marks one rock after another, shows its lane, throws it.
+## Aims one rock after the other: a lane shows where it goes, then it flies.
 func _hurl(delta: float, player: Player) -> void:
 	_throw_wait -= delta
-	if _to_throw > 0 and _throw_wait <= 0.0:
-		var pick := _closest_rock(player.global_position)
-		if pick == null:
-			_to_throw = 0
+	if _held.is_empty():
+		_to_throw = 0   # the player knocked the rest away
+	if _to_throw > 0 and _throw_wait <= 0.0 and not _held.is_empty():
+		_to_throw -= 1
+		_throw_wait = step_time[phase]
+		# The one nearest to the player goes first.
+		var pick := 0
+		for i in _held.size():
+			if (_held[i].rock as Node3D).global_position.distance_to(player.global_position) < (_held[pick].rock as Node3D).global_position.distance_to(player.global_position):
+				pick = i
+		var lane: MeshInstance3D = _spare_lanes.pop_back() if not _spare_lanes.is_empty() else _new_lane()
+		_aimed.append({"rock": _held.pop_at(pick).rock, "left": aim_time[phase] * (0.8 if rally > 0 else 1.0), "dir": Vector3.FORWARD, "lane": lane, "side": 1.0 if _to_throw % 2 == 0 else -1.0})
+		Sound.play(&"warn", global_position)
+	for a in _aimed.duplicate():
+		var rock := a.rock as FloatingRock
+		if not is_instance_valid(rock) or not rock.held:
+			_forget(a)
+			continue
+		a.left -= delta
+		if a.left > 0.25:
+			# It swings the rock round to the player's side, so the throw never crosses its own hull.
+			var side := player.global_position - global_position
+			var goal := atan2(side.z, side.x) + float(a.side) * 0.45
+			var off := rock.global_position - global_position
+			var now := lerp_angle(atan2(off.z, off.x), goal, 1.0 - exp(-7.0 * delta))
+			rock.carry_to(global_position + Vector3(cos(now), 0.0, sin(now)) * lerpf(off.length(), RING, 1.0 - exp(-7.0 * delta)))
+			var aim := player.global_position + player.velocity.limit_length(12.0) * 0.25 - rock.global_position
+			aim.y = 0.0
+			a.dir = aim.normalized()
+		_lay_lane(a.lane, rock.global_position, a.dir, _to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < 0.25)
+		rock.hot = a.left < 0.45   # earlier than that it is not a clash yet
+		if a.left <= 0.0:
+			rock.throw_at_player(a.dir, hurl_speed[phase] * (1.0 + 0.1 * rally))
+			Sound.play(&"kick", rock.global_position, 0.0, 0.7)
+			Fx.flash(self, rock.global_position, TINT, 4.0, 9.0, 0.3)
+			_forget(a)
+	if _to_throw <= 0 and _aimed.is_empty() and _throw_wait <= -0.5:
+		rally = 0
+		_volleys += 1
+		if phase == 2:
+			_ring_volley(14, global_position)
+		if _volleys >= volleys_to_tire:
+			_volleys = 0
+			announced.emit("ITS MAGNET FAILS")
+			Sound.play(&"power_down", global_position)
+			_stun()
 		else:
-			_to_throw -= 1
-			_throw_wait = STEP_TIME
-			var lane := _make_lane()
-			_aimed.append({"rock": pick, "left": aim_time, "dir": Vector3.ZERO, "lane": lane})
-			StateLook.apply(pick.visual(), &"magnetized")
-			Fx.flash(self, pick.global_position, TINT, 4.0, 8.0, 0.3)
-	for i in range(_aimed.size() - 1, -1, -1):
-		var x := _aimed[i]
-		if not is_instance_valid(x.rock) or not (x.rock as FloatingRock).held:
-			(x.lane as Node).queue_free()
-			_aimed.remove_at(i)
-			continue
-		var rock := x.rock as FloatingRock
-		x.left = float(x.left) - delta
-		if float(x.left) > 0.22 or x.dir == Vector3.ZERO:   # the last moment is fixed: time to react
-			var lead := player.global_position + player.velocity.limit_length(13.0) * 0.3 - rock.global_position
-			lead.y = 0.0
-			x.dir = lead.normalized()
-		_show_lane(x.lane, rock.global_position, x.dir)
-		if float(x.left) <= 0.0:
-			(x.lane as Node).queue_free()
-			_aimed.remove_at(i)
-			rock.throw_at_player(x.dir, hurl_speed + 2.0 * phase)
-			Fx.beam(self, global_position, rock.global_position, TINT, 0.2, true)
-			Fx.warp(rock.global_position, 4.0, 1.3, 0.3)
-			Game.shake(0.2)
-	if _to_throw <= 0 and _aimed.is_empty():
-		_enter(State.ORBIT, 2.2)
+			_enter(State.ORBIT, orbit_time[phase])
 
 
-func _closest_rock(p: Vector3) -> FloatingRock:
-	var best: FloatingRock = null
-	for h in _held:
-		var rock := h.rock as FloatingRock
-		if _is_aimed(rock) or float(h.r) > RING + 1.5:
-			continue
-		if best == null or rock.global_position.distance_squared_to(p) < best.global_position.distance_squared_to(p):
-			best = rock
-	return best
+func _forget(a: Dictionary) -> void:
+	(a.lane as Node3D).visible = false
+	_spare_lanes.append(a.lane)
+	_aimed.erase(a)
 
 
+## Rocks it was about to throw go back to the ring.
 func _drop_aim() -> void:
-	for x in _aimed:
-		(x.lane as Node).queue_free()
-		if is_instance_valid(x.rock) and (x.rock as FloatingRock).held:
-			StateLook.apply((x.rock as FloatingRock).visual(), &"")
-	_aimed.clear()
 	_to_throw = 0
+	for a in _aimed.duplicate():
+		var rock := a.rock as FloatingRock
+		if is_instance_valid(rock) and rock.held:
+			rock.hot = false
+			var off := rock.global_position - global_position
+			_held.append({"rock": rock, "a": atan2(off.z, off.x), "r": off.length()})
+		_forget(a)
 
 
-func _make_lane() -> MeshInstance3D:
-	var lane := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(2.2, 0.02, 1.0)
-	lane.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	lane.material_override = m
-	lane.top_level = true
-	lane.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	add_child(lane)
-	return lane
+# --- Open --------------------------------------------------------------------------------------------------
+
+## The magnet flips: it lets go of its rocks and is dragged to the player, one part ahead.
+func _on_open(player: Player) -> void:
+	_let_rocks_go()
+	var off := global_position - player.global_position
+	off.y = 0.0
+	var way := off.normalized() if off.length() > 0.5 else Vector3.FORWARD
+	var reach: float = [OUTER, INNER, 0.0][phase]
+	_drag_to = player.global_position + way * (reach + 6.8)
+	_drag_to.y = 0.0
+	# The nearest part that still stands faces the player.
+	for i in exposed_points():
+		if i == CORE:
+			break
+		var at: Vector3 = _parts[i].pos
+		_turn = atan2(-way.z, -way.x) - atan2(at.z, at.x)
+		break
 
 
-func _show_lane(lane: MeshInstance3D, from: Vector3, dir: Vector3) -> void:
-	var length := 24.0
-	lane.global_transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), from + dir * length * 0.5 + Vector3(0.0, -0.45, 0.0)).scaled_local(Vector3(1.0, 1.0, length))
-	(lane.material_override as StandardMaterial3D).albedo_color = Color(1.5, 0.5, 1.4, 0.18 + 0.12 * sin(_age * 26.0))
+func _let_rocks_go() -> void:
+	_drop_aim()
+	for h in _held:
+		if is_instance_valid(h.rock):
+			(h.rock as FloatingRock).remove()
+	_held.clear()
+	for n in get_tree().get_nodes_in_group("rocks"):
+		(n as FloatingRock).remove()   # nothing blocks the way in
 
 
-func _touch(player: Player, to: Vector3) -> void:
+func _on_stage(_player: Player) -> void:
+	_volleys = 0
+	_attacks = 0
+	_let_rocks_go()
+
+
+func _hold(delta: float) -> void:
+	if mode == Mode.RUN:
+		global_position = global_position.lerp(_drag_to, 1.0 - exp(-8.0 * delta))
+
+
+# --- What it looks like ----------------------------------------------------------------------------------------
+
+func _show_guard() -> void:
+	for k in _hoops.size():
+		_hoops[k].visible = k < guard
+
+
+func _show(delta: float) -> void:
+	_touch_wait -= delta
+	global_rotation = Vector3.ZERO
+	var speed := _spin * (0.35 if mode == Mode.RUN else (1.0 if mode == Mode.FIGHT else 0.1))
+	_turn = wrapf(_turn + speed * delta, -PI, PI)
+	_frame.rotation.y = -_turn
+	_poles.rotation.y += delta * 1.5 * _power
+	_visual.position.y = move_toward(_visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	_hoop_mat.albedo_color = TINT * 1.6 * maxf(_power, 0.14)
+	for h in _held.duplicate():
+		var rock := h.rock as FloatingRock
+		if not is_instance_valid(rock) or not rock.held:
+			_held.erase(h)
+			continue
+		var wide := RING
+		if mode == Mode.FIGHT and state == State.SPREAD:
+			wide = lerpf(RING, WIDE, sin(PI * clampf(1.0 - _state_left / 2.6, 0.0, 1.0)))
+		h.r = move_toward(h.r, wide, 13.0 * delta)
+		h.a += delta * _spin * (1.7 if state == State.SPREAD else 1.0) * _power
+		rock.carry_to(_ring_point(h))
+	var player := Game.player as Player
+	if is_instance_valid(player) and (mode == Mode.FIGHT or mode == Mode.REEL):
+		_touch(player)
+
+
+## The hull is solid. A dash that ends inside only gets pushed out.
+func _touch(player: Player) -> void:
 	if player.is_dashing:
 		_touch_wait = 0.55
 		return
-	if to.length() > CORE_RADIUS + 1.3 or state == State.ARRIVE:
+	var to := player.global_position - global_position
+	to.y = 0.0
+	if to.length() > hit_radius() + 1.6:
 		return
 	var out := to.normalized() if to.length() > 0.2 else Vector3.BACK
-	player.velocity += out * 1.6
-	if _touch_wait <= 0.0 and state != State.STUNNED and not player.is_invulnerable():
+	player.velocity += out * 1.8
+	if _touch_wait <= 0.0 and not player.is_invulnerable():
 		_touch_wait = 0.9
 		player.take_damage(touch_damage, player.global_position)
-		player.apply_push(out * 14.0)
+		player.apply_push(out * 15.0)
 
 
-func _process(delta: float) -> void:
-	var busy := state in [State.HURL, State.RECALL, State.SPREAD]
-	var beat := 0.5 + 0.5 * sin(_age * (20.0 if busy else 4.0))
-	_core_mat.albedo_color = TINT * (0.5 if state == State.STUNNED else lerpf(1.5, 3.0 if busy else 2.0, beat))
-	_poles.rotate_y(delta * (0.0 if state == State.STUNNED else (4.0 if busy else 0.9)) * _spin_sign)
-	var reach := RING
-	if not _held.is_empty():
-		reach = 0.0
-		for h in _held:
-			reach += float(h.r) / float(_held.size())
-	_field.scale = Vector3(reach, 1.0, reach)
-	_field_mat.albedo_color = Color(TINT.r, TINT.g, TINT.b, 0.1 if state == State.STUNNED else 0.3 + 0.25 * beat)
+func _on_dying() -> void:
+	_let_rocks_go()
 
 
-func _break_apart() -> void:
-	if state == State.DYING:
-		return
-	_enter(State.DYING, 0.0)
-	_drop_aim()
-	Game.slowmo(1.2)
-	for h in _held:
-		if is_instance_valid(h.rock):
-			(h.rock as FloatingRock).punt(Vector3(cos(h.a), 0.0, sin(h.a)))
-	_held.clear()
-	for i in 3:
-		await get_tree().create_timer(0.35, false).timeout
-		var at := global_position + Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5))
-		Fx.burst(self, at, Color(0.85, 0.8, 1.0), 40, 18.0, 0.3)
-		Fx.ring(self, at, TINT, 8.0, 0.45)
-		Fx.flash(self, at, TINT, 8.0, 16.0, 0.6)
-		Game.shake(0.7)
-	is_dead = true
-	Fx.shockwave(self, global_position, 14.0, 20.0, self)
-	Fx.burst(self, global_position, Color(0.9, 0.85, 1.0), 80, 24.0, 0.36)
-	Fx.warp(global_position, 18.0, 2.4, 0.8)
-	Game.report_kill(self, &"boss")
-	died.emit(self)
-	Game.shake(1.0)
-	queue_free()
+func _exit_tree() -> void:
+	super._exit_tree()
+	for lane in _spare_lanes:
+		if is_instance_valid(lane):
+			lane.queue_free()

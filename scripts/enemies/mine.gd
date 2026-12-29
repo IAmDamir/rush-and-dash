@@ -32,10 +32,12 @@ var _age: float = 0.0
 var _fuse: float = -1.0
 var _light: StandardMaterial3D
 var _visual: Node3D
+var _in_reach: bool = false   ## a dash started now would kick it: it shows the blue light
 
 
 func _ready() -> void:
 	add_to_group("mines")
+	add_to_group("glows")
 	# Static, bobbed in _process: not physics-interpolated.
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_visual = Node3D.new()
@@ -72,9 +74,13 @@ func _physics_process(delta: float) -> void:
 	if _age >= lifetime:
 		fizzle()
 		return
+	var player := Game.player as Player
+	var reach := is_instance_valid(player) and player.dash_hits_now(global_position, 0.9)
+	if reach != _in_reach:
+		_in_reach = reach
+		StateLook.apply(_visual, &"dash_now" if reach else &"")
 	if _age < arm_time:
 		return
-	var player := Game.player as Player
 	if is_instance_valid(player) and not player.is_dead and not friendly:
 		if _flat_dist(player.global_position) < player_trigger_radius:
 			_fuse = fuse_time
@@ -108,11 +114,11 @@ func is_kicked() -> bool:
 ## ship it meets, or when it runs out of speed.
 func kick(dir: Vector3) -> void:
 	_kick = dir * KICK_SPEED
+	Sound.play(&"kick", global_position)
 	_fuse = KICK_FUSE
 	friendly = true
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	reset_physics_interpolation()
-	add_to_group("glows")
 	StateLook.apply(_visual, &"kicked")
 	Fx.ring(self, global_position, StateLook.tint(&"kicked"), 3.0, 0.2)
 	Fx.burst(self, global_position, StateLook.tint(&"kicked"), 12, 12.0, 0.14)
@@ -124,6 +130,8 @@ func kick(dir: Vector3) -> void:
 
 ## Light thrown on the floor and the clouds, see EnvLighting.
 func glow() -> Dictionary:
+	if not is_kicked():
+		return {"radius": 3.2, "color": StateLook.DASH_BLUE, "energy": StateLook.floor_light(&"dash_now")} if _in_reach else {}
 	return {"radius": 4.5, "color": StateLook.tint(&"kicked"), "energy": 0.4}
 
 
@@ -151,6 +159,7 @@ func explode() -> void:
 		return
 	exploded = true
 	blasts += 1
+	Sound.play(&"mine", global_position)
 	var pos := global_position
 	Fx.ring(self, pos, Color(1.0, 0.5, 0.2), blast_radius, 0.35)
 	Fx.burst(self, pos, Color(1.0, 0.55, 0.2), 30, 16.0, 0.28)

@@ -188,6 +188,7 @@ static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
 	tw.tween_property(mat, "albedo_color:a", 0.0, 0.18)
 	tw.tween_callback(column.queue_free)
 	Fx.ring(from, at, Color(0.8, 0.8, 1.0), reach * 1.3, 0.25)
+	Sound.play(&"thunder", at)
 	Fx.burst(from, at, Color(0.85, 0.85, 1.0), 16, 12.0, 0.15)
 	Fx.flash(from, at, Color(0.75, 0.8, 1.0), 12.0, 16.0, 0.35)
 	Fx.warp(at, reach * 2.0, 1.4, 0.35)

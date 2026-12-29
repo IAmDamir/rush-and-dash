@@ -77,6 +77,7 @@ func on_dash(player: Player, dash: Vector3) -> void:
 		dir = -dir
 		rotation.y = atan2(dir.x, dir.z)
 	player.stats["gusts"] = int(player.stats.get("gusts", 0)) + 1
+	Sound.play(&"wind")
 	_on = 2.2   # the lane flares, then settles
 	Game.shake(0.2)
 	for k in 3:

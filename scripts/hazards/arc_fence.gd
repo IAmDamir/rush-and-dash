@@ -77,6 +77,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 		beam.mode = EnergyBeam.Mode.OFF
 		_left = CUT_TIME
 		player.stats["fence_cuts"] = int(player.stats.get("fence_cuts", 0)) + 1
+		Sound.play(&"cut")
 		for k in 3:
 			var p := beam.a.lerp(beam.b, 0.25 + 0.25 * k)
 			Fx.burst(self, p, Color(1.0, 0.5, 0.6), 9, 10.0, 0.13)
@@ -86,6 +87,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 
 
 func _start_swing(struck: int, dir: Vector3, player: Player) -> void:
+	Sound.play(&"kick", _pylons[struck].global_position)
 	_pivot = 1 - struck
 	var arm := (_pylons[struck].global_position - _pylons[_pivot].global_position).normalized()
 	# Which way it turns, and how squarely the dash caught it.

@@ -14,7 +14,7 @@ const TABLE := [
 			"background": Color(0.10, 0.12, 0.24), "ambient": Color(0.55, 0.55, 0.75), "sun": Color(1.0, 0.88, 0.75),
 			"deep": Color(0.10, 0.12, 0.25), "mid": Color(0.38, 0.36, 0.58), "light": Color(0.95, 0.78, 0.70),
 			"vein": Color(0.0, 0.0, 0.0), "thread": Color(0.0, 0.0, 0.0),
-			"grid": Color(0.35, 0.6, 0.9), "edge": Color(0.5, 0.9, 1.4), "buoy": Color(0.9, 1.7, 2.0),
+			"grid": Color(0.5, 0.5, 0.78), "edge": Color(1.05, 0.9, 1.35), "buoy": Color(2.0, 1.6, 1.1),
 		},
 	},
 	{
@@ -36,7 +36,7 @@ const TABLE := [
 			"background": Color(0.02, 0.05, 0.07), "ambient": Color(0.5, 0.62, 0.7), "sun": Color(0.82, 0.95, 1.0),
 			"deep": Color(0.01, 0.035, 0.055), "mid": Color(0.04, 0.15, 0.17), "light": Color(0.22, 0.45, 0.42),
 			"vein": Color(0.0, 0.0, 0.0), "thread": Color(0.1, 0.42, 0.36),
-			"grid": Color(0.25, 0.7, 0.58), "edge": Color(0.5, 1.4, 1.1), "buoy": Color(0.7, 1.9, 1.5),
+			"grid": Color(0.28, 0.66, 0.46), "edge": Color(0.6, 1.4, 0.85), "buoy": Color(0.85, 1.9, 1.15),
 		},
 	},
 ]
