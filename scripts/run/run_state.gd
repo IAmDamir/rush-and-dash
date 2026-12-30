@@ -58,9 +58,10 @@ func next_offers(owned: Dictionary) -> Array[Dictionary]:
 				out.append({})   # the first stop has a single orb
 			out[-1].merge({"kind": Encounters.Kind.TRIAL, "elite": false, "reward": -1, "trial": id, "prize": Trials.ALL[id].prizes[0]}, true)
 		if arg.begins_with("--force="):
+			var kind := Encounters.Kind.keys().find(arg.get_slice("=", 1))
 			for o: Dictionary in out:
-				if Encounters.is_fight(o.kind):
-					o.kind = Encounters.Kind.keys().find(arg.get_slice("=", 1))
+				if Encounters.is_fight(o.kind) and int(Encounters.INFO[kind].min_stop) <= stop + 1:
+					o.kind = kind
 	return out
 
 

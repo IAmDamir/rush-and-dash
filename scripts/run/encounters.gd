@@ -23,11 +23,11 @@ const INFO := {
 		"desc": "Many small ships. Great for kill chains."},
 	Kind.ROCKS: {"name": "ROCK FIELD", "color": Color(0.8, 0.74, 0.7), "min_stop": 0,
 		"desc": "Dash into a rock to send it flying."},
-	Kind.MINES: {"name": "MINEFIELD", "color": Color(1.0, 0.4, 0.3), "min_stop": 0,
+	Kind.MINES: {"name": "MINEFIELD", "color": Color(1.0, 0.4, 0.3), "min_stop": 3,
 		"desc": "Dash into a mine to knock it at ships."},
 	Kind.HUNTERS: {"name": "HUNTERS", "color": Color(0.6, 1.0, 0.45), "min_stop": 1,
 		"desc": "Harpoons drag you in. Kill the tether ships first."},
-	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.86, 0.84, 0.8), "min_stop": 1,
+	Kind.ARMOR: {"name": "ARMORED CONVOY", "color": Color(0.86, 0.84, 0.8), "min_stop": 6,
 		"desc": "Few but tough. Hit them from behind."},
 	Kind.STORM: {"name": "STORM", "color": Color(0.72, 0.68, 1.0), "min_stop": 1,
 		"desc": "Dash through a marked spot to steal its lightning."},
@@ -63,6 +63,9 @@ const SHIPS := {
 	"frigate": "res://data/enemies/shield_frigate.tres",
 	"cruiser": "res://data/enemies/heavy_cruiser.tres",
 }
+## The first stop each ship can appear at. New ships arrive one at a time: the tether ship and the mine
+## layer during sector 1, the frigate with sector 2, the cruiser with sector 3.
+const ARRIVES := {"drone": 0, "gunboat": 0, "tether": 1, "mines": 3, "frigate": STOPS, "cruiser": STOPS * 2}
 ## Threat level by stop. Every ship gets tougher, hits harder and attacks more often.
 const THREAT := [
 	{"name": "I", "hull": 1.0, "damage": 0.65, "rate": 0.85},
@@ -80,7 +83,8 @@ const BOSS_HULL := [0.8, 0.95, 0.95]   ## by sector
 const HEAVY := ["mines", "tether", "frigate", "cruiser"]
 
 ## Wave recipes: title, stops it can appear at (from, to), groups of
-## [ship, count, formation, delay], rocks, storms. Counts grow along the route.
+## [ship, count, formation, delay], rocks, storms. Counts grow along the route. A recipe also waits for
+## all of its ships to have arrived (can_appear).
 const RECIPES := {
 	Kind.SWARM: [
 		["First wing", 0, 3, [["drone", 6, CL, 0.0], ["gunboat", 2, SC, 1.5]], 0, 0],
@@ -89,57 +93,67 @@ const RECIPES := {
 		["Flood", 2, 99, [["drone", 7, CL, 0.0], ["drone", 6, CL, 3.0], ["gunboat", 2, SC, 5.0]], 0, 0],
 		["Hive", 3, 99, [["drone", 6, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 3, ED, 4.0]], 0, 0],
 		["Reel and rush", 4, 99, [["tether", 1, ED, 0.0], ["drone", 6, CL, 0.5], ["gunboat", 2, SC, 2.5]], 0, 0],
-		["Covered swarm", 3, 99, [["frigate", 1, SC, 0.0], ["drone", 7, CL, 0.5], ["gunboat", 2, SC, 2.0]], 0, 0],
-		["Queen ship", 4, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 0.5], ["drone", 5, ED, 5.0]], 0, 0],
-		["Royal guard", 11, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 0.5], ["drone", 8, CL, 1.5]], 0, 0],
+		["Covered swarm", 6, 99, [["frigate", 1, SC, 0.0], ["drone", 7, CL, 0.5], ["gunboat", 2, SC, 2.0]], 0, 0],
+		["Queen ship", 12, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 0.5], ["drone", 5, ED, 5.0]], 0, 0],
+		["Royal guard", 12, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 0.5], ["drone", 8, CL, 1.5]], 0, 0],
 	],
 	Kind.ROCKS: [
 		["Debris field", 0, 3, [["gunboat", 4, SC, 0.0]], 5, 0],
 		["Hide and seek", 0, 11, [["gunboat", 3, SC, 0.0], ["drone", 5, CL, 2.5]], 7, 0],
 		["Pinball", 0, 11, [["drone", 6, CL, 0.0], ["gunboat", 3, ED, 2.0]], 8, 0],
-		["Quarry", 2, 99, [["gunboat", 4, ED, 0.0], ["frigate", 1, SC, 2.0]], 6, 0],
-		["Grinder", 4, 99, [["cruiser", 1, SC, 0.0], ["drone", 7, CL, 2.0]], 7, 0],
+		["Rolling stones", 1, 11, [["drone", 5, ED, 0.0], ["drone", 4, CL, 2.0], ["gunboat", 2, SC, 3.5]], 7, 0],
+		["Snagged", 2, 11, [["tether", 1, ED, 0.0], ["gunboat", 2, SC, 1.0], ["drone", 5, CL, 3.0]], 6, 0],
+		["Quarry", 6, 99, [["gunboat", 4, ED, 0.0], ["frigate", 1, SC, 2.0]], 6, 0],
+		["Grinder", 12, 99, [["cruiser", 1, SC, 0.0], ["drone", 7, CL, 2.0]], 7, 0],
 		["Tow line", 6, 99, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0], ["drone", 5, CL, 4.0]], 7, 0],
-		["Crusher", 11, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["gunboat", 3, ED, 3.0]], 7, 0],
+		["Crusher", 12, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["gunboat", 3, ED, 3.0]], 7, 0],
 	],
 	Kind.MINES: [
-		["Seeding", 0, 3, [["mines", 1, ED, 0.0], ["gunboat", 3, SC, 2.0]], 0, 0],
-		["Trigger happy", 0, 11, [["mines", 1, ED, 0.0], ["drone", 6, CL, 3.0]], 2, 0],
-		["Crossfire", 0, 11, [["mines", 2, ED, 0.0], ["gunboat", 2, ED, 2.5]], 0, 0],
-		["Bowling alley", 2, 99, [["mines", 2, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 2, SC, 4.0]], 4, 0],
+		["Seeding", 3, 6, [["mines", 1, ED, 0.0], ["gunboat", 3, SC, 2.0]], 0, 0],
+		["Trigger happy", 3, 11, [["mines", 1, ED, 0.0], ["drone", 6, CL, 3.0]], 2, 0],
+		["Crossfire", 3, 11, [["mines", 2, ED, 0.0], ["gunboat", 2, ED, 2.5]], 0, 0],
+		["Bowling alley", 3, 99, [["mines", 2, ED, 0.0], ["drone", 6, CL, 2.0], ["gunboat", 2, SC, 4.0]], 4, 0],
 		["Shooting gallery", 3, 99, [["mines", 2, ED, 0.0], ["gunboat", 4, SC, 1.5]], 0, 0],
 		["Dragged in", 3, 99, [["mines", 2, ED, 0.0], ["tether", 2, ED, 2.5], ["gunboat", 1, SC, 3.0]], 0, 0],
-		["Dead zone", 4, 99, [["mines", 3, ED, 0.0], ["frigate", 1, SC, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
+		["Dead zone", 6, 99, [["mines", 3, ED, 0.0], ["frigate", 1, SC, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
 		["Spider hole", 11, 99, [["mines", 2, ED, 0.0], ["tether", 2, ED, 1.5], ["frigate", 1, SC, 3.0]], 0, 0],
 	],
 	Kind.HUNTERS: [
-		["Hooked", 0, 11, [["tether", 1, ED, 0.0], ["gunboat", 2, SC, 1.0], ["drone", 4, CL, 3.0]], 0, 0],
-		["Hunting pack", 0, 11, [["tether", 2, ED, 0.0], ["drone", 5, CL, 2.5]], 0, 0],
-		["Rocks and hooks", 0, 11, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0]], 4, 0],
+		["Hooked", 1, 11, [["tether", 1, ED, 0.0], ["gunboat", 2, SC, 1.0], ["drone", 4, CL, 3.0]], 0, 0],
+		["Hunting pack", 1, 11, [["tether", 2, ED, 0.0], ["drone", 5, CL, 2.5]], 0, 0],
+		["Rocks and hooks", 1, 11, [["tether", 2, ED, 0.0], ["gunboat", 3, SC, 1.0]], 4, 0],
 		["Drag net", 3, 99, [["tether", 3, ED, 0.0], ["gunboat", 2, ED, 2.0], ["drone", 5, CL, 4.0]], 0, 0],
 		["Firing squad", 3, 99, [["tether", 2, ED, 0.0], ["gunboat", 4, ED, 1.5]], 0, 0],
-		["Bodyguard", 4, 99, [["frigate", 1, SC, 0.0], ["tether", 2, CL, 0.8], ["gunboat", 2, SC, 2.0]], 0, 0],
-		["Anchor", 4, 99, [["tether", 2, ED, 0.0], ["cruiser", 1, SC, 1.0], ["drone", 4, CL, 4.0]], 0, 0],
-		["Kill team", 11, 99, [["tether", 2, ED, 0.0], ["frigate", 1, SC, 1.0], ["cruiser", 1, SC, 2.5]], 0, 0],
+		["Bodyguard", 6, 99, [["frigate", 1, SC, 0.0], ["tether", 2, CL, 0.8], ["gunboat", 2, SC, 2.0]], 0, 0],
+		["Anchor", 12, 99, [["tether", 2, ED, 0.0], ["cruiser", 1, SC, 1.0], ["drone", 4, CL, 4.0]], 0, 0],
+		["Kill team", 12, 99, [["tether", 2, ED, 0.0], ["frigate", 1, SC, 1.0], ["cruiser", 1, SC, 2.5]], 0, 0],
 	],
 	Kind.ARMOR: [
-		["Shields up", 0, 3, [["frigate", 1, SC, 0.0], ["gunboat", 2, SC, 0.5]], 0, 0],
-		["Escort", 0, 11, [["frigate", 1, SC, 0.0], ["drone", 6, CL, 1.0]], 0, 0],
-		["Shield wall", 1, 99, [["frigate", 2, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 0],
-		["Hook escort", 3, 99, [["frigate", 1, SC, 0.0], ["tether", 1, SC, 0.5], ["drone", 5, CL, 2.0]], 0, 0],
-		["Heavy metal", 2, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 2.0]], 2, 0],
-		["Command group", 3, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["drone", 7, CL, 2.0]], 0, 0],
-		["Battle line", 4, 99, [["cruiser", 1, SC, 0.0], ["frigate", 2, ED, 1.5], ["gunboat", 2, SC, 4.0]], 0, 0],
-		["Fortress", 11, 99, [["cruiser", 2, ED, 0.0], ["frigate", 1, SC, 1.5], ["drone", 5, CL, 4.0]], 0, 0],
+		["Shields up", 6, 9, [["frigate", 1, SC, 0.0], ["gunboat", 2, SC, 0.5]], 0, 0],
+		["Escort", 6, 11, [["frigate", 1, SC, 0.0], ["drone", 6, CL, 1.0]], 0, 0],
+		["Shield wall", 6, 99, [["frigate", 2, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 0],
+		["Hook escort", 6, 99, [["frigate", 1, SC, 0.0], ["tether", 1, SC, 0.5], ["drone", 5, CL, 2.0]], 0, 0],
+		["Covered layers", 6, 11, [["frigate", 1, SC, 0.0], ["mines", 1, SC, 0.8], ["gunboat", 3, SC, 2.0]], 0, 0],
+		["Heavy metal", 12, 99, [["cruiser", 1, SC, 0.0], ["drone", 6, CL, 2.0]], 2, 0],
+		["Command group", 12, 99, [["cruiser", 1, SC, 0.0], ["frigate", 1, SC, 1.0], ["drone", 7, CL, 2.0]], 0, 0],
+		["Battle line", 12, 99, [["cruiser", 1, SC, 0.0], ["frigate", 2, ED, 1.5], ["gunboat", 2, SC, 4.0]], 0, 0],
+		["Fortress", 12, 99, [["cruiser", 2, ED, 0.0], ["frigate", 1, SC, 1.5], ["drone", 5, CL, 4.0]], 0, 0],
 	],
 	Kind.STORM: [
 		["Storm front", 0, 11, [["gunboat", 4, SC, 0.0], ["drone", 4, CL, 3.0]], 0, 1],
 		["Eye wall", 0, 11, [["drone", 7, CL, 0.0], ["gunboat", 2, ED, 2.0]], 0, 1],
+		["Downpour", 1, 11, [["drone", 5, ED, 0.0], ["gunboat", 3, SC, 2.0], ["drone", 3, CL, 4.0]], 0, 1],
 		["Thunderhead", 2, 99, [["gunboat", 3, SC, 0.0], ["tether", 1, ED, 1.0], ["drone", 4, CL, 3.0]], 0, 2],
-		["Tempest", 3, 99, [["frigate", 1, SC, 0.0], ["mines", 1, ED, 1.0], ["drone", 6, CL, 3.0]], 0, 2],
-		["Lightning rod", 9, 99, [["cruiser", 1, SC, 0.0], ["tether", 2, ED, 1.5], ["drone", 4, CL, 4.0]], 0, 2],
+		["Tempest", 6, 99, [["frigate", 1, SC, 0.0], ["mines", 1, ED, 1.0], ["drone", 6, CL, 3.0]], 0, 2],
+		["Lightning rod", 12, 99, [["cruiser", 1, SC, 0.0], ["tether", 2, ED, 1.5], ["drone", 4, CL, 4.0]], 0, 2],
 	],
 }
+
+
+## True if a fight at this stop can use the recipe.
+static func can_appear(recipe: Array, stop: int) -> bool:
+	return stop >= int(recipe[1]) and stop <= int(recipe[2]) \
+		and (recipe[3] as Array).all(func(g: Array) -> bool: return stop >= int(ARRIVES[g[0]]))
 
 
 static func sector_of(stop: int) -> int:
@@ -186,13 +200,13 @@ static func roll_veteran(ship: StringName, stop: int) -> StringName:
 const TEAMWORK := [
 	["tether", "mines", "Tether ships pull you over the mines"],
 	["frigate", "tether", "Frigates guard the tether ships"],
-	["cruiser", "gunboat", "Gunboats and drones attack with the cruiser"],
-	["cruiser", "drone", "Drones dive with every cruiser volley"],
+	["cruiser", "gunboat", "Gunboats and swarmers attack with the cruiser"],
+	["cruiser", "drone", "Swarmers dive with every cruiser volley"],
 	["mines", "gunboat", "Gunboats shoot the mines next to you"],
-	["tether", "drone", "Once you are hooked, the drones dive"],
+	["tether", "drone", "Once you are hooked, the swarmers dive"],
 	["frigate", "drone", "Frigates halve damage to ships near them"],
 	["frigate", "gunboat", "Frigates halve damage to ships near them"],
-	["gunboat", "drone", "Drones dive with every gunboat shot"],
+	["gunboat", "drone", "Swarmers dive with every gunboat shot"],
 ]
 
 
@@ -202,7 +216,7 @@ static func teamwork(kind: int, stop: int) -> String:
 		return ""
 	for t: Array in TEAMWORK:
 		for recipe: Array in RECIPES.get(kind, []):
-			if stop < int(recipe[1]) or stop > int(recipe[2]):
+			if not can_appear(recipe, stop):
 				continue
 			var ships: Array = recipe[3].map(func(g: Array) -> String: return g[0])
 			if t[0] in ships and t[1] in ships:
@@ -222,7 +236,7 @@ static func ship_data(ship: String) -> EnemyData:
 static func ships_of(kind: int, stop: int) -> Array[String]:
 	var counts := {}
 	for r: Array in RECIPES.get(kind, []):
-		if stop >= int(r[1]) and stop <= int(r[2]):
+		if can_appear(r, stop):
 			for g: Array in r[3]:
 				counts[g[0]] = int(counts.get(g[0], 0)) + 1
 	var out: Array[String] = []
@@ -315,7 +329,7 @@ static func wave_count(stop: int) -> int:
 static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: RandomNumberGenerator) -> Array[WaveData]:
 	var pool: Array = []
 	for r: Array in RECIPES[kind]:
-		if stop >= int(r[1]) and stop <= int(r[2]):
+		if can_appear(r, stop):
 			pool.append(r)
 	var out: Array[WaveData] = []
 	var bag: Array = []

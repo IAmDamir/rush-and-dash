@@ -94,8 +94,8 @@ const CATALOGUE := {
 	# --- Dash
 	&"overcharge": {"name": "Overcharge", "type": Type.DASH, "rarity": "common", "max": 2, "from": "trial",
 		"stat": "+25% perfect damage", "desc": "Your perfect hits deal more damage.",
-		"ii": {"desc": "Perfect hits deal even more damage, and a frigate no longer covers the ship you hit.",
-			"more": "A Shield Frigate halves the damage to ships near it."}},
+		"ii": {"desc": "Perfect hits deal even more damage, and no other ship can cover the one you hit.",
+			"more": "Some ships halve the damage to the ships near them."}},
 	&"afterburners": {"name": "Afterburners", "type": Type.DASH, "rarity": "common", "max": 2, "from": "trial",
 		"stat": "+25% dash length", "desc": "Your dash flies further, so you can start from a safer distance.",
 		"ii": {"stat": "+15% dash length", "desc": "Your dash flies further, and stays strong almost to its end.",
