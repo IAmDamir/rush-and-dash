@@ -5,6 +5,7 @@ extends PlayerPart
 
 const BASE_DAMAGE := 60.0
 const LIMPETS_II := 4
+const HELD_BONUS := 1.5            ## Held Breath
 
 @export var damage: float = BASE_DAMAGE       ## one dash kills a basic ship; armored ships lose a plate
 @export var knockback: float = 30.0
@@ -12,6 +13,7 @@ const LIMPETS_II := 4
 var _done: Dictionary = {}        ## instance ids and boss points hit by this dash
 var _sure: Dictionary = {}        ## ids of ships that glowed blue when the dash began
 var _limpets: int = 0             ## Limpet Charges planted by this dash
+var _pierced: int = 0             ## ships this dash has gone through
 var _query := PhysicsShapeQueryParameters3D.new()
 
 
@@ -24,16 +26,10 @@ func begin() -> void:
 	_done.clear()
 	_sure.clear()
 	_limpets = 0
+	_pierced = 0
 	for n in get_tree().get_nodes_in_group("enemies"):
 		if (n as Enemy).is_flying():
 			_sure[n.get_instance_id()] = true
-
-
-## A second pass can hit every ship again, except one it is still inside of.
-func begin_second_pass() -> void:
-	_done.clear()
-	for e in overlapping():
-		_done[e.get_instance_id()] = true
 
 
 func is_empty() -> bool:
@@ -121,9 +117,11 @@ func _hit_points(boss: Boss) -> void:
 		var f := dash.progress_at(pos)
 		var strength := player.strength.along(f) * player.strength.across(maxf(lateral - radius, 0.0))
 		var bonus := boss.point_bonus(i)
-		var dealt := _damage(strength, bonus)
+		var dealt := minf(_damage(strength, bonus, boss) * (HELD_BONUS if player.breath.is_on() else 1.0), boss.most_damage(i))
 		var broke := boss.hit_point(i, dealt)
 		boss.on_dash_hit(i, _is_full(strength), player)
+		_wound(boss, _is_full(strength))
+		_flash_over(boss)
 		_light_up(boss)
 		_landed(pos, dealt, _is_full(strength), bonus, broke)
 		if _is_full(strength):
@@ -134,14 +132,22 @@ static func _is_full(strength: float) -> bool:
 	return strength >= 0.99
 
 
-func _damage(strength: float, bonus: float) -> float:
+func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 	var out := damage * strength * bonus
 	if _is_full(strength):
 		out *= 1.0 + Upgrades.OVERCHARGE_BONUS * player.has_upgrade(&"overcharge")
 		if player.reflexes.is_racing() and player.has_upgrade(&"adrenaline") >= 2:
 			out *= Upgrades.ADRENALINE_BONUS
+		if player.has_upgrade(&"open_wound") > 0:
+			out *= 1.0 + Upgrades.WOUND_BONUS * struck.marks.wounds
+		if player.hull.has_blood_price():
+			out *= Upgrades.BLOOD_BONUS
 	if player.dash.is_primed:
 		out *= Upgrades.PRIMED_BONUS
+	if player.dash.is_drawn:
+		out *= Upgrades.DRAW_DAMAGE
+	if player.has_upgrade(&"skewer") > 0:
+		out *= 1.0 + Upgrades.SKEWER_BONUS * _pierced
 	return out
 
 
@@ -153,10 +159,9 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var bonus := enemy.ram_damage_multiplier(to_enemy)
 	var strength := _strength_on(enemy)
 	var full := _is_full(strength)
-	var dealt := _damage(strength, bonus)
+	var dealt := _damage(strength, bonus, enemy)
 	if full and player.has_upgrade(&"overcharge") >= 2:
 		enemy.marks.uncover()
-	var shown := dealt * enemy.cover_factor()
 	if enemy.marks.is_covered():
 		player.count("covered_hits")
 	# Fling the ship aside, away from the dash line, and a little forward: bowling pins.
@@ -170,12 +175,28 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var force := knockback * lerpf(0.6, 1.0, strength)
 	if full and player.has_upgrade(&"heavy_prow") > 0:
 		force *= Upgrades.HEAVY_PERFECT
-	var killed := enemy.take_ram(dealt, push_dir * force)
-	var thrown := player.ball.grab(enemy) or enemy.throwing.ricochet(crashes(), null, push_dir if is_aimed else Vector3.ZERO)
+	_pierced += 1
+	if player.has_upgrade(&"skewer") > 0:
+		player.dash.extend(Upgrades.SKEWER_REACH)
+	var aimed := push_dir if is_aimed else Vector3.ZERO
+	if player.breath.is_on():
+		player.breath.keep(enemy, dealt * HELD_BONUS, push_dir * force, full, bonus, aimed)
+	else:
+		land(enemy, dealt, push_dir * force, full, bonus, aimed, contact)
+
+
+## The blow lands, now or when slowed time ends (HeldBreath).
+func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, aimed: Vector3, contact: Vector3 = Vector3.INF) -> void:
+	var at := enemy.global_position
+	var shown := dealt * enemy.cover_factor()
+	var killed := enemy.take_ram(dealt, push)
+	var thrown := (player.is_dashing and player.ball.grab(enemy)) or enemy.throwing.ricochet(crashes(), null, aimed)
 	if killed:
 		player.reflexes.dash_killed(enemy, thrown, full)
+	_wound(enemy, full)
+	_flash_over(enemy)
 	_light_up(enemy)
-	_landed(contact, shown, full, bonus, killed, enemy.global_position)
+	_landed(contact if contact != Vector3.INF else at, shown, full, bonus, killed, at)
 	if full:
 		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
 			enemy.throwing.stagger(1.5)
@@ -192,6 +213,24 @@ func _strength_on(enemy: Enemy) -> float:
 	if player.dash.is_slung:
 		strength = 1.0   # a web makes it land perfectly
 	return strength
+
+
+## Open Wound: perfect hits in a row on the same ship.
+func _wound(enemy: Enemy, full: bool) -> void:
+	if player.has_upgrade(&"open_wound") > 0:
+		enemy.marks.wounds = mini(enemy.marks.wounds + 1, Upgrades.WOUNDS_MOST) if full else 0
+
+
+## Flashover: a ship already on fire goes up.
+func _flash_over(enemy: Enemy) -> void:
+	if player.has_upgrade(&"flashover") == 0 or not enemy.marks.is_burning():
+		return
+	enemy.marks.put_out()
+	player.count("flashovers")
+	var at := enemy.global_position if not enemy.is_huge() else player.global_position
+	Fx.burst(player, at, StateLook.tint(&"burning"), 26, 15.0, 0.24)
+	Fx.warp(at, 5.5, 1.5, 0.35)
+	player.weapons.blast(at, Upgrades.FLASHOVER_REACH, player.power(&"flashover"), StateLook.tint(&"burning"))
 
 
 ## Firebrand: a marked ship catches fire.

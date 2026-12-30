@@ -8,7 +8,10 @@ extends TornBoss
 ##         then the coils, then the core.
 ##  Parts  Four pylons (each holds one rock to throw), three coils (spread the ring of rocks and
 ##         call loose ones back), the core.
-## From the second stage it throws them in pairs, from both sides: one red, one not.
+## Before every clash it goes through its other attacks (ROUNDS): a volley of nothing but red ones,
+## and its ring of slag swinging wide.
+## From the second stage it throws them in pairs, from both sides: in the last volley one of them
+## is not red.
 ## A rock that misses breaks on the arena rim, and its shards fly back in: dodging is not free.
 ## Any other rock knocked into it only stuns it: half open for a moment.
 
@@ -21,16 +24,24 @@ const WIDE := 19.0
 const SPREAD_TIME := 3.0
 const SPREAD_ROCKS := 6
 const SHARDS := 5
+const LOCK := 0.4             ## seconds the lane of a rock stands still before it flies
 const VOLLEY := [12, 16, 20]      ## shots after its last rock, by stage
 const CORE := 7
 const CORE_RADIUS := 1.9
 
 enum State { ORBIT, HURL, SPREAD }
+enum Attack { SLAG, SPREAD, CLASH }
+
+const ROUNDS := [
+	[Attack.SLAG, Attack.CLASH],
+	[Attack.SPREAD, Attack.SLAG, Attack.CLASH],
+	[Attack.SLAG, Attack.SPREAD, Attack.CLASH],
+]
 
 @export var drift_speed: float = 3.4
 @export var touch_damage: float = 9.0
 @export var stun_wait: float = 9.0            ## seconds before a stray rock can stun it again
-@export var volleys_to_tire: int = 4
+@export var volleys_to_tire: int = 2           ## that held a rock to send back
 ## By stage:
 @export var hurl_speed: Array[float] = [30.0, 34.0, 38.0]
 @export var aim_time: Array[float] = [0.9, 0.8, 0.7]
@@ -47,8 +58,9 @@ var _turn: float = 0.0
 var _spin: float = 0.5
 var _to_throw: int = 0
 var _good_one: int = 0                         ## which of the rocks left to throw can be sent back
+var _all_red: bool = false
 var _throw_wait: float = 0.0
-var _attacks: int = 0
+var _step: int = 0                             ## in the round of its stage
 var _volleys: int = 0
 var _raise_wait: float = 0.0
 var _stun_ready: float = 0.0
@@ -63,6 +75,8 @@ var _hoop_mat: StandardMaterial3D
 func _init() -> void:
 	color = TINT
 	far_clash = true
+	rallies = false
+	guard_layers = [1, 1, 2]
 	run_time = 2.0
 	run_gap = 1.25
 	far_view = 1.4
@@ -84,7 +98,7 @@ func _build_visual() -> void:
 	visual.add_child(_frame)
 	for part in BossMeshes.build_lodestone_parts(_frame, OUTER, INNER, TINT):
 		parts.add(_frame, part.pos, 1.35 if parts.list.size() < 4 else 1.25, part_health, part.nodes, part.glow, 1.7)
-	parts.add(visual, Vector3.ZERO, 1.6, core_health, [], model.core_mat, 1.9)
+	parts.add_core(visual, Vector3.ZERO, 1.6, core_health, model.core_mat, 1.9, 1.3)
 	_hoop_mat = MeshKit.glow(TINT, 1.6)
 	for k in 3:
 		_hoops.append(BossMeshes.guard_hoop(visual, 2.3 + 0.4 * k, 1.0 - 0.25 * k, _hoop_mat))
@@ -93,7 +107,7 @@ func _build_visual() -> void:
 # --- What the player and HUD ask ----------------------------------------------------------------
 
 func stages() -> Array:
-	return [[0, 1, 2, 3], [4, 5, 6], [CORE]]
+	return [[0, 1, 2, 3], [4, 5, 6], [CORE, CORE + 1, CORE + 2]]
 
 
 func hit_radius() -> float:
@@ -119,7 +133,27 @@ func current_look() -> StringName:
 	return super.current_look()
 
 
-## True while a rock it threw is in reach of a dash: the rock itself shows the light.
+## The rock that can be sent back shows the light, not the ship: a dash into the ship breaks nothing.
+func clash_ready(player: Player) -> bool:
+	return _blue_rock(player) != null
+
+
+func clash_point() -> Vector3:
+	var rock := _blue_rock(Game.player as Player)
+	return rock.global_position if rock != null else global_position
+
+
+func _blue_rock(player: Player) -> FloatingRock:
+	if mode != Mode.FIGHT and mode != Mode.STAGGER:
+		return null
+	for n in get_tree().get_nodes_in_group("rocks"):
+		var rock := n as FloatingRock
+		if rock.dash_ready(player):
+			return rock
+	return null
+
+
+## True while a rock it threw is in reach of a dash.
 func clash_now(player: Player) -> bool:
 	if mode != Mode.FIGHT and mode != Mode.STAGGER:
 		return false
@@ -188,23 +222,14 @@ func _enter(next: State, duration: float) -> void:
 
 
 func _resume() -> void:
+	_step = 0
 	_enter(State.ORBIT, orbit_time[phase])
 
 
-## Thrown back: the next rock comes at once.
-func _again() -> void:
-	var many := 1 + int(phase > 0)   # from the second stage a red one comes along
-	while _held.size() < many:
-		_lift_rock()
-	_to_throw = many
-	_good_one = randi() % many
-	_throw_wait = 0.0
-	_enter(State.HURL, 0.0)
-
-
 func _attack() -> void:
-	_attacks += 1
-	if _attacks % 3 == 0 and phase < 2 and parts_left([4, 5, 6]) > 0:
+	var next: Attack = ROUNDS[phase][_step]
+	_step = (_step + 1) % ROUNDS[phase].size()
+	if next == Attack.SPREAD:
 		_call_back()
 		while _held.size() < SPREAD_ROCKS:
 			_lift_rock()
@@ -213,11 +238,10 @@ func _attack() -> void:
 		for h in _held:
 			(h.rock as FloatingRock).hot = true
 			(h.rock as FloatingRock).slag = true
-		for k in 2:   # two on opposite sides can be sent back
-			(_held[k * _held.size() / 2].rock as FloatingRock).slag = false
 		return
-	_to_throw = _held.size()
-	_good_one = randi() % _to_throw
+	_all_red = next == Attack.SLAG
+	_to_throw = mini(_held.size(), 2 + phase) if _all_red else _held.size()
+	_good_one = -1 if _all_red else randi() % _to_throw
 	_throw_wait = 0.0
 	_enter(State.HURL, 0.0)
 
@@ -283,7 +307,7 @@ func _hurl(delta: float, player: Player) -> void:
 		_to_throw -= 1
 		_throw_wait = step_time[phase]
 		var side := 1.0 if _to_throw % 2 == 0 else -1.0
-		if phase > 0 and _to_throw > 0:
+		if phase > 0 and _to_throw > 0 and not _all_red:
 			_good_one = _to_throw - randi() % 2
 		_take_aim(player, side)
 		if phase > 0 and _to_throw > 0 and not _held.is_empty():
@@ -291,12 +315,12 @@ func _hurl(delta: float, player: Player) -> void:
 			_take_aim(player, -side)
 		Sound.play(&"warn", global_position)
 	for a in _aimed.duplicate():
-		var rock := a.rock as FloatingRock
-		if not is_instance_valid(rock) or not rock.held:
-			_forget(a)
+		if not is_instance_valid(a.rock) or not (a.rock as FloatingRock).held:
+			_forget(a)   # it broke, or the player knocked it away
 			continue
+		var rock := a.rock as FloatingRock
 		a.left -= delta
-		if a.left > 0.25:
+		if a.left > LOCK:
 			# It swings the rock round to the player's side, so the throw never crosses its own hull.
 			var side := player.global_position - global_position
 			var goal := atan2(side.z, side.x) + float(a.side) * 0.45
@@ -306,17 +330,17 @@ func _hurl(delta: float, player: Player) -> void:
 			var aim := player.global_position + player.velocity.limit_length(12.0) * 0.25 - rock.global_position
 			aim.y = 0.0
 			a.dir = aim.normalized()
-		a.lane.lay(rock.global_position, a.dir, Geo.to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < 0.25, 1.0 if rock.dash_meets(player) else 0.0)
+		a.lane.lay(rock.global_position, a.dir, Geo.to_edge(rock.global_position, a.dir), rock.radius * 2.0 + 0.6, a.left < LOCK,
+			WarningLane.NOW if rock.dash_meets(player) else (WarningLane.READY if rock.dash_ready(player) else 0.0))
 		rock.thrown_in = maxf(a.left, 0.0)
-		rock.throw_speed = hurl_speed[phase] * (1.0 + 0.1 * rally)
+		rock.throw_speed = hurl_speed[phase]
 		if a.left <= 0.0:
-			rock.throw_at_player(a.dir, hurl_speed[phase] * (1.0 + 0.1 * rally))
+			rock.throw_at_player(a.dir, hurl_speed[phase])
 			Sound.play(&"kick", rock.global_position, 0.0, 0.7)
 			Fx.flash(self, rock.global_position, TINT, 4.0, 9.0, 0.3)
 			_forget(a)
 	if _to_throw <= 0 and _aimed.is_empty() and _throw_wait <= -0.5:
-		rally = 0
-		_volleys += 1
+		_volleys += int(not _all_red)
 		guns.ring_volley(VOLLEY[phase], global_position)
 		if _volleys >= volleys_to_tire:
 			_volleys = 0
@@ -337,7 +361,7 @@ func _take_aim(player: Player, side: float) -> void:
 	var rock := _held.pop_at(pick).rock as FloatingRock
 	rock.slag = _to_throw != _good_one
 	rock.hot = true
-	_aimed.append({"rock": rock, "left": aim_time[phase] * (0.8 if rally > 0 else 1.0), "dir": Vector3.FORWARD, "lane": lane, "side": side})
+	_aimed.append({"rock": rock, "left": aim_time[phase], "dir": Vector3.FORWARD, "lane": lane, "side": side})
 
 
 ## A rock it threw got to the rim without hitting anyone.
@@ -360,8 +384,8 @@ func _forget(a: Dictionary) -> void:
 func _drop_aim() -> void:
 	_to_throw = 0
 	for a in _aimed.duplicate():
-		var rock := a.rock as FloatingRock
-		if is_instance_valid(rock) and rock.held:
+		if is_instance_valid(a.rock) and (a.rock as FloatingRock).held:
+			var rock := a.rock as FloatingRock
 			rock.hot = false
 			rock.slag = false
 			rock.thrown_in = INF
@@ -382,7 +406,7 @@ func _on_open(player: Player) -> void:
 	_drag_to.y = 0.0
 	# The nearest part that still stands faces the player.
 	for i in exposed_points():
-		if i == CORE:
+		if i >= CORE:
 			break
 		var at: Vector3 = parts.list[i].pos
 		_turn = atan2(-way.z, -way.x) - atan2(at.z, at.x)
@@ -401,12 +425,11 @@ func _let_rocks_go() -> void:
 
 func _on_stage(_player: Player) -> void:
 	_volleys = 0
-	_attacks = 0
 	_let_rocks_go()
 
 
 func _hold(delta: float) -> void:
-	if mode == Mode.RUN:
+	if lies_low():
 		global_position = global_position.lerp(_drag_to, 1.0 - exp(-8.0 * delta))
 
 
@@ -420,11 +443,11 @@ func _show_guard() -> void:
 func _show(delta: float) -> void:
 	_touch_wait -= delta
 	global_rotation = Vector3.ZERO
-	var speed := _spin * (0.35 if mode == Mode.RUN else (1.0 if mode == Mode.FIGHT else 0.1))
+	var speed := _spin * (0.35 if lies_low() else (1.0 if mode == Mode.FIGHT else 0.1))
 	_turn = wrapf(_turn + speed * delta, -PI, PI)
 	_frame.rotation.y = -_turn
 	_poles.rotation.y += delta * 1.5 * power.level
-	visual.position.y = move_toward(visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	visual.position.y = move_toward(visual.position.y, -1.5 if lies_low() else 0.0, delta * (14.0 if lies_low() else 4.0))
 	_hoop_mat.albedo_color = TINT * 1.6 * maxf(power.level, 0.14)
 	for h in _held.duplicate():
 		var rock := h.rock as FloatingRock

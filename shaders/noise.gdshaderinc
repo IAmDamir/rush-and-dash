@@ -1,4 +1,7 @@
-// Smooth noise, 0 to 1.
+// Smooth noise, 0 to 1. The random numbers come from a texture (tools/bake_textures.py), and the
+// texture filter mixes them: one read instead of four hashes for every call.
+
+global uniform sampler2D noise_lattice : filter_linear, repeat_enable;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -8,8 +11,7 @@ float hash(vec2 p) {
 
 float noise(vec2 p) {
 	vec2 i = floor(p);
-	vec2 f = fract(p);
+	vec2 f = p - i;
 	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-			   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+	return textureLod(noise_lattice, (i + u + 0.5) / 256.0, 0.0).r;
 }

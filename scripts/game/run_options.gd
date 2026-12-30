@@ -5,6 +5,7 @@ extends RefCounted
 ##  --seed=N                    the same encounters and rewards every time
 ##  --start-sector=N --start-stop=N --upgrades=a,b    start further along the route
 ##  --start-wave=N              every wave of the test set in order, endlessly
+##  --warm                      draw everything once at the start, as in a normal launch
 ##  --autopilot                 a bot plays, see Autopilot for its own flags
 
 var args: PackedStringArray = OS.get_cmdline_user_args()

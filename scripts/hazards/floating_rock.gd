@@ -9,7 +9,7 @@ const PUNT_TIME := 1.0
 const RETURN_SPEED := 42.0  ## a boss's own rock, knocked back at it
 const SHIP_DAMAGE := 48.0
 const HITS := 2            ## ships it can hit before it breaks
-const PLAYER_DAMAGE := 18.0
+const PLAYER_DAMAGE := 14.0
 
 var radius: float = 1.6
 var _visual: Node3D
@@ -79,6 +79,8 @@ func _update_look() -> void:
 		now = &"dash_now"
 	elif is_instance_valid(player) and dash_meets(player):
 		now = &"dash_now"
+	elif is_instance_valid(player) and dash_ready(player):
+		now = &"dash_ready"
 	if now != _look:
 		_look = now
 		StateLook.apply(_visual, now)
@@ -102,6 +104,17 @@ func dash_meets(player: Player) -> bool:
 		var speed := linear_velocity.length()
 		return linear_velocity.dot(way) > speed * 0.97 and gap / maxf(speed, 1.0) < TornBoss.MIN_BLUE
 	return hot and thrown_in + gap / throw_speed < TornBoss.MIN_BLUE
+
+
+## True while a rock of the boss can be sent back, wherever the player looks.
+func dash_ready(player: Player) -> bool:
+	if slag or _gone or not (hot or hostile):
+		return false
+	var off := Geo.to(global_position, player.global_position)
+	var gap := off.length() - radius - player.hull_length * 0.5
+	if hostile:
+		return linear_velocity.dot(off) > 0.0 and gap / maxf(linear_velocity.length(), 1.0) < TornBoss.MIN_BLUE
+	return thrown_in + gap / throw_speed < TornBoss.MIN_BLUE
 
 
 ## The magnet holds it or threw it: it passes through other rocks and ships, so nothing gets in the

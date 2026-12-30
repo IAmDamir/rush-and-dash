@@ -18,7 +18,7 @@ const BOSS_PATHS := {
 }
 const TEST_WAVES := "res://data/waves/test_arena.tres"
 
-@export var sector_heal: float = 0.35  ## share of max hull repaired after a sector boss
+@export var sector_heal: float = 0.5  ## share of max hull repaired after a sector boss
 @export var fight_heal: float = 12.0   ## repaired after a won fight, not after each wave
 
 @onready var world: World = $World
@@ -33,6 +33,7 @@ const TEST_WAVES := "res://data/waves/test_arena.tres"
 var _encounter: Dictionary = {}   ## the current stop: {kind, elite, reward}
 var _fight_scrap_start: int = 0
 var _restart_ready: bool = false
+var _is_loading: bool = false
 
 
 func _enter_tree() -> void:
@@ -42,7 +43,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	_hud.bind_player(_player)
 	_menus.player = _player
-	_menus.can_pause = func() -> bool: return not _player.is_dead and not _restart_ready
+	_menus.can_pause = func() -> bool: return not _is_loading and not _player.is_dead and not _restart_ready
 	_menus.play_pressed.connect(_open.bind(&"run"))
 	_menus.tutorial_pressed.connect(_open.bind(&"tutorial"))
 	spawner.wave_started.connect(_on_wave_started)
@@ -56,6 +57,14 @@ func _ready() -> void:
 		var pilot := Autopilot.new()
 		pilot.player = _player
 		add_child(pilot)
+	if WarmUp.is_needed(options.args):
+		var warm_up := WarmUp.new()
+		add_child(warm_up)
+		_is_loading = true
+		_player.process_mode = Node.PROCESS_MODE_DISABLED
+		await warm_up.run()
+		_player.process_mode = Node.PROCESS_MODE_INHERIT
+		_is_loading = false
 	if options.start_wave > 0:
 		Game.wave = options.start_wave - 1
 		spawner.start_endless.call_deferred(load(TEST_WAVES))

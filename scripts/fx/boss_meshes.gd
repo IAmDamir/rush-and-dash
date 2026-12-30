@@ -419,6 +419,21 @@ static func guard_hoop(on: Node3D, radius: float, y: float, mat: Material) -> Me
 	return hoop
 
 
+## One of the shells that close around a boss's core: a curved piece of armor, shell `k` of `count`.
+static func core_shell(on: Node3D, pos: Vector3, radius: float, k: int, count: int) -> Node3D:
+	var shell := Node3D.new()
+	shell.position = pos + Vector3.UP * 0.35
+	on.add_child(shell)
+	var steel := MeshKit.solid(Color(0.6, 0.56, 0.58))
+	var steps := 4
+	var span := TAU / count * 0.82
+	for s in steps:
+		var a := TAU * k / count + span * ((float(s) + 0.5) / steps - 0.5)
+		var slab := MeshKit.box(shell, Vector3(radius * 0.28, radius * 0.62, radius * span / steps * 1.15), Vector3(cos(a), 0.0, sin(a)) * radius, steel)
+		slab.rotation = Vector3(0.0, -a, 0.35)
+	return shell
+
+
 ## A glowing chevron ahead of a prow: one for every layer of guard that still stands.
 static func guard_chevron(on: Node3D, z: float, size: float) -> Node3D:
 	var wave := Node3D.new()

@@ -26,11 +26,6 @@ func grab(ship: Enemy) -> bool:
 	return true
 
 
-## A second pass can ram the same ships again.
-func begin_second_pass() -> void:
-	_struck.clear()
-
-
 func sweep() -> void:
 	if carried == null:
 		return

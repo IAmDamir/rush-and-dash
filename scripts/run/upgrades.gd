@@ -26,7 +26,6 @@ const SIPHON_STEP := 0.125
 const SIPHON_MOST := 0.5
 const RED_LINE := 0.01      ## faster refill for each point of hull missing
 const RED_LINE_MAX := 0.6
-const OVERDRAW_PRICE := 8.0
 const IRON_PROW_SHARE := 0.3
 const HEAVY_PERFECT := 1.5  ## Heavy Prow: a perfect hit throws this much harder
 ## Slipstream: a little more than the thrust costs (1/3).
@@ -39,7 +38,8 @@ const PASS_SAFE := 0.4     ## seconds nothing can hurt the player after slipping
 ## a hit, or a full set of hits, has to kill or cripple one of them.
 const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 75.0,
 	&"drop_charges": 35.0, &"magazine": 12.0, &"broadside": 24.0, &"crossfire": 36.0, &"firebrand": 17.0,
-	&"momentum_plating": 12.0, &"ramjet": 36.0, &"wrecking_ball": 40.0, &"scrap_armor": 20.0}
+	&"momentum_plating": 12.0, &"ramjet": 36.0, &"wrecking_ball": 40.0, &"scrap_armor": 20.0,
+	&"crosscut": 40.0, &"turncoat": 36.0, &"flashover": 50.0}
 const STACKING_DAMAGE := [&"shockwave", &"chain_reaction"]   ## the second level hits this much harder:
 const SECOND_LEVEL := 1.4
 const ADRENALINE_BONUS := 1.25
@@ -48,9 +48,20 @@ const OVERCHARGE_BONUS := 0.25
 ## Bullet Time: how slow and how long, in real seconds.
 const BULLET_TIME_SCALE := 0.5
 const BULLET_TIME := 1.0
-## Hairpin: seconds of extra flight for one charge, and turn rate (radians per second).
-const HAIRPIN_TIME := 0.3
-const HAIRPIN_TURN := 26.0
+## Full Draw: a dash let go at the right moment.
+const DRAW_DAMAGE := 2.25
+const DRAW_REACH := 1.5
+## Open Wound: for each perfect hit in a row on the same ship.
+const WOUND_BONUS := 0.35
+const WOUNDS_MOST := 3
+## Skewer: for each ship the dash has gone through.
+const SKEWER_BONUS := 0.2
+const SKEWER_REACH := 2.0
+const FLASHOVER_REACH := 4.0
+## Blood Price: below this share of the hull.
+const BLOOD_AT := 0.4
+const BLOOD_BONUS := 1.4
+const GLASS_COST := 30.0
 ## Follow-Up: how long after a dash hit a thrust is free.
 const FOLLOW_TIME := 0.3
 ## Ramjet: share of the thrust speed, turn rate (radians per second), charges per second.
@@ -96,9 +107,18 @@ const CATALOGUE := {
 	&"clean_cut": {"name": "Clean Cut", "type": Type.DASH, "rarity": "common", "max": 1,
 		"stat": "+1/4 charge",
 		"desc": "Every perfect dash hit gives back 1/4 of a charge, up to 1/2 a dash."},
-	&"hairpin": {"name": "Hairpin", "type": Type.DASH, "rarity": "rare", "max": 1,
-		"stat": "Hold to turn back",
-		"desc": "Hold the dash button: at its end the dash whips round to your cursor for a second pass at full strength. It can hit the same ships again and burns up to 1 more charge. A tap dashes as before."},
+	&"full_draw": {"name": "Full Draw", "type": Type.DASH, "rarity": "rare", "max": 1,
+		"stat": "2.25x damage",
+		"desc": "Keep the dash button held: a triangle closes in on your ship. Let go as it meets the hull and you dash 50% further for 2.25x damage. Any other moment gives a normal dash. A tap dashes at once."},
+	&"open_wound": {"name": "Open Wound", "type": Type.DASH, "rarity": "common", "max": 1,
+		"stat": "up to +105% damage",
+		"desc": "Each perfect hit on a ship adds 35% damage to your next perfect hit on it, up to +105%. A weaker hit closes the wound."},
+	&"crosscut": {"name": "Crosscut", "type": Type.DASH, "rarity": "common", "max": 1,
+		"stat": "{d} damage",
+		"desc": "Every dash leaves a line for 2 s. Dash across one of your lines and the crossing bursts: {d} damage to every ship within 4 m."},
+	&"skewer": {"name": "Skewer", "type": Type.DASH, "rarity": "common", "max": 1,
+		"stat": "+20% damage a ship",
+		"desc": "Every ship your dash goes through makes that same dash 2 m longer and 20% stronger."},
 	# --- Reflex
 	&"follow_up": {"name": "Follow-Up", "type": Type.REFLEX, "rarity": "rare", "max": 1,
 		"stat": "Free thrust",
@@ -132,6 +152,12 @@ const CATALOGUE := {
 		"desc": "Every 5th kill in a chain pulls ships within 9 m to where it died, then blasts them for {d} damage. A chain ends after 2 s.",
 		"ii": {"stat": "{d} damage",
 			"desc": "It pulls from 12 m and repairs 3 hull. {d} damage."}},
+	&"turncoat": {"name": "Turncoat", "type": Type.REFLEX, "rarity": "common", "max": 1,
+		"stat": "{d} damage a shot",
+		"desc": "Enemy shots within 2 m of your dash or thrust turn round and hit the ship that fired them for {d} damage."},
+	&"held_breath": {"name": "Held Breath", "type": Type.REFLEX, "rarity": "rare", "max": 1, "needs": [&"near_miss", &"follow_up", &"bullet_time"],
+		"stat": "+50% damage",
+		"desc": "Dash hits in slowed time are held back. When it ends they all land at once and deal 50% more damage. Dashing no longer ends slowed time."},
 	# --- Arsenal
 	&"drop_charges": {"name": "Limpet Charge", "type": Type.ARSENAL, "rarity": "common", "max": 2,
 		"stat": "{d} damage",
@@ -156,6 +182,9 @@ const CATALOGUE := {
 	&"firebrand": {"name": "Firebrand", "type": Type.ARSENAL, "rarity": "rare", "max": 1,
 		"stat": "{d} damage a second",
 		"desc": "Thrusting past a ship within 4.6 m marks it for 6 s, up to 3 ships. Dash a marked ship and it burns for 3 s, {d} damage a second. Crashes spread the fire."},
+	&"flashover": {"name": "Flashover", "type": Type.ARSENAL, "rarity": "common", "max": 1, "needs": [&"firebrand", &"burn_trail"],
+		"stat": "{d} damage",
+		"desc": "Dash a burning ship and its fire goes off: {d} damage to it and every ship within 4 m."},
 	&"shockwave": {"name": "Shockwave", "type": Type.ARSENAL, "rarity": "rare", "max": 2,
 		"stat": "{d} damage",
 		"desc": "Every dash ends in a blast that deals {d} damage within 4.5 m and pushes ships away.",
@@ -201,9 +230,12 @@ const CATALOGUE := {
 	&"red_line": {"name": "Red Line", "type": Type.HULL, "rarity": "common", "max": 1,
 		"stat": "up to +60% refill",
 		"desc": "Dash charges refill 10% faster for every 10 hull you are missing, up to 60%."},
-	&"overdraw": {"name": "Overdraw", "type": Type.HULL, "rarity": "rare", "max": 1,
-		"stat": "8 hull a dash",
-		"desc": "With no charge left you can still dash. It costs 8 hull. It never takes your last hull."},
+	&"glass_reactor": {"name": "Glass Reactor", "type": Type.HULL, "rarity": "rare", "max": 1,
+		"stat": "+1 charge",
+		"desc": "You can hold 1 more dash charge. Your max hull drops by 30."},
+	&"blood_price": {"name": "Blood Price", "type": Type.HULL, "rarity": "common", "max": 1,
+		"stat": "+40% damage",
+		"desc": "Below 40% hull your perfect dash hits deal 40% more damage."},
 	&"reinforced_hull": {"name": "Reinforced Hull", "type": Type.HULL, "rarity": "common", "max": 2,
 		"stat": "+20 hull",
 		"desc": "+20 max hull, and repairs 20 hull now.",
@@ -273,6 +305,12 @@ static func is_unlocked(id: StringName) -> bool:
 	return Game.run == null or Game.run.stops_cleared >= Encounters.STOPS * int(CATALOGUE[id].get("after_boss", 0))
 
 
+## A card that builds on others is only offered to a ship that has one of them.
+static func fits(id: StringName, owned: Dictionary) -> bool:
+	var needs: Array = CATALOGUE[id].get("needs", [])
+	return needs.is_empty() or needs.any(func(n: StringName) -> bool: return int(owned.get(n, 0)) > 0)
+
+
 ## Three rare cards for beating a sector boss. One is always an after_boss upgrade,
 ## until the player owns them.
 static func roll_boss_reward(owned: Dictionary, rng: RandomNumberGenerator) -> Array[StringName]:
@@ -308,7 +346,7 @@ static func roll(count: int, owned: Dictionary, rare_chance: float, rng: RandomN
 	var commons: Array[StringName] = []
 	var rares: Array[StringName] = []
 	for id: StringName in CATALOGUE:
-		if int(owned.get(id, 0)) >= int(CATALOGUE[id].max) or exclude.has(id) or not is_unlocked(id):
+		if int(owned.get(id, 0)) >= int(CATALOGUE[id].max) or exclude.has(id) or not is_unlocked(id) or not fits(id, owned):
 			continue
 		if type >= 0 and CATALOGUE[id].type != type:
 			continue
@@ -368,7 +406,7 @@ static func change(id: StringName, player: Player) -> Array[String]:
 		&"long_nozzles":
 			var reach := player.thrusters.speed * player.thrusters.duration
 			return ["Thrust length", "%.1f" % reach, "%.1f m" % (reach * 1.4)]
-		&"capacitor":
+		&"capacitor", &"glass_reactor":
 			return ["Charges", str(player.energy.max_charges), str(player.energy.max_charges + 1)]
 		&"reinforced_hull":
 			return ["Max hull", str(roundi(player.hull.max_health)), str(roundi(player.hull.max_health + 20.0))]
@@ -421,6 +459,10 @@ static func apply(player: Player, id: StringName) -> void:
 			if level == 1:
 				player.hits.knockback *= 1.3
 				Game.launch_damage_multiplier += 0.3
+		&"glass_reactor":
+			player.energy.max_charges += 1
+			player.energy.charge += 1.0
+			player.hull.shrink(GLASS_COST)
 		&"reinforced_hull":
 			player.hull.grow(20.0)
 		&"crossfire":

@@ -71,6 +71,8 @@ func _ready() -> void:
 	if veteran != &"":
 		ShipMeshes.build_veteran(visual, veteran, hit_radius() + 0.35)
 	look.spawn_in()
+	if not is_huge():
+		look.light_engine()
 
 
 func _physics_process(delta: float) -> void:
@@ -165,6 +167,17 @@ func is_about_to_fire() -> bool:
 	return false
 
 
+## Override: true while it shows the blue light: dash into it.
+func shows_blue() -> bool:
+	return false
+
+
+## Override: attacks on their way in from outside the picture, [{at, dir, blue}, ...]. The edge of
+## the screen shows an arrow for each.
+func arrivals() -> Array[Dictionary]:
+	return []
+
+
 ## Override: true while the ship acts on another ship's order.
 func is_enraged() -> bool:
 	return false
@@ -193,6 +206,8 @@ func current_look() -> StringName:
 		if blast_on_explode > 0.0 or limpet.is_planted():
 			return &"armed"
 		return &"burning" if marks.is_burning() else &"thrown"
+	if marks.is_held:
+		return &"held"
 	if throwing.is_carried():
 		return &"thrown"
 	if is_flying():
@@ -207,6 +222,8 @@ func current_look() -> StringName:
 		return &"crippled"
 	if marks.is_burning():
 		return &"burning"
+	if marks.wounds > 0:
+		return &"wounded"
 	if marks.is_pulled():
 		return &"pulled"
 	if is_enraged():
@@ -316,8 +333,9 @@ func explode() -> void:
 	Sound.play(&"kill" if max_health > TINY_HULL else &"kill_small", global_position)
 	collision_layer = 0
 	collision_mask = 0
-	Fx.burst(self, global_position, hit_color, 30, 15.0, 0.28)
-	Fx.burst(self, global_position, Color(1.0, 0.9, 0.6), 14, 8.0, 0.18)
+	var is_small := max_health <= TINY_HULL
+	Fx.burst(self, global_position, hit_color, 12 if is_small else 22, 16.0, 0.24)
+	Fx.wreckage(self, global_position, look.wreck_color(), 6 if is_small else 14, 9.0 + hit_radius() * 2.0, 0.3 + 0.16 * hit_radius())
 	Fx.ring(self, global_position, hit_color, 4.5, 0.35)
 	Fx.flash(self, global_position, Color(1.0, 0.6, 0.3), 7.0, 11.0, 0.45)
 	Fx.shockwave(self, global_position, 5.0, 6.0, self)

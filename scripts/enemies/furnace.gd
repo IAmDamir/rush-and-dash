@@ -7,10 +7,14 @@ extends TornBoss
 ##         through the next.
 ##  Parts  Three plates, then three fuel cells (each one a crack that opens under the player when
 ##         it erupts), then the core.
+## Before every clash it goes through its other attacks (ROUNDS): cracks in the floor, and a whirl.
+## In a whirl the ring spins fast and throws one fan after the other: fly along in front of a gap.
 ## From the second stage it breathes in first: it drags the player to it against waves of embers,
 ## then the fire comes. Embers fly from what still burns, never out of the gaps, and turn with the
 ## ring: a clear lane stays in front of every gap and ends where the dash has to start. A torn
 ## cell throws none.
+## It never stops spitting: a fan of embers between two attacks, two more while its fire burns, and
+## the cracks it opens in the floor throw sparks.
 ## Let its fire go by a few times, or roll a vent's fire into it, and it burns out: half open.
 
 const PLATES := 3
@@ -22,21 +26,33 @@ const JET_LENGTH := 14.0
 const JET_WIDTH := 1.35
 const DRAG_SPEED := 8.0
 
-enum State { DRIFT, INHALE, STOKE, FLARE, ERUPT }
+enum State { DRIFT, INHALE, STOKE, FLARE, ERUPT, WHIRL }
+
+const ROUNDS := [
+	[State.ERUPT, State.WHIRL, State.STOKE],
+	[State.ERUPT, State.WHIRL, State.INHALE],
+	[State.ERUPT, State.WHIRL, State.INHALE],
+]
 
 @export var drift_speed: float = 3.6
-@export var jet_damage: float = 15.0
-@export var crack_damage: float = 11.0
-@export var touch_damage: float = 8.0
-@export var flares_to_burn_out: int = 3
+@export var jet_damage: float = 11.0
+@export var crack_damage: float = 9.0
+@export var touch_damage: float = 5.0
+@export var flares_to_burn_out: int = 2
+@export var whirl_time: float = 3.0
+@export var whirl_gap: float = 0.55                             ## seconds between two fans
+@export var whirl_spin: float = 0.7
 @export var inhale_time: float = 2.6
 @export var inhale_warning: float = 1.0                         ## the drag starts this long before the first embers
-@export var ember_damage: float = 7.0
+@export var ember_damage: float = 3.5
 @export var ember_speed: float = 10.0
+@export var drift_embers: float = 0.6                           ## a fan flies this long before each attack
+@export var flare_embers: Array[float] = [0.72, 0.36]           ## and with this much of its fire left
+@export var crack_sparks: int = 4
 ## By stage:
-@export var stoke_time: Array[float] = [1.35, 1.2, 1.1]
+@export var stoke_time: Array[float] = [1.3, 1.2, 1.1]
 @export var spin: Array[float] = [0.45, 0.6, 0.75]
-@export var pause: Array[float] = [1.5, 1.2, 1.0]
+@export var pause: Array[float] = [1.1, 0.9, 0.8]
 @export var ember_wait: Array[float] = [0.0, 0.42, 0.34]         ## seconds between two waves
 
 var state: State = State.DRIFT
@@ -53,18 +69,22 @@ var _lanes: Array[WarningLane] = []
 var _rings: Array[MeshInstance3D] = []
 var _ring_mat: StandardMaterial3D
 var _state_left: float = 1.4
-var _attacks: int = 0
+var _step: int = 0                     ## in the round of its stage
 var _flares: int = 0
 var _touch_wait: float = 0.0
 var _suck_wait: float = 0.0
 var _ember_wait: float = 0.0
+var _fans: Array[float] = []           ## moments, in time left of this state, when a fan flies
 var _embers: Array[EnemyBullet] = []
 var _was_outside: bool = true
+var _has_turned: bool = false
 var _burnt_wait: float = 0.0           ## a vent's fire can choke it only now and then
 
 
 func _init() -> void:
 	color = FIRE
+	rallies = false
+	guard_layers = [1, 1, 2]
 	run_time = 1.8
 	run_gap = 1.25
 
@@ -78,6 +98,7 @@ func _ready() -> void:
 	collision_mask = 0
 	for i in PLATES:
 		_lanes.append(WarningLane.put_on(self))
+		_lanes[i].arrows = false   # the fire goes out here, but the dash goes in
 
 
 func _build_visual() -> void:
@@ -90,7 +111,7 @@ func _build_visual() -> void:
 		parts.add(_armor, _ray(_plate_offset(i)) * RING, 1.4, part_health, [model.plates[i]], model.plate_glows[i], 1.6)
 	for i in PLATES:
 		parts.add(_armor, _ray(_plate_offset(i)) * RING * 0.82, 1.3, part_health, [model.cells[i]], model.cell_glows[i], 1.6)
-	parts.add(visual, Vector3.ZERO, 1.7, core_health, [_core_mesh], model.core_mat, 2.2)
+	parts.add_core(visual, Vector3.ZERO, 1.7, core_health, model.core_mat, 2.2, 1.55)
 	for i in PLATES:
 		var jet := Node3D.new()
 		_armor.add_child(jet)
@@ -123,7 +144,7 @@ func _build_visual() -> void:
 # --- What the player and HUD ask ----------------------------------------------------------------
 
 func stages() -> Array:
-	return [[0, 1, 2], [3, 4, 5], [CORE]]
+	return [[0, 1, 2], [3, 4, 5], [CORE, CORE + 1, CORE + 2]]
 
 
 func hit_radius() -> float:
@@ -172,10 +193,8 @@ func gap_at(at: Vector3) -> int:
 
 func current_look() -> StringName:
 	if mode == Mode.FIGHT and (state == State.STOKE or state == State.INHALE):
-		var player := Game.player as Player
-		if is_instance_valid(player) and clash_now(player):
-			return &"dash_now"
-		return &"stoked"
+		var blue := blue_look()
+		return blue if blue != &"" else &"stoked"
 	return super.current_look()
 
 
@@ -195,6 +214,9 @@ func _fight(delta: float, player: Player) -> void:
 	var to := Geo.to(global_position, player.global_position)
 	if _enters(player, to):
 		return
+	if not _fans.is_empty() and _state_left <= _fans[0]:
+		_fans.pop_front()
+		_throw_embers()
 	match state:
 		State.DRIFT:
 			var next := global_position + to.normalized() * drift_speed * smoothstep(4.0, 9.0, to.length()) * delta
@@ -215,11 +237,16 @@ func _fight(delta: float, player: Player) -> void:
 			if _state_left <= 0.0:
 				_flares += 1
 				_spin_sign = -_spin_sign
-				rally = 0
 				if _flares >= flares_to_burn_out:
 					_burn_out()
 				else:
 					_enter(State.DRIFT, pause[phase])
+		State.WHIRL:
+			if _state_left < whirl_time * 0.5 and not _has_turned:
+				_has_turned = true
+				_spin_sign = -_spin_sign   # halfway it turns back
+			if _state_left <= 0.0:
+				_enter(State.DRIFT, pause[phase])
 		State.ERUPT:
 			if _state_left <= 0.0:
 				_enter(State.DRIFT, pause[phase] * 0.5)
@@ -228,31 +255,41 @@ func _fight(delta: float, player: Player) -> void:
 func _enter(next: State, duration: float) -> void:
 	state = next
 	_state_left = duration
+	_fans.clear()
+	if state == State.DRIFT:
+		_fans.append(minf(drift_embers, duration * 0.6))
+	elif state == State.FLARE:
+		_fans.append_array(flare_embers)
+	elif state == State.WHIRL:
+		_has_turned = false
+		var at := whirl_time - 0.7   # the ring is up to speed before the first one flies
+		while at > 0.1:
+			_fans.append(at)
+			at -= whirl_gap
 	status_changed.emit()
 
 
 func _resume() -> void:
-	_attacks = 0
+	_step = 0
 	_enter(State.DRIFT, pause[phase])
 
 
-## The ring jumps on, so the next gap has to be found quickly.
-func _again() -> void:
-	_spin_sign = -_spin_sign
-	_enter(State.STOKE, 1.05)
-	Sound.play(&"warn", global_position)
-
-
 func _attack(player: Player) -> void:
-	_attacks += 1
-	if _attacks % 2 == 0:
-		_start_eruption(player)
-	elif phase > 0:
-		_enter(State.INHALE, inhale_time)
-		_ember_wait = inhale_warning
-		Sound.play(&"warn", global_position)
-	else:
-		_stoke()
+	var next: State = ROUNDS[phase][_step]
+	_step = (_step + 1) % ROUNDS[phase].size()
+	match next:
+		State.ERUPT:
+			_start_eruption(player)
+		State.WHIRL:
+			_enter(next, whirl_time)
+			Sound.play(&"warn", global_position)
+			Fx.warp(global_position, 9.0, 1.2, 0.5)
+		State.INHALE:
+			_enter(next, inhale_time)
+			_ember_wait = inhale_warning
+			Sound.play(&"warn", global_position)
+		State.STOKE:
+			_stoke()
 
 
 func _stoke() -> void:
@@ -280,8 +317,12 @@ func _enters(player: Player, to: Vector3) -> bool:
 	return false
 
 
+func clash_ready(_player: Player) -> bool:
+	return mode == Mode.FIGHT and state == State.STOKE and _state_left <= MIN_BLUE
+
+
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.STOKE or _state_left > MIN_BLUE:
+	if not clash_ready(player):
 		return false
 	var to := Geo.to(global_position, player.global_position)
 	var gap := to.length() - RING - player.hull_length * 0.5
@@ -332,7 +373,7 @@ func _start_eruption(player: Player) -> void:
 	for i in (4 if phase == 2 else parts_left(stages()[phase])):
 		var at := lead if i == 0 else player.global_position + _ray(randf() * TAU) * randf_range(3.5, 7.0)
 		at.y = 0.0
-		guns.shell_at(at.limit_length(Game.ARENA_RADIUS - 1.0), 1.05 + 0.12 * i, 2.6, crack_damage)
+		guns.shell_at(at.limit_length(Game.ARENA_RADIUS - 1.0), 1.05 + 0.12 * i, 2.6, crack_damage, crack_sparks)
 	if phase == 2:
 		guns.ring_volley(14, global_position)
 
@@ -362,7 +403,7 @@ func _throw_embers() -> void:
 		return
 	var in_fan := 5
 	for i in PLATES:
-		if phase == 1 and not has_part(PLATES + i):
+		if phase < 2 and not has_part(PLATES * phase + i):
 			continue
 		for k in in_fan:
 			var dir := _ray(_turn + _plate_offset(i) + lerpf(-PLATE_HALF, PLATE_HALF, float(k) / float(in_fan - 1)) * 0.8)
@@ -404,7 +445,7 @@ func _show(delta: float) -> void:
 	# The node's basis stays put; only the ring turns. A turn by `a` in _ray() is -a around Y.
 	global_rotation = Vector3.ZERO
 	var want := spin[phase]
-	if mode == Mode.RUN:
+	if lies_low():
 		want *= 0.3
 	elif mode != Mode.FIGHT:
 		want = 0.0
@@ -414,11 +455,13 @@ func _show(delta: float) -> void:
 		want *= 0.12 if _state_left < 0.7 else 1.0
 	elif state == State.FLARE:
 		want *= 1.5
+	elif state == State.WHIRL:
+		want = whirl_spin
 	_spin_now = move_toward(_spin_now, want * _spin_sign, 4.0 * delta)
 	_turn = wrapf(_turn + _spin_now * delta, -PI, PI)
 	_armor.rotation.y = -_turn
 	_turn_embers(-_spin_now * delta)
-	visual.position.y = move_toward(visual.position.y, -1.5 if mode == Mode.RUN else 0.0, delta * (14.0 if mode == Mode.RUN else 4.0))
+	visual.position.y = move_toward(visual.position.y, -1.5 if lies_low() else 0.0, delta * (14.0 if lies_low() else 4.0))
 	_show_jets(minf(1.0, _state_left / 0.2) if mode == Mode.FIGHT and state == State.FLARE else (0.1 if mode == Mode.FIGHT and state == State.STOKE else 0.0))
 	var heat := 2.4 + 0.4 * sin(_age * 24.0) if state == State.STOKE or state == State.INHALE else 1.5 + 0.25 * sin(_age * 3.0)
 	parts.list[CORE].lit = Color(1.0, 0.5, 0.18) * heat
@@ -437,7 +480,8 @@ func _show(delta: float) -> void:
 	for i in PLATES:
 		_lanes[i].visible = false
 		if mode == Mode.FIGHT and state == State.STOKE:
-			_lanes[i].lay(global_position + gap_dir(i) * RING, gap_dir(i), JET_LENGTH - RING, 3.0, _state_left < 0.7, 1.0 if now and i == mine else 0.0)
+			_lanes[i].lay(global_position + gap_dir(i) * RING, gap_dir(i), JET_LENGTH - RING, 3.0, _state_left < 0.7,
+				WarningLane.NOW if now and i == mine else (WarningLane.READY if clash_ready(player) else 0.0))
 	if mode == Mode.FIGHT or mode == Mode.REEL:
 		_touch(player)
 

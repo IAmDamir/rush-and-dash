@@ -421,3 +421,10 @@ common/physics_interpolation=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=1
+
+[shader_globals]
+
+noise_lattice={
+"type": "sampler2D",
+"value": "res://textures/noise.png"
+}

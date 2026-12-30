@@ -73,9 +73,9 @@ const THREAT := [
 const THREAT_BY_STOP := [
 	0, 0, 0, 1, 1, 1,
 	1, 1, 1, 1, 2, 2,
-	3, 3, 3, 4, 4, 3,
+	2, 3, 3, 4, 4, 3,
 ]
-const BOSS_HULL := [0.85, 1.0, 1.0]   ## by sector
+const BOSS_HULL := [0.8, 0.95, 0.95]   ## by sector
 const HEAVY := ["mines", "tether", "frigate", "cruiser"]
 
 ## Wave recipes: title, stops it can appear at (from, to), groups of

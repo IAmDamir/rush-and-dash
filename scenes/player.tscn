@@ -25,6 +25,10 @@
 [ext_resource type="Script" path="res://scripts/player/magazine.gd" id="23_magazine"]
 [ext_resource type="Script" path="res://scripts/player/broadside.gd" id="24_broadside"]
 [ext_resource type="Script" path="res://scripts/player/drone_bay.gd" id="25_drone_bay"]
+[ext_resource type="Script" path="res://scripts/player/full_draw.gd" id="26_full_draw"]
+[ext_resource type="Script" path="res://scripts/player/crosscut.gd" id="27_crosscut"]
+[ext_resource type="Script" path="res://scripts/player/held_breath.gd" id="28_held_breath"]
+[ext_resource type="Script" path="res://scripts/player/turncoat.gd" id="29_turncoat"]
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -107,3 +111,15 @@ script = ExtResource("24_broadside")
 
 [node name="DroneBay" type="Node" parent="."]
 script = ExtResource("25_drone_bay")
+
+[node name="FullDraw" type="Node" parent="."]
+script = ExtResource("26_full_draw")
+
+[node name="Crosscut" type="Node" parent="."]
+script = ExtResource("27_crosscut")
+
+[node name="HeldBreath" type="Node" parent="."]
+script = ExtResource("28_held_breath")
+
+[node name="Turncoat" type="Node" parent="."]
+script = ExtResource("29_turncoat")

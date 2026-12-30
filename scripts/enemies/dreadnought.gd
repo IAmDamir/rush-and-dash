@@ -16,7 +16,7 @@ enum Part { MORTAR, BATTERY_L, BATTERY_R, BRIDGE, BOW_GUN_L, BOW_GUN_R, ENGINE_L
 const STAGES := [
 	[Part.MORTAR, Part.BATTERY_L, Part.BATTERY_R, Part.BRIDGE],
 	[Part.BOW_GUN_L, Part.BOW_GUN_R, Part.ENGINE_L, Part.ENGINE_R],
-	[Part.CORE],
+	[Part.CORE, Part.CORE + 1, Part.CORE + 2],   # its three shells
 ]
 const NOSE := 0.62                         ## share of the hull that lies ahead of its middle
 
@@ -78,8 +78,10 @@ func _build_visual() -> void:
 	_shells = model.shells
 	for i in Part.size():
 		var part: Dictionary = model.parts[i]
-		parts.add(visual, part.pos, 1.6 if i == Part.CORE else 1.25, core_health if i == Part.CORE else part_health,
-			part.nodes, part.glow, hull_height * 1.4)
+		if i == Part.CORE:
+			parts.add_core(visual, part.pos, 1.6, core_health, part.glow, hull_height * 1.4, 1.35)
+		else:
+			parts.add(visual, part.pos, 1.25, part_health, part.nodes, part.glow, hull_height * 1.4)
 
 
 func stages() -> Array:
@@ -108,12 +110,15 @@ func fight_text() -> String:
 
 
 func current_look() -> StringName:
+	var blue := blue_look()
+	if blue != &"":
+		return blue
 	return &"charging" if mode == Mode.FIGHT and state == State.CHARGE else super.current_look()
 
 
 func _tear(i: int) -> void:
 	super._tear(i)
-	if i != Part.CORE:
+	if i < Part.CORE:
 		_burn_stump(parts.list[i].pos)
 
 
@@ -158,7 +163,7 @@ func _show(delta: float) -> void:
 	_lane.visible = false
 	_hide_bow_waves()
 	# The broken ship lists: it sinks a little, so the player flies over its deck.
-	var run := mode == Mode.RUN
+	var run := lies_low()
 	var sink := -1.3 if run else (-0.5 if mode == Mode.STAGGER else 0.0)
 	visual.position.y = move_toward(visual.position.y, sink, delta * (14.0 if run else 3.0))
 	visual.rotation.z = move_toward(visual.rotation.z, 0.05 if run else (0.09 if mode == Mode.STAGGER else 0.0), delta * 0.4)
@@ -173,7 +178,8 @@ func _show(delta: float) -> void:
 
 func _resume() -> void:
 	_solid(true)
-	_enter_drift(drift_time[phase] * 0.7)
+	_enter_drift(drift_time[phase] * (1.3 if _is_fresh else 0.7))   # a new stage shows its guns first
+	_is_fresh = false
 
 
 func _again() -> void:
@@ -398,14 +404,22 @@ func _meet(player: Player, forward: Vector3) -> void:
 		_spoil_clash(player, tip, "TOO LATE" if player.dash.progress() < 0.5 else "TOO EARLY", _aside(player, global_position, forward) * 26.0)
 
 
-## True while a dash started right now would meet the bow with its strong part.
 func clash_now(player: Player) -> bool:
+	return clash_ready(player) and Geo.lateral(Geo.to(nose(), player.global_position), _forward()) <= clash_reach
+
+
+func clash_point() -> Vector3:
+	return nose()
+
+
+## True while a dash from this distance would meet the bow with its strong part.
+func clash_ready(player: Player) -> bool:
 	if mode != Mode.FIGHT or state == State.DRIFT or _met:
 		return false
 	var rel := Geo.to(nose(), player.global_position)
 	var f := _forward()
 	var gap := rel.dot(f) - player.hull_length * 0.5
-	if gap <= 0.0 or (rel - f * rel.dot(f)).length() > clash_reach:
+	if gap <= 0.0:
 		return false
 	var speed := charge_speed[phase] * (1.0 + rally_haste * rally)
 	# Where bow and prow would meet, as a share of the dash.
@@ -477,7 +491,7 @@ func _build_lane() -> void:
 func _show_lane(player: Player) -> void:
 	var bow := nose()
 	_lane.lay(bow, _forward(), Geo.to_edge(bow, _forward()), hull_width * 0.8,
-		state == State.CHARGE or _state_left <= _lock_time, 1.0 if clash_now(player) else 0.0)
+		state == State.CHARGE or _state_left <= _lock_time, blue_lane(player))
 
 
 func _show_bow_wave() -> void:

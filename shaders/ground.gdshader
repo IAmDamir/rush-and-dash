@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never;
 
-// The ground of the arena. Every sector mixes it from the same few things: haze, plates with
-// cracks between them, threads. Traps change it around them, and in a jump it falls apart into
+// The ground of the arena. Every sector mixes it from the same few things: haze, columns of
+// stone with gaps between them, threads. Traps change it around them, and in a jump it falls apart into
 // tiles and comes together again.
 
 #include "world.gdshaderinc"
@@ -13,7 +13,8 @@ uniform vec3 grid_color : source_color = vec3(0.5, 0.5, 0.78);
 uniform vec3 crack_color : source_color = vec3(1.0, 0.35, 0.1);
 uniform float cover = 0.5;      // how much of the sky below the ground hides
 uniform float haze = 0.0;
-uniform float plates = 0.0;
+uniform float columns = 0.0;
+uniform vec3 dust_color : source_color = vec3(0.4, 0.4, 0.2);   // lies on the columns in drifts
 uniform float weave = 0.0;
 
 const float TILE = 2.0;
@@ -24,27 +25,19 @@ void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
-// Irregular stone plates. x: distance to the nearest gap between two, y: a number for each plate.
-vec2 plate(vec2 p) {
-	vec2 cell = floor(p);
-	float first = 9.0;
-	float second = 9.0;
-	vec2 id = cell;
-	for (int y = -1; y <= 1; y++) {
-		for (int x = -1; x <= 1; x++) {
-			vec2 c = cell + vec2(float(x), float(y));
-			vec2 at = c + 0.15 + 0.7 * vec2(hash(c), hash(c + 17.3));
-			float d = distance(p, at);
-			if (d < first) {
-				second = first;
-				first = d;
-				id = c;
-			} else if (d < second) {
-				second = d;
-			}
-		}
-	}
-	return vec2(second - first, hash(id + 5.1));
+// Six-sided columns of basalt. x: distance to the nearest gap, yz: the column, w: how much its edge
+// here faces the sun.
+vec4 column(vec2 p) {
+	const vec2 S = vec2(1.0, 1.7320508);
+	vec4 c = floor(vec4(p, p - vec2(0.5, 1.0)) / S.xyxy) + 0.5;
+	vec4 h = vec4(p - c.xy * S, p - (c.zw + 0.5) * S);
+	bool is_first = dot(h.xy, h.xy) < dot(h.zw, h.zw);
+	vec2 d = is_first ? h.xy : h.zw;
+	vec2 id = is_first ? c.xy : c.zw + 0.5;
+	vec2 a = abs(d);
+	float slope = dot(a, S * 0.5);
+	vec2 side = slope > a.x ? S * 0.5 : vec2(1.0, 0.0);
+	return vec4(0.5 - max(slope, a.x), id, dot(side * sign(d), vec2(-0.57, -0.82)));
 }
 
 float thread(float x, float width) {
@@ -110,12 +103,24 @@ void fragment() {
 		alpha *= mix(1.0, 0.45 + 0.9 * h, haze);
 	}
 	float gap = 0.0;
-	if (plates > 0.0) {
-		vec2 s = plate(q * 0.42);
-		float wobble = (noise(q * 2.3) - 0.5) * 0.05;
-		gap = 1.0 - smoothstep(0.02, 0.09, s.x + wobble);
-		col *= 0.72 + 0.5 * s.y + 0.18 * smoothstep(0.05, 0.3, s.x);
-		col = mix(col, col * 0.25, gap);
+	if (columns > 0.0) {
+		vec4 c = column(q * 0.36);
+		float tall = hash(c.yz);
+		float soft = fwidth(c.x);
+		gap = 1.0 - smoothstep(0.015, 0.03 + soft, c.x);
+		// Dust gathers in drifts, more of it on the tall ones.
+		float drift = smoothstep(0.42, 0.7, noise(q * 0.075 + 3.0) * 0.75 + tall * 0.25);
+		float grain = noise(q * 1.7) * 0.6 + noise(q * 4.6) * 0.4;
+		vec3 top = ground_color * (0.5 + 0.95 * tall) * (0.86 + 0.28 * grain);
+		top = mix(top, dust_color * (0.7 + 0.5 * tall), drift * smoothstep(0.05, 0.85, grain + tall * 0.3) * 0.8);
+		// The edges catch the light on one side and drop into shadow on the other.
+		float bevel = 1.0 - smoothstep(0.045, 0.075 + soft, c.x);
+		top *= 1.0 + bevel * (0.15 + 0.6 * c.w) * (0.4 + 0.6 * tall);
+		// Some have sunk: the sky shows through where they stood.
+		float sunk = 1.0 - smoothstep(0.1, 0.14, tall);
+		top *= 1.0 - 0.6 * sunk;
+		alpha *= 1.0 - 0.75 * sunk * (1.0 - gap);
+		col = mix(top, ground_color * 0.12, gap * columns);
 		extra += crack_color * gap * heat * 1.5;   // only a trap lights the cracks
 	} else {
 		extra += crack_color * heat * 0.12;
@@ -132,11 +137,12 @@ void fragment() {
 	vec2 cell = q / 4.0;
 	vec2 g = abs(fract(cell - 0.5) - 0.5) / fwidth(cell);
 	float line = 1.0 - min(min(g.x, g.y), 1.0);
-	extra += grid_color * line * 0.3 * (1.0 - 0.7 * dark);
+	line = mix(line, gap, columns);   // the gaps between columns do the same job
+	extra += grid_color * line * mix(0.3, 0.1, columns) * (1.0 - 0.7 * dark);
 
 	float edge = smoothstep(radius, radius - 5.0, length(wp.xz));
 	vec3 glow = lights(wp.xz, 1.0);
-	extra = extra * edge + glow * (line * 3.0 + 0.22 + gap * 0.6) * edge;
+	extra = extra * edge + glow * (line * mix(3.0, 1.6, columns) + 0.22) * edge;
 
 	// The jump: every tile goes at its own moment, shrinking and glowing.
 	vec2 tile = floor(wp.xz / TILE);

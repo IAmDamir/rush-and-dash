@@ -121,11 +121,23 @@ func _draw() -> void:
 			_fill(_around(0.5, 0.5, 0.34, 6), soft)
 			_line([0.2, 0.96, 0.8, 0.04], HOLE, 0.2)
 			_line([0.16, 1.0, 0.84, 0.0], tint, 0.09)
-		&"hairpin":           # out, round and back
-			_line([0.24, 1.0, 0.24, 0.36], tint, 0.12)
-			_arc(0.48, 0.36, 0.24, -180.0, 0.0, tint, 0.12)
-			_line([0.72, 0.36, 0.72, 0.66], tint, 0.12)
-			_arrow_tip(0.72, 0.78, 90.0, 0.21)
+		&"full_draw":         # a triangle closes in on the ship
+			_line([0.5, 0.0, 0.98, 0.94, 0.02, 0.94, 0.5, 0.0], soft, 0.06)
+			_line([0.5, 0.2, 0.82, 0.84, 0.18, 0.84, 0.5, 0.2], tint, 0.06)
+			_ship(0.5, 0.62, 0.2)
+		&"open_wound":        # three cuts in the same ship
+			_fill(_around(0.5, 0.5, 0.44, 6), soft)
+			for x: float in [0.3, 0.5, 0.7]:
+				_line([x - 0.1, 0.78, x + 0.1, 0.22], tint, 0.1)
+		&"crosscut":          # two lines cross and burst
+			_line([0.04, 0.9, 0.96, 0.1], soft, 0.08)
+			_line([0.04, 0.1, 0.96, 0.9], soft, 0.08)
+			_fill(_around(0.5, 0.5, 0.3, 4, UP, 0.12))
+		&"skewer":            # through one ship after the other
+			_fill(_around(0.24, 0.5, 0.17, 6), soft)
+			_fill(_around(0.58, 0.5, 0.17, 6), soft)
+			_line([0.0, 0.5, 0.82, 0.5], tint, 0.1)
+			_arrow_tip(0.86, 0.5, 0.0, 0.18)
 		# Reflex
 		&"follow_up":         # turn away after a hit
 			_fill(_around(0.24, 0.28, 0.2, 6), soft)
@@ -153,6 +165,17 @@ func _draw() -> void:
 			_dot(0.88, 0.82, 0.12)
 			_line([0.8, 0.62, 0.56, 0.04], soft, 0.07)
 			_line([0.94, 0.58, 0.8, 0.24], soft, 0.07)
+		&"turncoat":          # a shot turns round
+			_dot(0.16, 0.2, 0.13, soft)
+			_line([0.16, 0.2, 0.62, 0.2], soft)
+			_arc(0.62, 0.48, 0.28, -90.0, 90.0, tint, 0.1)
+			_line([0.62, 0.76, 0.3, 0.76], tint, 0.1)
+			_arrow_tip(0.2, 0.76, 180.0, 0.2)
+		&"held_breath":       # strikes wait at a line
+			_line([0.8, 0.04, 0.8, 0.96], tint, 0.12)
+			for y: float in [0.2, 0.5, 0.8]:
+				_line([0.04, y, 0.4, y], soft)
+				_arrow_tip(0.5, y, 0.0, 0.14)
 		&"singularity":       # a whirl
 			var whirl := PackedVector2Array()
 			for i in 40:
@@ -198,6 +221,9 @@ func _draw() -> void:
 				for y: float in [0.06, 0.94]:
 					_line([x + (0.24 if x < 0.5 else -0.24), y, x, y, x, y + (0.24 if y < 0.5 else -0.24)])
 			_shape([0.5, 0.2, 0.66, 0.44, 0.7, 0.62, 0.6, 0.78, 0.4, 0.78, 0.3, 0.62, 0.38, 0.46, 0.46, 0.5])
+		&"flashover":         # a flame bursts
+			_fill(_around(0.5, 0.5, 0.5, 8, UP, 0.32), soft)
+			_shape([0.5, 0.16, 0.66, 0.42, 0.7, 0.6, 0.6, 0.76, 0.4, 0.76, 0.3, 0.6, 0.38, 0.44, 0.46, 0.48])
 		&"ramjet":            # a ship on fire all around
 			_ship(0.5, 0.34, 0.3)
 			_shape([0.3, 0.62, 0.5, 0.56, 0.7, 0.62, 0.6, 0.82, 0.5, 1.0, 0.4, 0.82])
@@ -245,10 +271,14 @@ func _draw() -> void:
 			_arc(0.5, 0.64, 0.42, 306.0, 360.0, tint, 0.17)
 			_line([0.5, 0.64, 0.78, 0.4], tint, 0.09)
 			_dot(0.5, 0.64, 0.1)
-		&"overdraw":          # an empty cell and a drop of hull
-			_line([0.06, 0.1, 0.66, 0.1, 0.66, 0.46, 0.06, 0.46, 0.06, 0.06], soft)
-			_line([0.78, 0.2, 0.78, 0.36], soft, 0.1)
-			_shape([0.62, 0.44, 0.82, 0.74, 0.76, 0.9, 0.62, 0.97, 0.48, 0.9, 0.42, 0.74])
+		&"glass_reactor":     # a full cell with a crack
+			_line([0.14, 0.2, 0.86, 0.2, 0.86, 0.96, 0.14, 0.96, 0.14, 0.16])
+			_line([0.36, 0.07, 0.64, 0.07], tint, 0.1)
+			_shape([0.26, 0.32, 0.74, 0.32, 0.74, 0.84, 0.26, 0.84], soft)
+			_line([0.6, 0.2, 0.42, 0.46, 0.6, 0.6, 0.44, 0.96], tint, 0.07)
+		&"blood_price":       # a drop with a blade in it
+			_shape([0.5, 0.02, 0.8, 0.52, 0.76, 0.8, 0.5, 0.97, 0.24, 0.8, 0.2, 0.52])
+			_shape([0.5, 0.36, 0.64, 0.78, 0.5, 0.7, 0.36, 0.78], HOLE)
 		&"reinforced_hull":   # a shield with a plus
 			_line([0.12, 0.1, 0.88, 0.1, 0.85, 0.56, 0.5, 0.93, 0.15, 0.56, 0.12, 0.06])
 			_line([0.5, 0.26, 0.5, 0.66], tint, 0.12)

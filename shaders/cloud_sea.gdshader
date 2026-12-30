@@ -3,7 +3,6 @@ render_mode unshaded, cull_disabled;
 
 // The sky far below the arena: a sea of clouds, lava under smoke, wires in the dark. It stays where
 // it is and only churns. What moves in it is what the traps above it move.
-// Pure math noise, cheap enough for web.
 
 #include "world.gdshaderinc"
 
@@ -17,15 +16,11 @@ uniform vec3 thread_color : source_color = vec3(0.0);
 uniform float arena_radius = 28.0;
 varying vec3 world_pos;
 
-float fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 5; i++) {
-		v += a * noise(p);
-		p = p * 2.03 + vec2(1.7, 9.2);
-		a *= 0.5;
-	}
-	return v;
+// Clouds of every size at once, see tools/bake_textures.py. It repeats every 16.
+uniform sampler2D clouds_map : filter_linear, repeat_enable;
+
+float clouds_at(vec2 p) {
+	return textureLod(clouds_map, p / 16.0, 0.0).r;
 }
 
 void vertex() {
@@ -74,7 +69,7 @@ void fragment() {
 		}
 	}
 	vec2 p = ground * scale;
-	float n = fbm(p + fbm(p * 0.7 + TIME * 0.012) + vec2(0.0, TIME * 0.004));
+	float n = clouds_at(p + clouds_at(p * 0.7 + TIME * 0.012) + vec2(0.0, TIME * 0.004));
 	float clouds = smoothstep(0.35, 0.75, n);
 	vec3 col = mix(deep_color, mid_color, smoothstep(0.2, 0.6, n));
 	col = mix(col, light_color, clouds * 0.55);

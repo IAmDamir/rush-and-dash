@@ -9,6 +9,9 @@ const COVER := 0.5             ## damage share that gets through while a Shield 
 const FIRE_TIME := 3.0
 const FIRE_TICK := 0.25
 
+var wounds: int = 0            ## Open Wound: perfect hits in a row
+var is_held: bool = false      ## Held Breath: a blow waits for time to run on
+
 var _branded_until: float = -1.0
 var _covered_until: float = -1.0
 var _pulled_until: float = -1.0
@@ -61,6 +64,12 @@ func ignite() -> void:
 	Sound.play(&"thrust", ship.global_position, -2.0, 0.6)
 	Fx.burst(ship, ship.global_position, StateLook.tint(&"burning"), 16, 9.0, 0.2)
 	Fx.flash(ship, ship.global_position, StateLook.tint(&"burning"), 4.0, 8.0, 0.35)
+
+
+## Flashover: all of its fire has gone off at once.
+func put_out() -> void:
+	_fire_left = 0.0
+	_burning_until = -1.0
 
 
 ## A crash passes the fire on, whichever of the two is burning.

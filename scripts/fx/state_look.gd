@@ -12,8 +12,10 @@ const DASH_BLUE := Color(0.25, 0.8, 1.0)
 
 ## tint, base, rim, pulse, bands: see state_overlay.gdshader. floor: light on the world.
 const LOOKS := {
-	# --- Dash into it: faint while it waits, bright while a dash started now would reach it
+	# --- Dash into it: faint while it waits, bright while a dash started now would reach it. A boss
+	# shines steadily while its attack can be broken, and pulses once you are in the right place.
 	&"dashable": {"tint": DASH_BLUE, "base": 0.05, "rim": 0.75, "pulse": 0.0, "bands": 0.0, "floor": 0.1},
+	&"dash_ready": {"tint": DASH_BLUE, "base": 0.26, "rim": 1.0, "pulse": 0.0, "bands": 0.0, "floor": 0.5},
 	&"dash_now": {"tint": DASH_BLUE, "base": 0.36, "rim": 1.0, "pulse": 11.0, "bands": 0.25, "floor": 0.42},
 	# --- Enemy ships
 	&"branded": {"tint": Color(1.0, 0.62, 0.2), "base": 0.3, "rim": 1.0, "pulse": 9.0, "bands": 0.9, "floor": 0.3},
@@ -22,6 +24,8 @@ const LOOKS := {
 	&"pulled": {"tint": Color(0.7, 0.4, 1.0), "base": 0.25, "rim": 0.9, "pulse": 6.0, "bands": 0.4, "floor": 0.0},
 	&"burning": {"tint": Color(1.0, 0.5, 0.12), "base": 0.35, "rim": 0.6, "pulse": 21.0, "bands": 0.5, "floor": 0.2},
 	&"doomed": {"tint": Color(1.0, 0.82, 0.5), "base": 0.55, "rim": 1.0, "pulse": 30.0, "bands": 0.5, "floor": 0.4},
+	&"wounded": {"tint": Color(1.0, 0.3, 0.5), "base": 0.2, "rim": 0.8, "pulse": 5.0, "bands": 0.8, "floor": 0.14},
+	&"held": {"tint": Color(0.8, 0.55, 1.0), "base": 0.6, "rim": 1.0, "pulse": 0.0, "bands": 1.0, "floor": 0.4},
 	&"covered": {"tint": Color(0.65, 0.42, 1.0), "base": 0.16, "rim": 0.7, "pulse": 0.0, "bands": 0.3, "floor": 0.0},
 	&"thrown": {"tint": Color(1.0, 0.85, 0.45), "base": 0.25, "rim": 0.5, "pulse": 0.0, "bands": 0.0, "floor": 0.12},
 	&"enraged": {"tint": Color(1.0, 0.16, 0.12), "base": 0.2, "rim": 0.9, "pulse": 12.0, "bands": 0.0, "floor": 0.14},
@@ -36,6 +40,8 @@ const LOOKS := {
 	# Lights out: the hull goes dark, a cold light spreads below it.
 	&"broken": {"tint": Color(0.05, 0.08, 0.13), "base": 0.34, "rim": 0.0, "pulse": 0.0, "bands": 0.0, "floor": 0.55, "light": Color(0.45, 0.95, 1.0)},
 	&"dark": {"tint": Color(0.05, 0.08, 0.13), "base": 0.4, "rim": 0.0, "pulse": 0.0, "bands": 0.0, "floor": 0.4, "light": Color(0.4, 0.6, 1.0)},
+	# A boss part that has just been cut: hot, and shut to the next dash.
+	&"scorched": {"tint": Color(1.0, 0.36, 0.08), "base": 0.62, "rim": 0.5, "pulse": 0.0, "bands": 0.0, "floor": 0.0},
 	&"slowed": {"tint": Color(0.5, 0.35, 1.0), "base": 0.18, "rim": 0.6, "pulse": 0.0, "bands": 0.0, "floor": 0.0},
 	# --- The player and the escort drones
 	&"kicked": {"tint": Color(1.0, 0.72, 0.25), "base": 0.7, "rim": 0.8, "pulse": 26.0, "bands": 0.0, "floor": 0.0},
@@ -45,7 +51,9 @@ const LOOKS := {
 	&"charged": {"tint": Color(0.42, 0.5, 1.0), "base": 0.55, "rim": 1.0, "pulse": 30.0, "bands": 1.0, "floor": 0.6},
 	&"primed": {"tint": Color(1.0, 0.6, 0.18), "base": 0.28, "rim": 0.8, "pulse": 14.0, "bands": 0.7, "floor": 0.32},
 	&"loaded": {"tint": Color(1.0, 0.78, 0.42), "base": 0.06, "rim": 0.5, "pulse": 0.0, "bands": 0.2, "floor": 0.12},
-	&"hairpin": {"tint": Color(0.75, 1.0, 1.0), "base": 0.5, "rim": 1.2, "pulse": 26.0, "bands": 0.7, "floor": 0.5},
+	&"drawing": {"tint": Color(0.88, 0.96, 1.0), "base": 0.1, "rim": 0.7, "pulse": 0.0, "bands": 0.4, "floor": 0.2},
+	&"drawn": {"tint": Color(0.95, 1.0, 1.0), "base": 0.7, "rim": 1.2, "pulse": 0.0, "bands": 0.0, "floor": 0.7},
+	&"bloodied": {"tint": Color(1.0, 0.2, 0.3), "base": 0.16, "rim": 0.9, "pulse": 5.0, "bands": 0.5, "floor": 0.3},
 	&"ramming": {"tint": Color(1.0, 0.5, 0.12), "base": 0.4, "rim": 1.0, "pulse": 22.0, "bands": 0.6, "floor": 0.5},
 	&"haste": {"tint": Color(1.0, 0.4, 0.85), "base": 0.2, "rim": 0.6, "pulse": 8.0, "bands": 0.3, "floor": 0.16},
 	&"timeless": {"tint": Color(0.65, 0.5, 1.0), "base": 0.2, "rim": 0.6, "pulse": 0.0, "bands": 0.4, "floor": 0.36},

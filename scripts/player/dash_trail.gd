@@ -1,14 +1,12 @@
 class_name DashTrail
 extends MeshInstance3D
-## The wake of a dash, drawn along the path of the prow tip: a white-hot cut that burns out into
-## streaks (dash_wake.gdshader). It shows how strong the dash is at every point: thin where it is
-## weak, a wide lane with hard edges where it hits at full strength. The lane is as wide as the
-## full-strength core, so it marks exactly where ships take full damage.
+## The trace of a dash on the ground, along the path of the prow tip: a long triangle that starts in
+## a point and ends in the wedge of the hull (dash_wake.gdshader). Its base is as wide as the lane
+## where ships take full damage, and its white heart runs only where the dash is at full strength.
+## Afterwards the point runs after the ship until the triangle has closed.
 
 const WAKE: Shader = preload("res://shaders/dash_wake.gdshader")
 const LINGER := 0.8
-const AROUND := 2.2            ## room beside the lane for the waves that peel off it
-const TAPER := 1.6             ## meters over which a wake that starts at full strength opens
 
 var ship: Node3D
 var hull_length: float = 4.2
@@ -17,7 +15,9 @@ var core: float = 1.2            ## half-width of the full-strength lane
 var _legs: Array = []      # one Array of {pos, dir, strength, time} per straight part of a dash
 var _drawing: bool = false
 var _im := ImmediateMesh.new()
-var _mat := ShaderMaterial.new()
+var _mats: Array[ShaderMaterial] = []     # one per leg on show: each closes at its own time
+var _deep := Color(0.05, 0.25, 0.95)
+var _hot := Color(0.3, 0.88, 1.0)
 
 
 func _ready() -> void:
@@ -26,14 +26,12 @@ func _ready() -> void:
 	mesh = _im
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-60, -5, -60), Vector3(120, 10, 120))
-	_mat.shader = WAKE
-	material_override = _mat
 
 
 ## Other colors than the player's.
 func paint(deep: Color, hot: Color) -> void:
-	_mat.set_shader_parameter("deep", deep)
-	_mat.set_shader_parameter("hot", hot)
+	_deep = deep
+	_hot = hot
 
 
 ## Starts a new straight part: a new dash, or a turn.
@@ -53,7 +51,6 @@ func finish() -> void:
 
 func _process(_delta: float) -> void:
 	_im.clear_surfaces()
-	_mat.set_shader_parameter("core", core)
 	while not _legs.is_empty() and not (_drawing and _legs.size() == 1):
 		var old: Array = _legs[0]
 		if old.is_empty() or Game.time - float(old[-1].time) > LINGER:
@@ -65,7 +62,23 @@ func _process(_delta: float) -> void:
 		if _drawing and i == _legs.size() - 1 and pts.size() >= 2:
 			pts = _up_to_ship(pts)
 		if pts.size() >= 2:
+			var shown := _im.get_surface_count()
 			_draw_leg(pts)
+			if _im.get_surface_count() > shown:
+				_dress(shown, 0.0 if _drawing and i == _legs.size() - 1 else (Game.time - float(pts[-1].time)) / LINGER)
+
+
+func _dress(surface: int, age: float) -> void:
+	while _mats.size() <= surface:
+		var mat := ShaderMaterial.new()
+		mat.shader = WAKE
+		_mats.append(mat)
+	var m := _mats[surface]
+	m.set_shader_parameter("core", core)
+	m.set_shader_parameter("deep", _deep)
+	m.set_shader_parameter("hot", _hot)
+	m.set_shader_parameter("age", clampf(age, 0.0, 1.0))
+	_im.surface_set_material(surface, m)
 
 
 ## The ship is drawn slightly behind its physics position: end the wake at the visible prow.
@@ -85,7 +98,12 @@ func _up_to_ship(pts: Array) -> Array:
 
 
 func _draw_leg(pts: Array) -> void:
-	var half := core + AROUND
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += (pts[i].pos as Vector3).distance_to(pts[i - 1].pos)
+	if total < 0.1:
+		return
+	var half := core * 1.45 + 0.1
 	var along := 0.0
 	var before: Vector3 = pts[0].pos
 	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
@@ -93,13 +111,11 @@ func _draw_leg(pts: Array) -> void:
 		var at: Vector3 = p.pos
 		along += at.distance_to(before)
 		before = at
-		var s := clampf((float(p.strength) - weak) / maxf(1.0 - weak, 0.01), 0.0, 1.0)
-		# Widens sharply near full strength, so the sweet zone has a clear start and end.
-		var open := lerpf(0.3, 1.0, smoothstep(0.55, 1.0, s)) * clampf(along / TAPER, 0.0, 1.0)
-		var age := clampf((Game.time - float(p.time)) / LINGER, 0.0, 1.0)
+		var strong := clampf((float(p.strength) - weak) / maxf(1.0 - weak, 0.01), 0.0, 1.0)
 		var side := Geo.right_of(p.dir)
 		for x: float in [-half, half]:
-			_im.surface_set_color(Color(open, age, 0.0))
+			_im.surface_set_color(Color(strong, 0.0, 0.0))
 			_im.surface_set_uv(Vector2(x, along))
+			_im.surface_set_uv2(Vector2(along / total, total - along))
 			_im.surface_add_vertex(at + side * x)
 	_im.surface_end()

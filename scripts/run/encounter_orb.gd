@@ -4,10 +4,10 @@ extends Node3D
 ## inside shows the kind; the ring under it has the color of the upgrade it pays out.
 ## The player picks it by dashing through it.
 
+const SHADER: Shader = preload("res://shaders/orb_shell.gdshader")
 const RADIUS := 1.25
 const HIT_REACH := 1.5   ## how far off the dash line still counts
 
-static var _shell_shader: Shader
 
 var offer: Dictionary
 var delay: float = 0.0        ## seconds before it pops in
@@ -33,18 +33,6 @@ func _ready() -> void:
 	_body.scale = Vector3.ONE * 0.01
 	add_child(_body)
 
-	if _shell_shader == null:
-		_shell_shader = Shader.new()
-		_shell_shader.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_back;
-uniform vec4 tint : source_color = vec4(1.0);
-uniform float power = 1.0;
-void fragment() {
-	float rim = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 2.2);
-	ALBEDO = tint.rgb * (rim * 2.2 + 0.1) * power;
-}
-"""
 	var shell := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	sphere.radius = RADIUS
@@ -53,7 +41,7 @@ void fragment() {
 	sphere.rings = 14
 	shell.mesh = sphere
 	_shell_mat = ShaderMaterial.new()
-	_shell_mat.shader = _shell_shader
+	_shell_mat.shader = SHADER
 	_shell_mat.set_shader_parameter("tint", color)
 	shell.material_override = _shell_mat
 	_body.add_child(shell)

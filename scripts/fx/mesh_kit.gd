@@ -5,16 +5,31 @@ extends RefCounted
 
 # --- Materials ------------------------------------------------------------------------------
 
-## Lit, for hulls.
+const PANELS: Texture2D = preload("res://textures/panels.png")
+const STONE: Texture2D = preload("res://textures/stone.png")
+const PANEL_SCALE := 0.34     ## repeats per meter
+
+
+## Lit, for hulls, with armor panels drawn on. Emission is on from the start, at zero, so that the
+## first hit does not have to compile another shader.
 static func solid(color: Color, emission: Color = Color.BLACK, emission_energy: float = 0.0) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = 0.55
 	mat.metallic = 0.25
-	if emission_energy > 0.0:
-		mat.emission_enabled = true
-		mat.emission = emission
-		mat.emission_energy_multiplier = emission_energy
+	mat.albedo_texture = PANELS
+	mat.uv1_triplanar = true
+	mat.uv1_scale = Vector3.ONE * PANEL_SCALE
+	mat.emission_enabled = true
+	mat.emission = emission
+	mat.emission_energy_multiplier = emission_energy
+	return mat
+
+
+## Lit, for rocks.
+static func stone(color: Color) -> StandardMaterial3D:
+	var mat := solid(color)
+	mat.albedo_texture = STONE
 	return mat
 
 
@@ -42,7 +57,6 @@ static func flash(mat: StandardMaterial3D, on: Node, color: Color, energy: float
 		process: Tween.TweenProcessMode = Tween.TWEEN_PROCESS_IDLE) -> void:
 	if mat == null:
 		return
-	mat.emission_enabled = true
 	mat.emission = color
 	mat.emission_energy_multiplier = energy
 	on.create_tween().set_process_mode(process).tween_property(mat, "emission_energy_multiplier", 0.0, duration)

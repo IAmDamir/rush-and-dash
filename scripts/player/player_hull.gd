@@ -97,9 +97,13 @@ func lose(amount: float) -> void:
 	changed.emit()
 
 
-## Hull spent on purpose.
-func pay(price: float) -> void:
-	health = maxf(health - price, 1.0)
-	player.stats["hull_paid"] = float(player.stats.get("hull_paid", 0.0)) + price
+## Glass Reactor: a smaller hull for good.
+func shrink(amount: float) -> void:
+	max_health -= amount
+	health = minf(health, max_health)
 	changed.emit()
-	player.look.hull_paid(price)
+
+
+## Blood Price: a badly damaged ship hits harder.
+func has_blood_price() -> bool:
+	return player.has_upgrade(&"blood_price") > 0 and health < max_health * Upgrades.BLOOD_AT

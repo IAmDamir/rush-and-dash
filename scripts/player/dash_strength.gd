@@ -18,8 +18,6 @@ const BLINK_REACH := 24.0        ## how far a blink through an open boss goes (m
 func along(f: float) -> float:
 	if player.dash.is_blink:
 		return 1.0
-	if player.dash.has_turned() or (f > ramp_end and player.dash.holds_on()):
-		return 1.0   # a Hairpin does not fade
 	if f < 0.0 or f > 1.0:
 		return weakest
 	if f < ramp_end:

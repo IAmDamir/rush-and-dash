@@ -36,9 +36,15 @@ func all() -> Array[Dictionary]:
 	if red >= 0.05:
 		out.append(_running(&"red_line", red, Upgrades.RED_LINE_MAX, 0.0, roundi(red * 100.0)))
 		out[-1]["unit"] = "%"
-	if player.has_upgrade(&"overdraw") > 0:
-		# Lit when the next dash would cost hull.
-		out.append(_waiting(&"overdraw", 0.0 if player.dash.can_overdraw() and not player.energy.has(1.0) else 1.0, 1.0))
+	if player.has_upgrade(&"blood_price") > 0:
+		out.append(_waiting(&"blood_price", 0.0 if hull.has_blood_price() else 1.0, 1.0))
+	if player.has_upgrade(&"full_draw") > 0:
+		# Fills while the button is held, lit at the moment to let go.
+		out.append(_waiting(&"full_draw", 0.0 if player.full_draw.is_on_beat() else 1.0 - 0.99 * player.full_draw.closed(), 1.0))
+	if player.crosscut.lines() > 0:
+		out.append(_running(&"crosscut", player.crosscut.time_left(), Crosscut.LIFE, ENDING_SHORT, player.crosscut.lines()))
+	if player.breath.count() > 0:
+		out.append(_stored(&"held_breath", player.breath.count(), 0))
 	if player.has_upgrade(&"last_stand") > 0 and not hull.last_stand_used and slow != &"last_stand":
 		out.append(_waiting(&"last_stand", 0.0, 1.0))
 	if slow != &"":
@@ -60,7 +66,7 @@ func all() -> Array[Dictionary]:
 
 ## Something collected and kept until it is used.
 func _stored(id: StringName, count: int, most: int) -> Dictionary:
-	return {"id": id, "ready": count > 0, "active": false, "share": float(count) / most, "ending": false, "count": count, "max": most}
+	return {"id": id, "ready": count > 0, "active": false, "share": float(count) / most if most > 0 else 1.0, "ending": false, "count": count, "max": most}
 
 
 ## Ready, or `left` seconds of its recharge to go.

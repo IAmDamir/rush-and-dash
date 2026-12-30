@@ -117,6 +117,7 @@ func _fire_volley() -> void:
 		var bullet: EnemyBullet = BULLET_SCENE.instantiate()
 		bullet.velocity = dir * bullet_speed
 		bullet.damage = bullet_damage
+		bullet.shooter = self
 		get_tree().current_scene.add_child(bullet)
 		bullet.global_position = center + dir * (hull_width * 0.75)
 		bullet.reset_physics_interpolation()

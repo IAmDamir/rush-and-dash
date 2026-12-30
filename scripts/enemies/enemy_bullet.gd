@@ -9,9 +9,10 @@ var velocity: Vector3 = Vector3.ZERO
 var damage: float = 10.0
 var lifetime: float = 3.5
 var was_dodged: bool = false   ## it has paid for a Near Miss
+var shooter: Enemy = null      ## who fired it (Turncoat)
 var mine: Mine = null   ## a gunboat aimed this shot at a mine: it sets it off
 
-static var _mesh: SphereMesh = null
+static var _mesh: ArrayMesh = null
 static var _material: StandardMaterial3D = null
 
 
@@ -24,16 +25,15 @@ func _ready() -> void:
 	shape.radius = RADIUS
 	$CollisionShape3D.shape = shape
 	if _mesh == null:
-		_mesh = SphereMesh.new()
-		_mesh.radius = 0.3
-		_mesh.height = 0.6
-		_mesh.radial_segments = 10
-		_mesh.rings = 6
-		_material = MeshKit.glow(Color(1.0, 0.45, 0.15), 3.0)
+		_mesh = ShipMeshes.dart_mesh(RADIUS * 1.1)
+		_material = MeshKit.glow(Color(1.0, 0.68, 0.42), 3.0)
+		_material.vertex_color_use_as_albedo = true
+		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var mi := MeshInstance3D.new()
 	mi.mesh = _mesh
 	mi.material_override = _material
 	add_child(mi)
+	rotation.y = Geo.yaw(velocity)
 	body_entered.connect(_on_body_entered)
 	# Deferred: the shot is moved to its muzzle right after it is added.
 	(func() -> void: Sound.play(&"shot", global_position)).call_deferred()
@@ -42,6 +42,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	var from := global_position
 	global_position += velocity * delta
+	rotation.y = Geo.yaw(velocity)   # embers turn with the ship that threw them
 	lifetime -= delta
 	var player := Game.player as Player
 	if is_instance_valid(player) and player.core.is_met(from, global_position, RADIUS):

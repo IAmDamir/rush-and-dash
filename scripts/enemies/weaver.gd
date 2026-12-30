@@ -2,6 +2,9 @@ class_name Weaver
 extends TornBoss
 ## Three ships strung together with burning beams.
 ##  WEB    Everything outside the triangle burns. The fight is inside.
+##  ROUNDS Before every clash it goes through the other attacks of its stage (ROUNDS): burning
+##         threads across the arena, then shots; from the second stage both at once. Threads stand
+##         still until it has been hurt in the second stage. From then on they sweep.
 ##  CLASH  The triangle closes in around the player. Dash out through a beam at the last moment,
 ##         when the beams turn blue, and the thread snaps. Out too early, and they just let go.
 ##  RUN    Long leaps from ship to ship around the triangle. From the second stage it turns.
@@ -20,15 +23,29 @@ const CATCH := 20.0              ## speed at which the triangle comes to a playe
 const TIGHT := 1.0
 const LEAP := 5.4                ## distance of the ships from the middle during a run
 
-enum State { WEAVE, TIGHTEN, THREADS }
+## THREADS: beams across the arena. BARRAGE: shots. BOTH: at the same time. TIGHTEN: the clash.
+enum State { WEAVE, THREADS, BARRAGE, BOTH, TIGHTEN }
 
-@export var beam_damage: float = 17.0
-@export var thread_damage: float = 16.0
+const ROUNDS := [
+	[State.THREADS, State.BARRAGE, State.TIGHTEN],
+	[State.BOTH, State.BOTH, State.TIGHTEN],
+	[State.BOTH, State.BARRAGE, State.BOTH, State.TIGHTEN],
+]
+const WARN_TIME := 1.0           ## a thread flickers this long before it burns
+const SWEEP_FROM := 8.0          ## a moving thread starts this far beside the player
+
+@export var beam_damage: float = 15.0
+@export var thread_damage: float = 9.0
+@export var shot_damage: float = 5.0
 @export var follow_speed: float = 7.0
-@export var slips_to_tangle: int = 3
+@export var slips_to_tangle: int = 2
+@export var burn_time: float = 1.3             ## of a thread that stands still
+@export var sweep_time: float = 2.6            ## and of one that moves
 ## By stage:
 @export var close_time: Array[float] = [1.7, 1.5, 1.3]
-@export var weave_time: Array[float] = [2.2, 1.9, 1.6]
+@export var weave_time: Array[float] = [0.8, 0.7, 0.6]         ## breath between two attacks
+@export var barrage_time: Array[float] = [2.7, 0.0, 2.2]
+@export var fire_gap: Array[float] = [0.95, 1.1, 0.95]          ## between two ships firing
 @export var run_spin: Array[float] = [0.0, 0.4, 0.65]
 
 var state: State = State.WEAVE
@@ -43,7 +60,9 @@ var _radius: float = 4.0
 var _spin: float = 0.8
 var _state_left: float = 1.8
 var _close_total: float = 1.5
-var _attacks: int = 0
+var _step: int = 0                            ## in the round of its stage
+var _sets: int = 0                            ## threads strung in this attack
+var _drift: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   ## speed of each thread
 var _slips: int = 0
 var _fire_wait: float = 1.2
 var _fire_ship: int = 0
@@ -58,7 +77,8 @@ var _hoops: Array[Node3D] = []
 
 func _init() -> void:
 	color = THREAD
-	core_health = 390.0      # shared by the three hearts
+	rallies = false
+	guard_layers = [1, 1, 2]
 	run_time = 1.8
 	run_gap = 1.3
 
@@ -143,8 +163,7 @@ func fight_text() -> String:
 
 func current_look() -> StringName:
 	if mode == Mode.FIGHT:
-		var player := Game.player as Player
-		return &"dash_now" if is_instance_valid(player) and clash_now(player) else &""
+		return blue_look()
 	return super.current_look()
 
 
@@ -159,20 +178,20 @@ func _fight(delta: float, player: Player) -> void:
 			_follow(at, follow_speed, delta)
 			_radius = move_toward(_radius, WIDE, 14.0 * delta)
 			_turn(_spin * (1.0 + 0.25 * phase) * delta)
-			_shoot(delta, player)
 			if _state_left <= 0.0 and web.is_live:
 				_attack(at)
-		State.THREADS:
+		State.THREADS, State.BOTH:
 			_follow(at, follow_speed, delta)
 			_turn(_spin * delta)
+			_burn_threads(delta, at)
+			if state == State.BOTH:
+				_shoot(delta, player)
+		State.BARRAGE:
+			_follow(at, follow_speed, delta)
+			_turn(_spin * delta)
+			_shoot(delta, player)
 			if _state_left <= 0.0:
-				for t in _threads:
-					t.mode = EnergyBeam.Mode.OFF
-				_enter(State.WEAVE, weave_time[phase] * 0.5)
-			elif _state_left < 1.1:
-				for t in _threads:
-					if t.mode == EnergyBeam.Mode.WARN:
-						t.mode = EnergyBeam.Mode.ON
+				_enter(State.WEAVE, weave_time[phase])
 		State.TIGHTEN:
 			_tighten(delta, player, at)
 	for t in _threads:
@@ -198,12 +217,24 @@ func _turn(by: float) -> void:
 
 
 func _attack(at: Vector3) -> void:
-	_attacks += 1
-	var spools := parts_left([3, 4, 5])
-	if _attacks % 3 == 0 and spools > 0:
-		_string_threads(at, spools if phase > 0 else 1)
-		return
-	_close_in(close_time[phase])
+	var next: State = ROUNDS[phase][_step]
+	_step = (_step + 1) % ROUNDS[phase].size()
+	match next:
+		State.TIGHTEN:
+			_close_in(close_time[phase])
+		State.BARRAGE:
+			_enter(next, barrage_time[phase])
+			_fire_wait = 0.4
+			Sound.play(&"warn")
+		_:
+			_sets = 0
+			_fire_wait = WARN_TIME * 0.7
+			_string_threads(next, at)
+
+
+## Its threads move once it has been hurt in the second stage.
+func sweeps() -> bool:
+	return phase == 2 or phase == 1 and [3, 4, 5].any(func(i: int) -> bool: return parts.list[i].hp < parts.list[i].max_hp * 0.75)
 
 
 func _close_in(duration: float) -> void:
@@ -217,14 +248,9 @@ func _close_in(duration: float) -> void:
 
 
 func _resume() -> void:
+	_step = 0
+	_cut_threads()
 	_enter(State.WEAVE, weave_time[phase])
-
-
-func _again() -> void:
-	var player := Game.player as Player
-	_center = Geo.flat(player.global_position).limit_length(Game.ARENA_RADIUS - RIM)
-	_radius = WIDE * 0.85
-	_close_in(1.1)
 
 
 ## The triangle closes, slowly at first, then all at once.
@@ -279,7 +305,6 @@ func _tighten(delta: float, player: Player, at: Vector3) -> void:
 
 
 func _let_go() -> void:
-	rally = 0
 	web.drop()
 	_unstring()
 	_enter(State.WEAVE, weave_time[phase])
@@ -290,25 +315,71 @@ func _unstring() -> void:
 		l.mode = EnergyBeam.Mode.OFF
 
 
+func clash_ready(_player: Player) -> bool:
+	return mode == Mode.FIGHT and state == State.TIGHTEN and _state_left <= MIN_BLUE and _state_left >= 0.02
+
+
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or state != State.TIGHTEN or _state_left > MIN_BLUE or _state_left < 0.02:
-		return false
-	return web.holds(player.global_position)
+	return clash_ready(player) and web.holds(player.global_position)
 
 
-## Beams across the whole arena, one for every spool that still turns.
-func _string_threads(at: Vector3, count: int) -> void:
-	_enter(State.THREADS, 2.1)
+func clash_point() -> Vector3:
+	return _center
+
+
+## Beams across the whole arena: two in the first stage, then one for every spool left. When they
+## sweep there are two: they start beside the player and move over to the other side.
+func _string_threads(next: State, at: Vector3) -> void:
+	var moving := sweeps()
+	_sets += 1
+	_enter(next, WARN_TIME + (sweep_time if moving else burn_time))
 	Sound.play(&"warn")
+	var count := 2 if phase == 0 or moving else maxi(parts_left(stages()[phase]), 1)
 	for i in count:
-		var dir := Vector3.RIGHT.rotated(Vector3.UP, _angle + PI * i / 3.0 + randf_range(-0.2, 0.2))
-		var through := at + Vector3(randf_range(-2.5, 2.5), 0.0, randf_range(-2.5, 2.5))
-		through = through.limit_length(Game.ARENA_RADIUS - 2.0)
-		_threads[i].set_ends(through - dir * Geo.to_edge(through, -dir), through + dir * Geo.to_edge(through, dir))
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, _angle + PI * i / count + randf_range(-0.2, 0.2))
+		var across := Geo.right_of(dir)
+		var aside := randf_range(-1.5, 1.5) if i == 0 else randf_range(3.0, 5.0) * (1.0 if i == 1 else -1.0)
+		_drift[i] = Vector3.ZERO
+		if moving:
+			var side := 1.0 if randf() < 0.5 else -1.0
+			aside = -SWEEP_FROM * side
+			_drift[i] = across * side * SWEEP_FROM * 2.0 / sweep_time
+		_lay_thread(i, at + across * aside, dir)
 		_threads[i].mode = EnergyBeam.Mode.WARN
 
 
-## Hoops fire in turn. In the last stage the bare hearts spit rings.
+func _lay_thread(i: int, through: Vector3, dir: Vector3) -> void:
+	through = through.limit_length(Game.ARENA_RADIUS - 2.0)
+	_threads[i].set_ends(through - dir * Geo.to_edge(through, -dir), through + dir * Geo.to_edge(through, dir))
+
+
+## They flicker, then burn. One that will sweep already creeps the way it is going to go.
+func _burn_threads(delta: float, at: Vector3) -> void:
+	var burns := _state_left < (sweep_time if sweeps() else burn_time)
+	for i in SHIPS:
+		var t := _threads[i]
+		if t.mode == EnergyBeam.Mode.OFF:
+			continue
+		if burns and t.mode == EnergyBeam.Mode.WARN:
+			t.mode = EnergyBeam.Mode.ON
+		if _drift[i] != Vector3.ZERO:
+			var dir := (t.b - t.a).normalized()
+			_lay_thread(i, t.a.lerp(t.b, 0.5) + _drift[i] * (1.0 if burns else 0.2) * delta, dir)
+	if _state_left > 0.0:
+		return
+	_cut_threads()
+	if state == State.THREADS and _sets < 2:
+		_string_threads(state, at)
+	else:
+		_enter(State.WEAVE, weave_time[phase])
+
+
+func _cut_threads() -> void:
+	for t in _threads:
+		t.mode = EnergyBeam.Mode.OFF
+
+
+## The ships fire in turn: hoops straight at the player, spools past both sides, hearts in rings.
 func _shoot(delta: float, player: Player) -> void:
 	_fire_wait -= delta
 	if _fire_wait > 0.0 or guns.is_quiet():
@@ -317,22 +388,24 @@ func _shoot(delta: float, player: Player) -> void:
 	var from := _pos[_fire_ship]
 	if from.distance_to(player.global_position) < 5.0:
 		return
+	_fire_wait = fire_gap[phase] * (1.4 if state == State.BOTH and phase == 2 else 1.0)
 	if has_part(_fire_ship):
-		_fire_wait = 0.55
 		for k in 3:
 			var aim := (player.global_position - from).rotated(Vector3.UP, 0.2 * (k - 1))
-			guns.fire(from + aim.normalized() * 2.2, aim, 11.0, 8.0)
+			guns.fire(from + aim.normalized() * 2.2, aim, 10.0, shot_damage)
+	elif phase == 1 and has_part(3 + _fire_ship):
+		for side: float in [-1.0, 1.0]:   # one past each side of the player
+			var aim := (player.global_position - from).rotated(Vector3.UP, 0.16 * side)
+			guns.fire(from + aim.normalized() * 2.2, aim, 9.5, shot_damage)
 	elif phase == 2 and has_part(6 + _fire_ship):
-		_fire_wait = 0.7
-		guns.ring_volley(8, from, 8.5, 8.0)
+		guns.ring_volley(8, from, 8.5, shot_damage)
 
 
 # --- Leaps --------------------------------------------------------------------------------------------------
 
 func _on_open(player: Player) -> void:
 	_unstring()
-	for t in _threads:
-		t.mode = EnergyBeam.Mode.OFF
+	_cut_threads()
 	# The nearest ship that still has its part lies right ahead.
 	var way := player.dash.direction
 	_center = (player.global_position + way * 2.0).limit_length(Game.ARENA_RADIUS - LEAP - 2.0)
@@ -345,7 +418,7 @@ func _on_open(player: Player) -> void:
 
 func _hold(delta: float) -> void:
 	match mode:
-		Mode.RUN:
+		Mode.RUN, Mode.FINISH:
 			_radius = lerpf(_radius, LEAP, 1.0 - exp(-9.0 * delta))
 			_turn(run_spin[phase] * delta)
 		Mode.STAGGER:
@@ -356,21 +429,19 @@ func _hold(delta: float) -> void:
 
 func _on_stage(_player: Player) -> void:
 	_slips = 0
-	_attacks = 0
-	for t in _threads:
-		t.mode = EnergyBeam.Mode.OFF
+	_cut_threads()
 
 
 # --- What it looks like ----------------------------------------------------------------------------------------
 
 func _show(delta: float) -> void:
 	var player := Game.player as Player
-	var blue := is_instance_valid(player) and clash_now(player)
+	var blue := is_instance_valid(player) and clash_ready(player)
 	for i in SHIPS:
 		var a := _angle + TAU * i / SHIPS
 		var goal := _center + Vector3(cos(a), 0.0, sin(a)) * _radius
 		_pos[i] = goal if mode == Mode.FIGHT and state == State.TIGHTEN else _pos[i].lerp(goal, 1.0 - exp(-12.0 * delta))
-		ships[i].global_transform = Transform3D(Basis(Vector3.UP, -a + (PI if mode == Mode.RUN else 0.0) + _age * (0.6 if mode == Mode.STAGGER else 0.0)), _pos[i])
+		ships[i].global_transform = Transform3D(Basis(Vector3.UP, -a + (PI if lies_low() else 0.0) + _age * (0.6 if mode == Mode.STAGGER else 0.0)), _pos[i])
 		if has_part(i):
 			_hoops[i].rotation.z += delta * 3.0 * power.level
 	for i in SHIPS:
@@ -397,5 +468,4 @@ func _on_dying() -> void:
 	_unstring()
 	web.drop()
 	web.hide()
-	for t in _threads:
-		t.mode = EnergyBeam.Mode.OFF
+	_cut_threads()

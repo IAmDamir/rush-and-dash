@@ -4,6 +4,7 @@ extends Node3D
 ## thrown ships most of all, so a ship knocked into it usually leaves the arena. A dash along the
 ## lane turns the wind that way and sends a gust ahead of the ship.
 
+const SHADER: Shader = preload("res://shaders/jet_stream.gdshader")
 const WIDTH := 6.5
 const PLAYER_PUSH := 15.0
 const SHIP_PUSH := 5.0
@@ -19,43 +20,18 @@ var _removing: bool = false
 var _gust_wait: float = 0.0
 var _mark: GroundMark
 
-static var _shader: Shader = null
-
 
 func _ready() -> void:
 	add_to_group("sector_hazards")
 	add_to_group("dashables")
 	_mark = GroundMark.put_on(self, GroundMark.Kind.JET, WIDTH * 0.5, dir)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
-uniform float amount = 0.0;
-uniform float radius = 28.0;
-varying vec3 wp;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	// UV.x across the lane, UV.y along the wind.
-	float row = floor(UV.x * 14.0);
-	float h = hash(vec2(row, 3.0));
-	float t = fract(UV.y * 3.0 - TIME * (0.5 + 0.5 * h) + h * 7.0);
-	float across = abs(fract(UV.x * 14.0) - 0.5) * 2.0;
-	float streak = smoothstep(0.35, 1.0, t) * (1.0 - smoothstep(0.96, 1.0, t)) * (1.0 - smoothstep(0.15, 0.5, across));
-	float side = smoothstep(0.0, 0.12, UV.x) * smoothstep(1.0, 0.88, UV.x);
-	float rim = smoothstep(0.04, 0.0, min(UV.x, 1.0 - UV.x));
-	float inside = smoothstep(radius + 1.0, radius - 3.0, length(wp.xz));
-	ALBEDO = vec3(0.6, 0.85, 1.0) * (streak * side * 0.55 + 0.05 + rim * 0.22) * inside * amount;
-}
-"""
 	var lane := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(WIDTH, Game.ARENA_RADIUS * 2.2)
 	lane.mesh = plane
 	_mat = ShaderMaterial.new()
-	_mat.shader = _shader
+	_mat.shader = SHADER
 	_mat.set_shader_parameter("radius", Game.ARENA_RADIUS)
 	lane.material_override = _mat
 	lane.position.y = -0.55

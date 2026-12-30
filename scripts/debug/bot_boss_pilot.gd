@@ -47,8 +47,7 @@ func fight(boss: TornBoss) -> void:
 ## The part of a torn boss: from one to the next like a person, with a beat to find each.
 ## Returns false if the boss is not open.
 func _tear_apart(boss: TornBoss) -> bool:
-	var in_run := boss.mode == TornBoss.Mode.RUN
-	if not (in_run or boss.mode == TornBoss.Mode.STUNNED or (boss.mode == TornBoss.Mode.STAGGER and player.energy.charge >= 2.0)):
+	if not boss.is_open():
 		return false
 	var length := player.strength.reach()
 	var tip := player.hull_length * 0.5
@@ -136,8 +135,8 @@ func _dreadnought(boss: Dreadnought) -> void:
 		elif rel.dot(f) > 0.0 and off.length() < 7.5:
 			move = off.normalized() if off.length() > 0.3 else Geo.right_of(f)
 	else:
-		var in_run := boss.mode == TornBoss.Mode.RUN
-		var open := in_run or boss.mode == TornBoss.Mode.STUNNED or (boss.mode == TornBoss.Mode.STAGGER and player.energy.charge >= 2.0)
+		var in_run := boss.lies_low()
+		var open := boss.is_open()
 		if in_run:
 			near = 0.6   # on the deck nothing is too close
 		var best := -1
@@ -193,7 +192,7 @@ func _mirror(m: Mirror) -> void:
 			_dash_on_blue(m)
 		elif off.length() < 4.0:
 			move = off.normalized() if off.length() > 0.3 else Geo.right_of(f) * hands.side
-	hands.move_inside(move + hands.avoid_hazards())
+	hands.move_inside(move + hands.avoid_hazards() + hands.avoid_shots())
 
 
 ## The Weaver: let the beams come and dash out on blue, or slip through them with a thrust.
@@ -225,7 +224,14 @@ func _weaver(w: Weaver) -> void:
 			move = -off.normalized() if off.length() > 3.0 else Geo.right_of(away).normalized() * hands.side
 		else:
 			move = away.normalized() if away.length() < 5.0 else Geo.right_of(away).normalized() * hands.side
-		move += hands.avoid_hazards() * 1.5
+		move += hands.avoid_hazards() * 1.5 + hands.avoid_shots()
+		for i in Weaver.SHIPS:   # a thrust slips through a thread that sweeps closer
+			var t := w._threads[i]
+			var gap := Geo.to(at, t.closest(at))
+			if t.mode == EnergyBeam.Mode.ON and gap.length() < 2.3 and gap.dot(w._drift[i]) < 0.0 and player.energy.charge >= player.thrusters.cost and not player.is_boosting:
+				hands.move(gap.normalized())
+				hands.thrust()
+				return
 	hands.move_inside(move)
 
 
@@ -235,7 +241,7 @@ func _furnace(f: Furnace) -> void:
 	var dist := rel.length()
 	var out := rel / maxf(dist, 0.001)
 	var stoking := f.mode == TornBoss.Mode.FIGHT and f.state == Furnace.State.STOKE
-	var dragging := f.mode == TornBoss.Mode.FIGHT and f.state == Furnace.State.INHALE
+	var dragging := f.mode == TornBoss.Mode.FIGHT and f.state in [Furnace.State.INHALE, Furnace.State.WHIRL]
 	_plan_clash(stoking, 0.0)
 	player.aim.override = f.global_position
 	var move := -out if dist > 14.0 else (out if dist < 10.0 else Geo.right_of(out) * hands.side * 0.6)
@@ -262,7 +268,7 @@ func _furnace(f: Furnace) -> void:
 				move = off.normalized() if off.length() > 0.3 else Geo.right_of(best)
 	for z in f.guns.pending_zones:
 		move += hands.repel(z, 4.2) * 2.5
-	hands.move_inside(move + hands.avoid_hazards() * 1.5)
+	hands.move_inside(move + hands.avoid_hazards() * 1.5 + (Vector3.ZERO if stoking and _clash_try else hands.avoid_shots()))
 
 
 ## The Lodestone: send its rocks back, or leave their lanes.
@@ -272,6 +278,8 @@ func _lodestone(b: Lodestone) -> void:
 	var hurls := b.mode == TornBoss.Mode.FIGHT and b.state == Lodestone.State.HURL
 	_plan_clash(hurls, 0.0)
 	var move := -rel.normalized() if rel.length() > 19.0 else (rel.normalized() if rel.length() < 14.0 else Geo.right_of(rel).normalized() * hands.side * 0.6)
+	if b.mode == TornBoss.Mode.FIGHT and b.state == Lodestone.State.SPREAD:
+		move = rel.normalized() if rel.length() < 24.0 else Vector3.ZERO
 	player.aim.override = b.global_position
 	var next: FloatingRock = null
 	for n in get_tree().get_nodes_in_group("rocks"):
@@ -302,8 +310,8 @@ func _lodestone(b: Lodestone) -> void:
 			var off := Geo.to(next.global_position, at)
 			off -= fly * off.dot(fly)
 			if off.length() < 4.0:
-				move = off.normalized() if off.length() > 0.3 else Geo.right_of(fly) * hands.side
-	hands.move_inside(move)
+				move = hands.keep_going(Geo.right_of(fly))   # it aims a little ahead: never turn back
+	hands.move_inside(move + (hands.avoid_shots() if good == null else Vector3.ZERO))
 
 
 ## The Wyrm: into the lane of the marked train, out of the lanes of the others.
@@ -321,8 +329,13 @@ func _wyrm(w: Wyrm) -> void:
 			if off.length() > 0.6:
 				move = -off.normalized()
 			player.aim.override = at - goal.dir * 10.0
+			for t in w.trains:   # along the lane, out of the way of the others
+				var past := Geo.to(t.from, at)
+				var beside := past - t.dir * past.dot(t.dir)
+				if t != goal and t.runs and beside.length() < 4.0 and past.dot(t.dir) > t.gone - 8.0:
+					move += goal.dir * (1.0 if beside.dot(goal.dir) > 0.0 else -1.0)
 			var gap := rel.dot(goal.dir) - goal.gone - Wyrm.NOSE - player.hull_length * 0.5
-			var speed := w.lunge_speed[w.phase] * (1.0 + w.rally_haste * w.rally)
+			var speed := w.lunge_speed[w.phase]
 			if w.state == Wyrm.State.LUNGE and goal.delay <= 0.0 and gap > 0.0 and gap < 12.0 + wrong * speed and off.length() < 3.0 \
 					and hands.can_dash() and player.get_forward().dot(-goal.dir) > 0.9:
 				hands.dash()
@@ -332,10 +345,13 @@ func _wyrm(w: Wyrm) -> void:
 					continue
 				var rel := Geo.to(t.from, at)
 				var off := rel - t.dir * rel.dot(t.dir)
-				if off.length() < 4.2 and rel.dot(t.dir) > t.gone - 6.0:
+				if off.length() < 3.7 and rel.dot(t.dir) > t.gone - 10.0:
 					move += off.normalized() if off.length() > 0.3 else Geo.right_of(t.dir)
 	else:
 		player.aim.override = Vector3.ZERO
+	for rider in w.outriders:
+		if rider.is_out and rider.bites and rider.aside_of(at).length() < 4.0:
+			move += rider.aside_of(at).normalized()
 	for z in w.guns.pending_zones:
 		move += hands.repel(z, 3.6) * 2.0
-	hands.move_inside(move + hands.avoid_hazards() * (0.4 if goal != null else 1.5))
+	hands.move_inside(move + hands.avoid_hazards() * (0.4 if goal != null else 1.5) + hands.avoid_shots() * (0.5 if goal != null else 1.0))

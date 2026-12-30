@@ -205,6 +205,7 @@ func _fire_burst() -> void:
 		var bullet: EnemyBullet = BULLET_SCENE.instantiate()
 		bullet.velocity = dir * (CHASE_SHOT if far else bullet_speed)
 		bullet.damage = bullet_damage
+		bullet.shooter = self
 		get_tree().current_scene.add_child(bullet)
 		bullet.global_position = global_position + dir * (hull_length * 0.6)
 		bullet.reset_physics_interpolation()

@@ -16,6 +16,8 @@ extends CharacterBody3D
 ##  Reflexes     what a kill or a close call sets off
 ##  Weapons      blasts, fire and the stolen bolt
 ##  Magazine     caught shots; Broadside the guns thrusts load; DroneBay the drones they leave
+##  FullDraw     the dash charged by holding the button; Crosscut where dashes cross; HeldBreath
+##               blows that wait for slow motion to end; Turncoat shots sent back
 ##  Look         lights, engine, the state shown on the hull; Gear shows what the ship is built from
 ## What a part offers to others is called on the part: player.energy.refund(1.0).
 
@@ -64,6 +66,10 @@ var _normal_mask: int = 0
 @onready var magazine: Magazine = $Magazine
 @onready var broadside: Broadside = $Broadside
 @onready var bay: DroneBay = $DroneBay
+@onready var full_draw: FullDraw = $FullDraw
+@onready var crosscut: Crosscut = $Crosscut
+@onready var breath: HeldBreath = $HeldBreath
+@onready var turncoat: Turncoat = $Turncoat
 @onready var look: PlayerLook = $Look
 @onready var passes: PassWatch = $PassWatch
 @onready var abilities: AbilityStates = $AbilityStates
@@ -99,6 +105,7 @@ func _physics_process(delta: float) -> void:
 	tether.tick(delta)
 	aim.update()
 	_read_buttons()
+	full_draw.tick(delta)
 
 	if is_dashing:
 		dash.fly(delta)
@@ -119,14 +126,18 @@ func _physics_process(delta: float) -> void:
 		hits.sweep()
 		ball.sweep()
 		broadside.sweep()
+		crosscut.sweep()
 	if is_dashing or is_boosting:
 		magazine.catch_shots()
+		turncoat.turn_shots()
 	contacts.handle(pre_velocity)
 	look.update()
 	gear.tick(delta)
 	magazine.tick(delta)
 	broadside.tick(delta)
 	core.tick(delta)
+	crosscut.tick(delta)
+	breath.tick(delta)
 
 
 func _read_buttons() -> void:

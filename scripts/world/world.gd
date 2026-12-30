@@ -6,6 +6,7 @@ extends Node3D
 ## The jump: the new sector has begun to appear.
 signal arrived
 
+const CLOUDS: Texture2D = preload("res://textures/clouds.png")
 const SKY_SHADER: Shader = preload("res://shaders/cloud_sea.gdshader")
 const GROUND_SHADER: Shader = preload("res://shaders/ground.gdshader")
 const GROUND_Y := -1.0
@@ -29,6 +30,7 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_build_light()
 	_sky = _build_plane(SKY_SHADER, Vector2(500, 500), SKY_Y)
+	_sky.set_shader_parameter("clouds_map", CLOUDS)
 	_sky.set_shader_parameter("arena_radius", Game.ARENA_RADIUS)
 	_ground = _build_plane(GROUND_SHADER, Vector2.ONE * Game.ARENA_RADIUS * 2.0, GROUND_Y)
 	_ground.set_shader_parameter("radius", Game.ARENA_RADIUS)
@@ -50,8 +52,10 @@ func set_look(look: Dictionary) -> void:
 	_sun.light_color = look.sun
 	for key: String in ["deep_color", "mid_color", "light_color", "vein_color", "thread_color"]:
 		_sky.set_shader_parameter(key, look[key])
-	for key: String in ["ground_color", "grid_color", "crack_color", "cover", "haze", "plates", "weave"]:
+	for key: String in ["ground_color", "grid_color", "crack_color", "cover", "haze", "columns", "weave"]:
 		_ground.set_shader_parameter(key, look[key])
+	if look.has("dust_color"):
+		_ground.set_shader_parameter("dust_color", look.dust_color)
 	_rim_mat.albedo_color = Color(look.rim, 0.55)
 	_buoy_mat.albedo_color = look.buoy
 

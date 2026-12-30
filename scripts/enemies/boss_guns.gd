@@ -4,6 +4,8 @@ extends BossComponent
 
 const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tscn")
 const POINT_BLANK := 5.5       ## no volley shot starts closer to the player than this
+const SPARK_SPEED := 7.5
+const SPARK_DAMAGE := 6.0
 
 ## Where something is about to land (for the autopilot).
 var pending_zones: Array[Vector3] = []
@@ -27,6 +29,7 @@ func fire(origin: Vector3, dir: Vector3, speed: float, damage: float) -> EnemyBu
 	var bullet: EnemyBullet = BULLET_SCENE.instantiate()
 	bullet.velocity = Geo.flat(dir).normalized() * speed
 	bullet.damage = damage
+	bullet.shooter = boss
 	get_tree().current_scene.add_child(bullet)
 	bullet.global_position = Geo.flat(origin)
 	bullet.reset_physics_interpolation()
@@ -60,8 +63,8 @@ func clear_shots(margin: float = INF) -> void:
 			n.queue_free()
 
 
-## A blast on the floor after a clear warning.
-func shell_at(at: Vector3, delay: float, radius: float = 2.6, damage: float = 14.0) -> void:
+## A blast on the floor after a clear warning. It can throw `sparks` around it.
+func shell_at(at: Vector3, delay: float, radius: float = 2.6, damage: float = 14.0, sparks: int = 0) -> void:
 	pending_zones.append(at)
 	Fx.danger_zone(boss, at, radius, delay)
 	await get_tree().create_timer(delay, false).timeout
@@ -75,6 +78,13 @@ func shell_at(at: Vector3, delay: float, radius: float = 2.6, damage: float = 14
 	var player := Game.player as Player
 	if is_instance_valid(player) and player.global_position.distance_to(at) < radius:
 		player.take_damage(damage, player.global_position)
+	if sparks > 0 and boss.mode == TornBoss.Mode.FIGHT and not is_quiet():
+		var off := randf()
+		for i in sparks:
+			var a := TAU * (float(i) + off) / float(sparks)
+			var from := at + Vector3(cos(a), 0.0, sin(a)) * radius * 0.6
+			if is_instance_valid(player) and from.distance_to(player.global_position) > POINT_BLANK:
+				fire(from, from - at, SPARK_SPEED, SPARK_DAMAGE)
 	for e in Enemy.alive(self):
 		if e != boss and e.global_position.distance_to(at) < radius:
 			e.take_ram(40.0, (e.global_position - at).normalized() * 10.0)

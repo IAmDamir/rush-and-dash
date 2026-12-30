@@ -7,6 +7,7 @@ var hits: int = 0              ## parts hit in this run
 var _left: float = 0.0
 var _dashed: bool = false
 var _scored: bool = false
+var _forgiven: bool = false
 var _paid_dash: int = -1       ## the player's dash that already got its charge back
 
 
@@ -15,10 +16,16 @@ func begin() -> void:
 	_left = boss.run_time
 	_dashed = false
 	_scored = false
+	_forgiven = false
 
 
 func stop() -> void:
 	_left = 0.0
+
+
+## The dash that starts now hits a sealed part. It pays nothing, but does not end the run.
+func forgive() -> void:
+	_forgiven = true
 
 
 func is_on() -> bool:
@@ -52,8 +59,11 @@ func tick(delta: float, player: Player) -> bool:
 	if _dashed or _scored:   # a dash into a part right ahead ends before it is seen here
 		_dashed = false
 		if not _scored:
-			return false
+			var goes_on := _forgiven and _left > 0.0
+			_forgiven = false
+			return goes_on
 		_scored = false
+		_forgiven = false
 		_left = boss.run_gap
 		player.reflexes.slow_world(0.5, false)
 		boss.status_changed.emit()

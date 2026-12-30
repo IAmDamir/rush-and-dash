@@ -18,14 +18,16 @@ var patience: float = 0.3    ## seconds it looks at an orb before it goes
 var _orb_wait: float = 0.0
 
 
-## Hairpin: worth holding while a ship is close enough for the second pass.
+## Full Draw: holds the button while there is something to hit, and lets go on the beat when lined up.
 func holds_dash() -> bool:
-	if player.has_upgrade(&"hairpin") == 0 or not get_tree().get_nodes_in_group("boss").is_empty():
+	if player.has_upgrade(&"full_draw") == 0 or not get_tree().get_nodes_in_group("boss").is_empty():
 		return false
-	for e in Enemy.alive(self):
-		if not e is Drone and e.global_position.distance_to(player.global_position) < 10.0:
-			return true
-	return false
+	var goal := pick_target()
+	if goal == null or player.energy.charge < 1.0:
+		return false
+	var to := Geo.to(player.global_position, goal.global_position)
+	var is_lined_up := to.length() < player.strength.reach() * 1.4 and player.get_forward().dot(to.normalized()) > 0.97
+	return not (player.full_draw.is_on_beat() and is_lined_up)
 
 
 ## Fights `target`. `to` leads from the player to it.

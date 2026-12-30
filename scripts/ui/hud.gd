@@ -257,7 +257,7 @@ func bind_boss(boss: Boss) -> void:
 	var refresh := func() -> void:
 		_boss_bar.value = boss.health
 		if in_parts:
-			_boss_bar_parts.show_parts(boss.bar_parts(), boss.bar_stage())
+			_boss_bar_parts.show_parts(boss.bar_parts(), boss.bar_stage(), boss.bar_targets())
 		_boss_label.text = boss.status_text()
 	refresh.call()
 	boss.status_changed.connect(refresh)

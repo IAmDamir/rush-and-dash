@@ -92,14 +92,6 @@ func _reshape(to: Vector3, duration: float) -> void:
 	_shape_tween.tween_property(player.visual, "scale", Vector3.ONE, duration).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-func hairpin_started() -> void:
-	_trail.begin_leg()
-	Sound.play(&"thrust", null, 0.0, 1.3)
-	Fx.ring(player, player.global_position, FULL_COLOR, 4.0, 0.25)
-	Fx.flash(player, player.global_position, Color(0.5, 0.95, 1.0), 4.0, 9.0, 0.25)
-	Game.shake(0.15)
-
-
 func dash_ended() -> void:
 	_trail.finish()
 	_set_bow_shock(0.0)
@@ -234,15 +226,6 @@ func prow_blocked() -> void:
 	MeshKit.flash(_iron_mat, player, PlayerHull.COLOR, 3.0, 0.25)
 
 
-## Overdraw: a piece of the hull burns up for this dash.
-func hull_paid(price: float) -> void:
-	Fx.number(player, player.global_position, price, Color(1.0, 0.45, 0.35))
-	Sound.play(&"tear", null, -8.0, 1.4)
-	Fx.burst(player, player.global_position, Color(1.0, 0.5, 0.3), 14, 10.0, 0.16)
-	Fx.flash(player, player.global_position, Color(1.0, 0.35, 0.2), 3.5, 8.0, 0.25)
-	flash_hull(Color(1.0, 0.4, 0.2))
-
-
 func flash_hull(color: Color) -> void:
 	MeshKit.flash(_hull_material, player, color, 2.5, 0.25)
 
@@ -276,8 +259,10 @@ func _current_state() -> StringName:
 		return _blink(&"charged", player.weapons.bolt_left, AbilityStates.ENDING)
 	if player.thrusters.is_ramming():
 		return &"ramming"
-	if player.dash.has_turned():
-		return &"hairpin"
+	if player.is_dashing and player.dash.is_drawn:
+		return &"drawn"
+	if player.full_draw.is_drawing:
+		return &"drawn" if player.full_draw.is_on_beat() else &"drawing"
 	if player.is_dashing and player.dash.is_primed:
 		return &"primed"
 	if player.thrusters.primed_left > 0.0:
@@ -286,6 +271,8 @@ func _current_state() -> StringName:
 		return _blink(&"timeless", Game.focus_left(), AbilityStates.ENDING_SHORT)
 	if player.hull.health <= player.hull.max_health * 0.25:
 		return &"failing"
+	if player.hull.has_blood_price():
+		return &"bloodied"
 	if player.reflexes.adrenaline >= 3.0:
 		return _blink(&"haste", player.reflexes.adrenaline_left, AbilityStates.ENDING)
 	if player.broadside.rows > 0 or player.magazine.held > 0:

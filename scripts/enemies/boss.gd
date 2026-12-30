@@ -41,6 +41,11 @@ func bar_stage() -> int:
 	return 0
 
 
+## Override: for every part of its stage, whether a dash can still hit it in this opening.
+func bar_targets() -> Array[bool]:
+	return []
+
+
 # --- Weak points --------------------------------------------------------------------------------
 
 ## Indexes that can be damaged right now.
@@ -64,6 +69,11 @@ func point_radius(_i: int) -> float:
 ## Damage multiplier for a dash landing on a weak point right now.
 func point_bonus(_i: int) -> float:
 	return 1.0
+
+
+## Override: the most a hit on weak point `_i` can take off right now.
+func most_damage(_i: int) -> float:
+	return INF
 
 
 ## The player starts a dash.

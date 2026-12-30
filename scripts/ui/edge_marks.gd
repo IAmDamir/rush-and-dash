@@ -11,6 +11,7 @@ const SHIP_ICONS := {&"gunboat": &"gunboat", &"mine_layer": &"mines", &"tether_s
 	&"shield_frigate": &"frigate", &"heavy_cruiser": &"cruiser"}
 const CALM := Color(1.0, 0.62, 0.4)
 const FIRING := Color(1.0, 0.22, 0.16)
+const BLUE := StateLook.DASH_BLUE
 const PLATE := Color(0.03, 0.05, 0.1, 0.78)
 
 var player: Player
@@ -33,6 +34,8 @@ func _draw() -> void:
 		for e in Enemy.alive(self):
 			if e.is_marked_offscreen() and e.data != null:
 				_mark(cam, e, seen)
+			for a in e.arrivals():
+				_arrival(cam, a)
 	for id: int in _icons.keys():
 		if not seen.has(id):
 			(_icons[id] as Icon).queue_free()
@@ -58,7 +61,7 @@ func _mark(cam: Camera3D, e: Enemy, seen: Dictionary) -> void:
 	var icon_id: StringName = SHIP_ICONS.get(e.data.id, &"")
 	if icon_id == &"":
 		var big := e.is_in_group("boss")
-		_arrow(at, way, 15.0 if big else 8.0, FIRING if big else Color(color, 0.85))
+		_arrow(at, way, (20.0 if e.shows_blue() else 15.0) if big else 8.0, BLUE if e.shows_blue() else (FIRING if big else Color(color, 0.85)))
 		return
 	var id := e.get_instance_id()
 	seen[id] = true
@@ -73,6 +76,31 @@ func _mark(cam: Camera3D, e: Enemy, seen: Dictionary) -> void:
 	_arrow(at + way * (r + 7.0), way, 9.0 if firing else 7.0, color)
 	icon.size = Vector2(SIDE, SIDE)
 	icon.position = at - icon.size * 0.5
+
+
+## Three arrows running into the picture where an attack will come in from, the way it will go.
+func _arrival(cam: Camera3D, a: Dictionary) -> void:
+	var from: Vector3 = a.at
+	var dir: Vector3 = a.dir
+	var frame := get_viewport_rect().grow(-INSET)
+	# The first point of its way that is inside the picture.
+	for i in 40:
+		var p := from + dir * float(i) * 1.5
+		if cam.is_position_behind(p):
+			continue
+		var at := cam.unproject_position(p)
+		if not frame.has_point(at):
+			continue
+		if i == 0:
+			return   # it starts inside the picture: the arrows on its lane are enough
+		var way := (cam.unproject_position(p + dir) - at).normalized()
+		if at.y < CORNER.y and at.x > frame.end.x + INSET - CORNER.x:
+			at += way * 90.0
+		var color := BLUE if a.blue else FIRING
+		for k in 3:
+			var lit := 0.35 + 0.65 * (0.5 + 0.5 * sin(Game.time * 14.0 - float(k) * 1.6))
+			_arrow(at + way * 30.0 * float(k), way, 23.0, Color(color, lit))
+		return
 
 
 func _arrow(at: Vector2, way: Vector2, r: float, color: Color) -> void:

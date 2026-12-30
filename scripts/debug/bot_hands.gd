@@ -17,14 +17,12 @@ func thrust() -> void:
 
 
 func can_dash() -> bool:
-	# It only spends hull while it has plenty.
-	var pays := player.dash.can_overdraw() and player.hull.health > player.hull.max_health * 0.6
-	return (player.energy.charge >= 1.0 or pays) and not player.is_dashing
+	return player.energy.charge >= 1.0 and not player.is_dashing
 
 
 ## Lets go of the dash button, unless it is worth holding.
 func let_go_of_dash(hold: bool) -> void:
-	if _dash_held and not (player.is_dashing and hold):
+	if _dash_held and not hold:
 		Input.action_release("dash")
 		_dash_held = false
 
@@ -71,6 +69,31 @@ func avoid_hazards() -> Vector3:
 		if beam.mode != EnergyBeam.Mode.OFF:
 			push += repel(beam.closest(player.global_position), 3.4) * 2.0
 	return push
+
+
+## Of the two ways along `way`, the one the ship is already flying.
+func keep_going(way: Vector3) -> Vector3:
+	var speed := player.velocity.dot(way)
+	return way * (signf(speed) if absf(speed) > 1.5 else side)
+
+
+## Steps aside from shots about to hit. Like a person it only minds the few that come soonest.
+func avoid_shots() -> Vector3:
+	var push := Vector3.ZERO
+	for n in get_tree().get_nodes_in_group("enemy_bullets"):
+		var shot := n as EnemyBullet
+		var off := Geo.to(shot.global_position, player.global_position)
+		var speed := shot.velocity.length()
+		if speed < 0.1 or off.length() > speed * 0.85:
+			continue
+		var way := shot.velocity / speed
+		var ahead := off.dot(way)
+		var aside := off - way * ahead
+		if ahead < 0.0 or aside.length() > 1.7:
+			continue
+		var out := aside.normalized() if aside.length() > 0.5 else keep_going(Geo.right_of(way))
+		push += out * (1.2 - ahead / (speed * 0.85))
+	return push.limit_length(1.6)
 
 
 func repel(from: Vector3, reach: float) -> Vector3:

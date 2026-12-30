@@ -4,6 +4,7 @@ extends MeshInstance3D
 ## only one place to be: inside. It is spun from the triangle outward, and harmless until it is
 ## complete. Then it waits a moment for a player who is still outside.
 
+const SHADER: Shader = preload("res://shaders/burning_web.gdshader")
 const SPIN_TIME := 1.1          ## seconds to spin it
 const PATIENCE := 1.5           ## seconds it waits for a player outside
 const GRACE := 0.45             ## seconds outside before it burns
@@ -31,7 +32,7 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mesh = _im
 	_mat = ShaderMaterial.new()
-	_mat.shader = preload("res://shaders/burning_web.gdshader")
+	_mat.shader = SHADER
 	_mat.set_shader_parameter("tint", Weaver.THREAD)
 	visible = false
 

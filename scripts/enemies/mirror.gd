@@ -58,7 +58,6 @@ var _chevrons: Array[Node3D] = []
 
 func _init() -> void:
 	color = TINT
-	core_health = 360.0
 	run_time = 1.8
 	run_gap = 1.35
 	far_view = 1.2
@@ -91,7 +90,10 @@ func _build_visual() -> void:
 			_glow_mats.append(mat)
 	for part in BossMeshes.build_mirror_parts(visual, hull_length, hull_width, hull_height, TINT):
 		var heart := parts.list.size() == Part.HEART
-		parts.add(visual, part.pos, 1.45 if heart else 1.15, core_health if heart else part_health, part.nodes, part.glow, 2.1)
+		if heart:
+			parts.add_core(visual, part.pos, 1.45, core_health, part.glow, 2.1, 0.8)
+		else:
+			parts.add(visual, part.pos, 1.15, part_health, part.nodes, part.glow, 2.1)
 	for k in 4:
 		_chevrons.append(BossMeshes.guard_chevron(visual, -hull_length * 0.5 - 0.5 - 0.85 * k, 0.85))
 
@@ -99,7 +101,7 @@ func _build_visual() -> void:
 # --- What the player and HUD ask ----------------------------------------------------------------
 
 func stages() -> Array:
-	return [[Part.WING_L, Part.WING_R, Part.TAIL], [Part.CRYSTAL_A, Part.CRYSTAL_B, Part.CRYSTAL_C], [Part.HEART]]
+	return [[Part.WING_L, Part.WING_R, Part.TAIL], [Part.CRYSTAL_A, Part.CRYSTAL_B, Part.CRYSTAL_C], [Part.HEART, Part.HEART + 1, Part.HEART + 2]]
 
 
 func hit_radius() -> float:
@@ -134,10 +136,8 @@ func has_power(type: int) -> bool:
 
 func current_look() -> StringName:
 	if mode == Mode.FIGHT and state == State.AIM or state == State.DASH and mode == Mode.FIGHT:
-		var player := Game.player as Player
-		if is_instance_valid(player) and clash_now(player):
-			return &"dash_now"
-		return &"charging"
+		var blue := blue_look()
+		return blue if blue != &"" else &"charging"
 	return super.current_look()
 
 
@@ -348,8 +348,12 @@ func _shoot(from: Vector3, dir: Vector3, speed: float) -> void:
 	guns.fire(Geo.flat(from) + Geo.flat(dir).normalized() * 2.5, dir, speed, 8.0)
 
 
+func clash_ready(_player: Player) -> bool:
+	return mode == Mode.FIGHT and (state == State.AIM and _state_left <= lock_time or state == State.DASH and not _met)
+
+
 func clash_now(player: Player) -> bool:
-	if mode != Mode.FIGHT or (state != State.AIM or _state_left > lock_time) and (state != State.DASH or _met):
+	if not clash_ready(player):
 		return false
 	var f := _forward()
 	var rel := Geo.flat(player.global_position - _tip())
@@ -467,7 +471,7 @@ func _show(_delta: float) -> void:
 	_lane.visible = false
 	if mode == Mode.FIGHT and is_instance_valid(player) and (state == State.AIM or state == State.DASH):
 		var left := dash_speed * (dash_time if state == State.AIM else maxf(_state_left, 0.0))
-		_lane.lay(_tip(), _forward(), maxf(left, 0.5), hull_width + 0.4, _state_left <= lock_time, 1.0 if clash_now(player) else 0.0)
+		_lane.lay(_tip(), _forward(), maxf(left, 0.5), hull_width + 0.4, _state_left <= lock_time, blue_lane(player))
 	for m in _glow_mats:
 		m.albedo_color = TINT * (1.9 if state == State.DASH else 1.25) * maxf(power.level, 0.14)
 

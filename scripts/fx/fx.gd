@@ -5,7 +5,7 @@ extends RefCounted
 const RING: Shader = preload("res://shaders/shock_ring.gdshader")
 const SLASH: Shader = preload("res://shaders/slash.gdshader")
 
-static var _debris_mesh: BoxMesh = null
+static var _shard_mesh: ArrayMesh = null
 static var _spark_mesh: BoxMesh = null
 
 ## Active light flashes, read by EnvLighting to light the grid and the cloud sea.
@@ -41,16 +41,35 @@ static func _add(from: Node, node: Node3D, pos: Variant = null) -> void:
 	world.add_child(node)
 
 
-## Burst of glowing debris cubes.
+## A flat triangle that lies on the plane the ships fly on: what everything here breaks into.
+static func shard_mesh() -> ArrayMesh:
+	if _shard_mesh == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for p: Vector3 in [Vector3(0.0, 0.0, -1.0), Vector3(0.62, 0.0, 0.62), Vector3(-0.62, 0.0, 0.62)]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(p)
+		_shard_mesh = st.commit()
+	return _shard_mesh
+
+
+## Burst of glowing shards.
 static func burst(from: Node, pos: Vector3, color: Color, amount: int = 24, speed: float = 12.0, size: float = 0.22) -> void:
-	if _debris_mesh == null:
-		_debris_mesh = BoxMesh.new()
-		_debris_mesh.size = Vector3.ONE
+	_scatter(from, pos, MeshKit.glow(color, 2.0), amount, speed, size, 0.6)
+
+
+## A ship breaks up: big plates of its own color that spin away and shrink.
+static func wreckage(from: Node, pos: Vector3, color: Color, amount: int, speed: float, size: float) -> void:
+	_scatter(from, pos, MeshKit.glow(color, 0.95), amount, speed, size, 1.1)
+	_scatter(from, pos, MeshKit.glow(color.lerp(Color.WHITE, 0.25), 1.1), ceili(amount * 0.5), speed * 0.7, size * 0.6, 0.9)
+
+
+static func _scatter(from: Node, pos: Vector3, mat: Material, amount: int, speed: float, size: float, lifetime: float) -> void:
 	var p := CPUParticles3D.new()
-	p.mesh = _debris_mesh
-	p.material_override = MeshKit.glow(color, 2.0)
+	p.mesh = shard_mesh()
+	p.material_override = mat
 	p.amount = amount
-	p.lifetime = 0.6
+	p.lifetime = lifetime
 	p.one_shot = true
 	p.explosiveness = 1.0
 	p.direction = Vector3(0, 0.3, 0)
@@ -59,10 +78,12 @@ static func burst(from: Node, pos: Vector3, color: Color, amount: int = 24, spee
 	p.gravity = Vector3.ZERO
 	p.initial_velocity_min = speed * 0.4
 	p.initial_velocity_max = speed
-	p.damping_min = speed * 1.2
-	p.damping_max = speed * 1.8
-	p.angular_velocity_min = -360.0
-	p.angular_velocity_max = 360.0
+	p.damping_min = speed * 0.72 / lifetime
+	p.damping_max = speed * 1.08 / lifetime
+	p.set_particle_flag(CPUParticles3D.PARTICLE_FLAG_ROTATE_Y, true)
+	p.angle_max = 360.0
+	p.angular_velocity_min = -500.0
+	p.angular_velocity_max = 500.0
 	p.scale_amount_min = size * 0.5
 	p.scale_amount_max = size * 1.4
 	var curve := Curve.new()

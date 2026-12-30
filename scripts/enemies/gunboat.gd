@@ -139,6 +139,7 @@ func _fire(dir: Vector3) -> void:
 	_mine = null
 	bullet.velocity = shot_dir * speed
 	bullet.damage = bullet_damage
+	bullet.shooter = self
 	get_tree().current_scene.add_child(bullet)
 	bullet.global_position = global_position + shot_dir * (hull_radius + 0.6)
 	bullet.reset_physics_interpolation()

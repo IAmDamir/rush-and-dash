@@ -1,13 +1,16 @@
 class_name Wyrm
 extends TornBoss
-## A pack of three short trains that hunt from beyond the edge of the arena.
-##  CLASH  They lunge across in marked lanes. Only one shows the blue light: dash into that one
-##         head-on. The jaws of the others bite.
-##  RUN    The train it hits derails, and its cars scatter over the floor. Dash from wreck to
-##         wreck; with the last car gone the engine lies open.
-##  Parts  Three cars (each fires to both sides as the train goes by) and the engine, per train.
-## Every stage costs it one train. Three come side by side. Two cross, and the light jumps from
-## one to the other. The last comes three times in a row and shows the light only once.
+## A pack of trains that hunt from beyond the edge of the arena.
+##  CLASH  They lunge across in marked lanes, a few times in a row. In one of those lunges one train
+##         shows the blue light: dash into that one head-on. The jaws of the others bite.
+##  RUN    The train it hits derails, and its cars scatter over the floor. Dash from wreck to wreck.
+##  Parts  Three cars and the engine, per train.
+## Every stage costs it one train. Those that lunge never shoot.
+##  1  Three side by side, then three that cross, and the light jumps from one to another. Two more
+##     run through the arena beside the player.
+##  2  Two cross, twice. Two more pass outside and fire rows of shots across the floor.
+##  3  The last one, burning, comes three times. One more fires from outside. Once it lies open
+##     every dash tears a part off: one good run ends it.
 ## Whoever only dodges sees the marked train run hot and stall now and then.
 
 const TRAINS := 3
@@ -17,16 +20,18 @@ const CAR_GAP := 4.1             ## meters between two cars
 const NOSE := 3.6                ## from the middle of an engine to the tips of its jaws
 const BEYOND := 13.0             ## how far outside the arena a lunge starts
 const HALF_WIDTH := 1.7
+const CLEAR := 6.0               ## the others pass the player at this distance while one is blue
+const PASSES := [2, 2, 3]        ## lunges in a row, by stage
+const LAST_HULL := 85.0          ## of each part of the last train: one dash
 
 enum State { REST, MARK, LUNGE }
 
-@export var mark_time: Array[float] = [1.7, 1.75, 1.35]     ## warning before a lunge, by stage
+@export var mark_time: Array[float] = [1.55, 1.7, 1.35]     ## warning before a lunge, by stage
 @export var lunge_speed: Array[float] = [34.0, 37.0, 41.0]
 @export var rest_time: Array[float] = [1.3, 1.0, 1.0]
-@export var lane_gap: float = 8.5
-@export var bite_damage: float = 14.0
+@export var lane_gap: float = 9.5
+@export var bite_damage: float = 16.0
 @export var clash_reach: float = 2.7
-@export var rally_haste: float = 0.12
 @export var dodges_to_stall: int = 2
 
 
@@ -41,7 +46,6 @@ class Train:
 	var delay: float = 0.0
 	var runs: bool = false             ## takes part in this lunge
 	var met: bool = false
-	var fired: int = 0
 	var shown: StringName = &""
 	var goals: Array[Vector3] = []
 	var spins: Array[float] = []
@@ -50,19 +54,22 @@ class Train:
 var state: State = State.REST
 var lit: Train = null            ## the one that shows the blue light
 var trains: Array[Train] = []
+var outriders: Array[WyrmOutrider] = []
 
 var _state_left: float = 1.5
 var _mark_total: float = 1.5
 var _dodged: int = 0
-var _in_row: int = 0             ## lunges of the last train since it rested
-var _blue_in_row: int = 0
+var _in_row: int = 0             ## lunges since it rested
+var _blue_in_row: int = 0        ## the one that shows the blue light
 var _fire_wait: float = 0.0
 var _scattered: bool = false
 var _leaving: bool = false
+var _last_torn: int = 0
 
 
 func _init() -> void:
-	core_health = 140.0
+	rallies = false
+	guard_layers = [1, 1, 2]
 	run_time = 1.8
 	run_gap = 1.25
 	stun_time = 2.8
@@ -78,6 +85,10 @@ func _ready() -> void:
 	for t in trains:
 		t.lane = WarningLane.put_on(self)
 		_put_away(t)
+	for i in 2:
+		var rider := WyrmOutrider.new()
+		add_child(rider)
+		outriders.append(rider)
 
 
 func _build_visual() -> void:
@@ -95,7 +106,7 @@ func _build_visual() -> void:
 			t.body.append(body)
 			t.goals.append(Vector3.ZERO)
 			t.spins.append(0.0)
-			parts.add(on, Vector3.ZERO, 1.6 if i == CARS else 1.35, core_health if i == CARS else part_health, [body], model.core_mat, 1.7)
+			parts.add(on, Vector3.ZERO, 1.6 if i == CARS else 1.35, LAST_HULL if k == TRAINS - 1 else part_health, [body], model.core_mat, 1.7)
 		for c in TRAINS:
 			t.chevrons.append(BossMeshes.guard_chevron(t.body[CARS], -2.75 - 0.75 * c, 0.75))
 		trains.append(t)
@@ -112,12 +123,19 @@ func prey() -> Train:
 	return trains[phase]
 
 
-## The engine lies open once its cars are gone.
-func exposed_points() -> Array[int]:
-	var out := super.exposed_points()
-	if out.size() > 1:
-		out.erase(phase * PER_TRAIN + CARS)
-	return out
+## The last train falls apart in one run.
+func share_a_hit() -> float:
+	return 1.0 if phase == TRAINS - 1 else hit_share
+
+
+## Its other wrecks are gone: the last dashes go through the one that is left.
+func wreck_points() -> Array[int]:
+	return [_last_torn]
+
+
+func _tear(i: int) -> void:
+	_last_torn = i
+	super._tear(i)
 
 
 func hit_radius() -> float:
@@ -145,7 +163,7 @@ func view_point() -> Vector3:
 	var player := Game.player as Player
 	if mode != Mode.FIGHT:
 		var at := prey().on[CARS].global_position
-		if mode == Mode.RUN and parts.target >= 0:
+		if lies_low() and parts.target >= 0:
 			at = point_position(parts.target)
 		return at.limit_length(Game.ARENA_RADIUS)
 	if not is_instance_valid(player):
@@ -160,11 +178,11 @@ func view_point() -> Vector3:
 
 
 func hint() -> String:
-	return "Only one of them shows blue lights: dash into it head-on"
+	return "Dodge the red trains, and dash head-on into the one that shows blue lights"
 
 
 func fight_text() -> String:
-	return ["THREE TRAINS  ·  DASH INTO THE BLUE ONE", "TWO TRAINS  ·  THE BLUE LIGHT JUMPS", "LAST TRAIN  ·  ONE LUNGE IN THREE IS BLUE"][phase]
+	return ["THREE TRAINS  ·  THE BLUE LIGHT JUMPS", "TWO TRAINS  ·  THE BLUE LIGHT JUMPS", "LAST TRAIN  ·  ONE LUNGE IN THREE IS BLUE"][phase]
 
 
 func current_look() -> StringName:
@@ -191,7 +209,7 @@ func _fight(delta: float, player: Player) -> void:
 	match state:
 		State.REST:
 			if _state_left <= 0.0:
-				_mark(player, false)
+				_mark(player)
 		State.MARK:
 			_aim(player)
 			if _state_left <= 0.0:
@@ -216,51 +234,62 @@ func _resume() -> void:
 	_enter(State.REST, rest_time[phase])
 
 
-## Thrown back: it turns around beyond the edge and comes straight back, alone.
-func _again() -> void:
-	var player := Game.player as Player
-	for t in trains:
-		_put_away(t)
-	_mark(player, true)
-
-
 ## Chooses the lanes of the next lunge.
-func _mark(player: Player, alone: bool) -> void:
-	_mark_total = 0.95 if alone else mark_time[phase]
-	lit = prey()
+func _mark(player: Player) -> void:
+	if _in_row == 0:
+		_blue_in_row = randi() % 3 if phase == 2 else PASSES[phase] - 1
+	var is_blue := _in_row == _blue_in_row
+	_mark_total = mark_time[phase] * (1.0 if _in_row == 0 or is_blue else 0.85)
 	var way := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
-	var places: Array[float] = [0.0]
+	var pack := trains.slice(phase)
 	var turn := 0.0
-	var pack: Array[Train] = [prey()]
-	if not alone and phase == 0:
-		places = [-lane_gap, 0.0, lane_gap]
-		places.shuffle()
-		pack = trains.duplicate()
-	elif not alone and phase == 1:
-		places = [0.0, 0.0]
-		turn = randf_range(1.2, 1.9) * (1.0 if randf() < 0.5 else -1.0)
-		pack = [trains[1], trains[2]]
-		if randf() < 0.65:
-			lit = trains[2]   # a feint: the light jumps over halfway through the warning
-	elif not alone:
-		if _in_row == 0:
-			_blue_in_row = randi() % 3
-		if _in_row != _blue_in_row:
-			lit = null
+	var gap := 0.0
+	if phase == 0 and not is_blue:
+		gap = lane_gap       # side by side
+	elif pack.size() > 1:
+		turn = randf_range(1.0, 1.6) * (1.0 if randf() < 0.5 else -1.0)
+	# Half of the time it is a feint: the light jumps over halfway through the warning.
+	lit = null
+	if is_blue:
+		lit = pack[-1] if pack.size() > 1 and randf() < 0.6 else prey()
+	var order: Array = range(pack.size())
+	order.shuffle()
 	for k in pack.size():
-		var t := pack[k]
+		var t: Train = pack[k]
 		t.runs = true
 		t.met = false
 		t.gone = 0.0
-		t.fired = 0
-		t.dir = way.rotated(Vector3.UP, turn * k)
-		t.delay = 0.0
-		t.goals[0] = Geo.right_of(t.dir) * places[k]   # its offset from the player
-	if pack.size() == 2:
-		pack[randi() % 2].delay = 0.4   # they cross one after the other
+		t.dir = way.rotated(Vector3.UP, turn * order[k])
+		t.delay = 0.4 * order[k] if turn != 0.0 else 0.0     # those that cross come one after the other
+		var aside: float = gap * (order[k] - 1)
+		if is_blue and t != lit:
+			aside = CLEAR * (1.0 if k % 2 == 0 else -1.0)   # nobody waits for the blue one in the lane of another
+		t.goals[0] = Geo.right_of(t.dir) * aside   # its offset from the player
+	_send_outriders(way, player)
 	_aim(player)
 	_enter(State.MARK, _mark_total)
 	Sound.play(&"warn")
+
+
+## The first stage: two through the arena, one on each side of the player, while the others cross.
+## Later: along the outside, in opposite directions. The last stage has only one left.
+func _send_outriders(way: Vector3, player: Player) -> void:
+	if outriders.any(func(o: WyrmOutrider) -> bool: return o.is_out):
+		return
+	if phase == 0:
+		if _in_row != _blue_in_row:
+			return
+		var across := way.rotated(Vector3.UP, randf_range(-0.4, 0.4))
+		var at := player.global_position.dot(Geo.right_of(across))
+		for i in 2:
+			var aside := at + (9.0 if i == 0 else -9.0) + randf_range(-1.5, 1.5)
+			if absf(aside) < Game.ARENA_RADIUS - 5.0:
+				outriders[i].flank(across if i == 0 else -across, aside if i == 0 else -aside, 1.1 + 0.5 * i)
+		return
+	var side := 1.0 if randf() < 0.5 else -1.0
+	var shift := randf() * outriders[0].column
+	for i in (2 if phase == 1 else 1):
+		outriders[i].curtain(way if i == 0 else -way, side, 0.35 * i, way, shift)
 
 
 ## Lanes follow the player for the first half of the warning, then stay.
@@ -281,7 +310,7 @@ func _aim(player: Player) -> void:
 
 
 func _lunge(delta: float, player: Player) -> void:
-	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
+	var speed := lunge_speed[phase]
 	var busy := false
 	for t in trains:
 		if not t.runs:
@@ -300,7 +329,6 @@ func _lunge(delta: float, player: Player) -> void:
 		_meet(t, player)
 		if mode != Mode.FIGHT:
 			return
-		_side_shots(t, player)
 		if phase == 2:
 			_drop_fire(t, delta)
 	if lit != null and lit.runs and not lit.met and _dodged >= dodges_to_stall and lit.gone > _length_of(lit) * 0.62:
@@ -313,10 +341,9 @@ func _lunge(delta: float, player: Player) -> void:
 func _after_lunge() -> void:
 	if lit != null:
 		_dodged += 1
-	rally = 0
-	if phase == 2 and _in_row < 2:
+	if _in_row < PASSES[phase] - 1:
 		_in_row += 1
-		_mark(Game.player as Player, false)
+		_mark(Game.player as Player)
 		return
 	_in_row = 0
 	lit = null
@@ -378,31 +405,10 @@ func _meet(t: Train, player: Player) -> void:
 	var off := player.global_position - head
 	var back := -off.dot(t.dir)
 	if absf(off.dot(side)) < HALF_WIDTH + 0.9 and back > -1.5 and back < NOSE * 2.0 + CAR_GAP * cars_left(t):
-		t.met = true
+		for o in trains:
+			o.met = true   # one bite a lunge: the shove must not end in the next jaws
 		player.take_damage(bite_damage, player.global_position)
 		player.apply_push(_aside(player, head, t.dir) * 22.0)
-
-
-## Every car that still runs fires to both sides as it goes by.
-func _side_shots(t: Train, player: Player) -> void:
-	if t.fired >= CARS or guns.is_quiet():
-		return
-	var i := t.fired
-	if not _has(t, i):
-		t.fired += 1
-		return
-	var at := t.on[i].global_position
-	var side := Geo.right_of(t.dir)
-	if (at - player.global_position).dot(t.dir) < -3.0 + 2.0 * i:
-		return
-	t.fired += 1
-	for s: float in [-1.0, 1.0]:
-		for k in 1 + mini(phase, 1):
-			var from := at + side * s * 2.2
-			if from.distance_to(player.global_position) < 5.0:
-				continue
-			guns.fire(from, side.rotated(Vector3.UP, (float(k) - mini(phase, 1) * 0.5) * 0.3) * s, 8.5, 7.0)
-	Sound.play(&"broadside", at, -8.0, 1.3)
 
 
 ## The last train burns: it leaves blasts in its lane.
@@ -424,18 +430,28 @@ func _stall() -> void:
 	Fx.burst(self, lit.on[CARS].global_position, Color(0.8, 0.8, 0.85), 30, 9.0, 0.3)
 	Sound.play(&"power_down", lit.on[CARS].global_position)
 	announced.emit("IT STALLS")
+	if phase == TRAINS - 1:
+		_set_guard(1)
 	_stun()
 
 
 func clash_now(player: Player) -> bool:
+	return clash_ready(player) and Geo.lateral(Geo.to(lit.from, player.global_position), lit.dir) <= clash_reach - 0.3
+
+
+func clash_point() -> Vector3:
+	return Geo.flat(lit.on[CARS].global_position if lit.on[CARS].visible else lit.from + lit.dir * BEYOND)
+
+
+func clash_ready(player: Player) -> bool:
 	if mode != Mode.FIGHT or state == State.REST or lit == null or lit.met:
 		return false
 	var rel := player.global_position - lit.from - lit.dir * (lit.gone + NOSE)
 	rel.y = 0.0
 	var gap := rel.dot(lit.dir) - player.hull_length * 0.5
-	if gap < 0.0 or (rel - lit.dir * rel.dot(lit.dir)).length() > clash_reach - 0.3:
+	if gap < 0.0:
 		return false
-	var speed := lunge_speed[phase] * (1.0 + rally_haste * rally)
+	var speed := lunge_speed[phase]
 	var wait := maxf(lit.delay, 0.0) + (_state_left if state == State.MARK else 0.0)
 	return wait + gap / speed < MIN_BLUE \
 		or wait <= 0.0 and gap < player.strength.reach() * (player.dash.speed + speed) / player.dash.speed * 0.92
@@ -460,6 +476,7 @@ func _on_open(player: Player) -> void:
 			if goal.length() < Game.ARENA_RADIUS - 4.0:
 				break
 			turn = -turn
+		t.on[i].visible = true
 		ahead = (goal - at).normalized()
 		turn = -turn
 		t.goals[i] = goal
@@ -516,7 +533,7 @@ func _show_guard() -> void:
 				t.chevrons[k].visible = k < guard
 
 
-func _show(_delta: float) -> void:
+func _show(delta: float) -> void:
 	var player := Game.player as Player
 	if not is_instance_valid(player):
 		return
@@ -525,17 +542,21 @@ func _show(_delta: float) -> void:
 		global_position = Vector3(spot.on[CARS].global_position.x, 0.0, spot.on[CARS].global_position.z)
 	elif mode == Mode.FIGHT and state != State.REST:
 		global_position = spot.from
-	var now := clash_now(player)
+	var blue := blue_look()
+	if blue == &"":
+		blue = &"dashable"
+	for rider in outriders:
+		rider.tick(delta, guns if mode == Mode.FIGHT else null, player)
 	for t in trains:
 		var look: StringName = &""
 		if mode == Mode.FIGHT and t.runs:
 			var len := _length_of(t) - t.gone - 6.0
 			if len > 0.5 and state != State.REST:
 				t.lane.lay(t.from + t.dir * t.gone, t.dir, len, HALF_WIDTH * 2.0 + 1.2,
-					state == State.LUNGE or _state_left < _mark_total * 0.45, (1.0 if now else 0.5) if t == lit else 0.0)
+					state == State.LUNGE or _state_left < _mark_total * 0.45, maxf(blue_lane(player), WarningLane.MARKED) if t == lit else 0.0)
 			else:
 				t.lane.visible = false
-			look = (&"dash_now" if now else &"dashable") if t == lit else &""
+			look = blue if t == lit else &""
 		elif mode != Mode.FIGHT:
 			t.lane.visible = false
 			look = super.current_look() if t == prey() else &""
@@ -544,10 +565,13 @@ func _show(_delta: float) -> void:
 			for i in PER_TRAIN:
 				if _has(t, i):
 					StateLook.apply(t.body[i], look)
-		# The lights themselves: blue on the marked one, dark on the others.
+		# The lights themselves: blue on the marked one, dark on the others. No rings on a train that
+		# lunges: they would tell where the light jumps to.
 		for i in PER_TRAIN:
-			var blue := t == lit and mode == Mode.FIGHT and state != State.REST
-			parts.list[trains.find(t) * PER_TRAIN + i].lit = Color(0.5, 2.2, 3.2) if blue else Color(1.5, 0.6, 0.2)
+			if mode == Mode.FIGHT:
+				parts.list[trains.find(t) * PER_TRAIN + i].ring.visible = false
+			var is_lit := t == lit and mode == Mode.FIGHT and state != State.REST
+			parts.list[trains.find(t) * PER_TRAIN + i].lit = Color(0.5, 2.2, 3.2) if is_lit else Color(1.5, 0.6, 0.2)
 
 
 func _on_dying() -> void:
@@ -556,6 +580,20 @@ func _on_dying() -> void:
 		t.lane.visible = false
 
 
-## The lanes on the ground already show where a train comes from.
+## Its arrivals have arrows of their own.
 func is_marked_offscreen() -> bool:
 	return false
+
+
+## Every train on its way in, from where, and which one takes a dash.
+func arrivals() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if mode != Mode.FIGHT or state == State.REST:
+		return out
+	for t in trains:
+		if t.runs and not t.met and t.gone < BEYOND + 4.0:
+			out.append({"at": t.from + t.dir * maxf(t.gone, BEYOND - 4.0), "dir": t.dir, "blue": t == lit})
+	for rider in outriders:
+		if not rider.arrival().is_empty():
+			out.append(rider.arrival())
+	return out
