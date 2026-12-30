@@ -4,13 +4,18 @@ extends Node3D
 ## A dash through it flies on, further and at full strength. A thrown ship is flung at the nearest
 ## other ship. Whoever just flies into it gets stuck for a moment: a dash or a thrust gets out.
 
-const LENGTH := 11.0
 const REST_DASH := 3.0         ## seconds it hangs loose after a dash
 const REST_SHIP := 0.8         ## and after a ship
-const DASH_SHARE := 0.6        ## how much further a dash through it flies
 const STUCK_SPEED := 4.5
 const STRANDS := 3
 const STEPS := 14
+
+var length: float = 11.0
+var way: Vector3 = Vector3.ZERO           ## along the web, any direction if left empty
+var dash_share: float = 0.6               ## how much further a dash through it flies
+var holds_ships: bool = true              ## the player gets stuck in it
+var post_color: Color = StateLook.DASH_BLUE
+var post_size: float = 1.0
 
 var _along: Vector3
 var _normal: Vector3
@@ -35,16 +40,16 @@ func _ready() -> void:
 	add_to_group("glows")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var a := randf() * TAU
-	_along = Vector3(cos(a), 0.0, sin(a))
+	_along = way if way != Vector3.ZERO else Vector3(cos(a), 0.0, sin(a))
 	_normal = Geo.right_of(_along)
-	_mark = GroundMark.put_on(self, GroundMark.Kind.WEB, LENGTH * 0.5, _along)
-	_a = global_position - _along * LENGTH * 0.5
-	_b = global_position + _along * LENGTH * 0.5
-	_cap_mat = MeshKit.glow(StateLook.DASH_BLUE, 1.6)
+	_mark = GroundMark.put_on(self, GroundMark.Kind.WEB, length * 0.5, _along)
+	_a = global_position - _along * length * 0.5
+	_b = global_position + _along * length * 0.5
+	_cap_mat = MeshKit.glow(post_color, 1.6)
 	var steel := MeshKit.solid(Color(0.32, 0.4, 0.42))
 	for end: float in [-0.5, 0.5]:
 		for part: Array in [[0.5, 0.75, 0.5, -0.3, steel], [0.2, 0.32, 1.1, 0.4, steel], [0.32, 0.32, 0.22, 0.95, _cap_mat]]:
-			MeshKit.cylinder(self, part[0], part[1], part[2], _along * LENGTH * end + Vector3.UP * float(part[3]), part[4], 6)
+			MeshKit.cylinder(self, part[0] * post_size, part[1] * post_size, part[2], _along * length * end + Vector3.UP * float(part[3]), part[4], 6)
 	_mesh = ImmediateMesh.new()
 	_mat = StandardMaterial3D.new()
 	_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -72,7 +77,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 	if _removing or _rest > 0.0 or not _crosses(player.global_position - half, player.global_position + half):
 		return
 	_strike(player.global_position + half, dir, REST_DASH)
-	player.dash.sling(DASH_SHARE)
+	player.dash.sling(dash_share)
 	Fx.warp(player.global_position, 6.0, 1.4, 0.4)
 	Fx.ring(self, player.global_position, StateLook.DASH_BLUE, 4.5, 0.3)
 	Game.shake(0.25)
@@ -80,11 +85,17 @@ func on_dash(player: Player, dir: Vector3) -> void:
 
 func _strike(at: Vector3, dir: Vector3, rest: float) -> void:
 	_rest = rest
-	_at = clampf((at - _a).dot(_along) / LENGTH, 0.15, 0.85)
+	_at = clampf((at - _a).dot(_along) / length, 0.15, 0.85)
 	_pull_speed = 34.0 * (1.0 if dir.dot(_normal) >= 0.0 else -1.0)
 	Sound.play(&"cut", at, 0.0, 0.75)
 	Fx.burst(self, at, StateLook.DASH_BLUE, 14, 11.0, 0.13)
 	Fx.flash(self, at, StateLook.DASH_BLUE, 4.0, 8.0, 0.25)
+	_struck()
+
+
+## For webs that do something of their own when they are hit.
+func _struck() -> void:
+	pass
 
 
 func _physics_process(delta: float) -> void:
@@ -96,10 +107,10 @@ func _physics_process(delta: float) -> void:
 	if is_instance_valid(player) and not player.is_dead:
 		var at := player.global_position
 		if not player.is_dashing and not player.is_boosting:
-			_ready_now = _rest <= 0.0 and player.energy.charge >= 1.0 \
+			_ready_now = _rest <= 0.0 and player.energy.can_dash() \
 				and _crosses(at, at + player.aim.dash_way() * (player.strength.reach() + player.hull_length * 0.5))
 			var near := Geometry3D.get_closest_point_to_segment(Geo.flat(at), _a, _b)
-			if _rest <= 0.0 and near.distance_to(Geo.flat(at)) < 1.3:
+			if holds_ships and _rest <= 0.0 and near.distance_to(Geo.flat(at)) < 1.3:
 				player.velocity = player.velocity.move_toward(player.velocity.limit_length(STUCK_SPEED), 90.0 * delta)
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
@@ -125,7 +136,7 @@ func _process(delta: float) -> void:
 	_mark.heat = (0.35 if _rest > 0.0 else 1.0) + minf(absf(_pull) + absf(_pull_speed) * 0.05, 1.5)
 	var tint := StateLook.DASH_BLUE
 	_mat.albedo_color = Color(tint.r * bright * 1.4, tint.g * bright * 1.4, tint.b * bright * 1.4, 0.35 if _rest > 0.0 else 0.9)
-	_cap_mat.albedo_color = Color(tint.r, tint.g, tint.b) * (0.4 + bright)
+	_cap_mat.albedo_color = post_color * (0.4 + bright)
 	_mesh.clear_surfaces()
 	for k in STRANDS:
 		var lift := (float(k) - 1.0) * 0.45
@@ -142,7 +153,7 @@ func _sway(t: float) -> float:
 
 
 func _point(t: float, off: float) -> Vector3:
-	return _along * LENGTH * (t - 0.5) + _normal * off + Vector3.UP * 0.25
+	return _along * length * (t - 0.5) + _normal * off + Vector3.UP * 0.25
 
 
 func _strand(shape: Callable, width: float) -> void:
@@ -156,7 +167,7 @@ func _strand(shape: Callable, width: float) -> void:
 
 
 func _cross(t: float, from: float, to: float) -> void:
-	var w := 0.05 / LENGTH
+	var w := 0.05 / length
 	_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for v: Vector3 in [_point(t - w, from), _point(t + w, from), _point(t - w, to), _point(t + w, to)]:
 		_mesh.surface_add_vertex(v)

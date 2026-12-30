@@ -5,7 +5,7 @@ extends RefCounted
 ## will win). This file holds the kinds, the rules for what is offered, and the wave
 ## recipes of each kind.
 
-enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, EVENT, BOSS, MIRROR, WEAVER, FURNACE, WYRM, LODESTONE }
+enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, TRIAL, BOSS, MIRROR, WEAVER, FURNACE, WYRM, LODESTONE }
 
 const FIGHTS := [Kind.SWARM, Kind.ROCKS, Kind.MINES, Kind.HUNTERS, Kind.ARMOR, Kind.STORM]
 const STOPS := 6     ## stops in a sector; the last one is the boss
@@ -15,6 +15,7 @@ const TOTAL := STOPS * SECTORS   ## stops are counted 0..TOTAL-1 through the who
 const BOSSES := [[Kind.BOSS, Kind.MIRROR], [Kind.FURNACE, Kind.WYRM], [Kind.WEAVER, Kind.LODESTONE]]
 const TEACH_STOPS := 3      ## every fight of the first stops has rocks, so their blue light is learned early
 const TEACH_ROCKS := 3
+const TRIAL_BY := 3      ## the stop of a sector, 0-based, that offers a trial if none was flown yet
 const JET_FROM := 2   ## the first fights of a run have no sector hazard
 
 const INFO := {
@@ -34,20 +35,20 @@ const INFO := {
 		"desc": "Spend scrap on upgrades. No fight."},
 	Kind.REPAIR: {"name": "REPAIR DOCK", "color": Color(0.5, 1.0, 0.6), "min_stop": 1,
 		"desc": "Repair 60%, add max hull or raise a card to II. No fight."},
-	Kind.EVENT: {"name": "UNKNOWN SIGNAL", "color": Color(0.8, 0.6, 1.0), "min_stop": 1,
-		"desc": "A deal, or trouble."},
-	Kind.BOSS: {"name": "DREADNOUGHT", "color": Color(1.0, 0.3, 0.25), "min_stop": 7,
+	Kind.TRIAL: {"name": "TRIAL", "color": Color(0.8, 0.6, 1.0), "min_stop": 1,
+		"desc": "A short test of skill. Nothing takes hull."},
+	Kind.BOSS: {"name": "DREADNOUGHT", "color": Color(1.0, 0.3, 0.25), "min_stop": 7, "trophy": &"crossfire",
 		"desc": "Dash into its charge head-on, then tear it apart."},
-	Kind.MIRROR: {"name": "THE MIRROR", "color": Color(1.0, 0.4, 0.8), "min_stop": 7,
+	Kind.MIRROR: {"name": "THE MIRROR", "color": Color(1.0, 0.4, 0.8), "min_stop": 7, "trophy": &"dash_row",
 		"desc": "Your own ship. Meet its dash head-on, then chase it down."},
 	Kind.WEAVER: {"name": "THE WEAVER", "color": Color(1.0, 0.36, 0.5), "min_stop": 7,
-		"desc": "Let its beams close in, and cut out at the last moment."},
-	Kind.FURNACE: {"name": "THE FURNACE", "color": Color(1.0, 0.55, 0.25), "min_stop": 7,
-		"desc": "Dash in through a gap just as its fire bursts."},
-	Kind.WYRM: {"name": "THE WYRMS", "color": Color(1.0, 0.72, 0.3), "min_stop": 7,
-		"desc": "A pack that lunges from the dark. Dash into the blue one."},
+		"desc": "Destroy its escort, then cut out of its closing beams at the last moment."},
+	Kind.FURNACE: {"name": "THE FURNACE", "color": Color(1.0, 0.55, 0.25), "min_stop": 7, "trophy": &"backdraft",
+		"desc": "Dash in where it has no armor, just as its fire bursts."},
+	Kind.WYRM: {"name": "THE WYRMS", "color": Color(1.0, 0.72, 0.3), "min_stop": 7, "trophy": &"long_body",
+		"desc": "A pack that lunges from the dark. Dash into the blue one, it always comes last."},
 	Kind.LODESTONE: {"name": "THE LODESTONE", "color": Color(0.75, 0.62, 1.0), "min_stop": 7,
-		"desc": "Dash its rocks back at it, then fight your way in."},
+		"desc": "Destroy its escort, then dash its rocks back at it."},
 }
 
 const SC := SpawnGroup.Formation.SCATTERED
@@ -238,8 +239,21 @@ static func is_boss(kind: int) -> bool:
 	return BOSSES.any(func(pool: Array) -> bool: return kind in pool)
 
 
+## The upgrade a boss leaves behind, or "". Those of the last sector end the run.
+static func trophy(kind: int) -> StringName:
+	return INFO[kind].get("trophy", &"")
+
+
+## The boss that leaves an upgrade behind, by name.
+static func trophy_from(id: StringName) -> String:
+	for kind: int in INFO:
+		if trophy(kind) == id:
+			return INFO[kind].name
+	return ""
+
+
 static func is_service(kind: int) -> bool:
-	return kind in [Kind.SHOP, Kind.REPAIR, Kind.EVENT]
+	return kind in [Kind.SHOP, Kind.REPAIR]
 
 
 ## The choices for a stop (0-based). `history` holds the stops already visited.
@@ -266,13 +280,17 @@ static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGener
 	# From the fourth stop on, one of the fights is often an elite version.
 	if stop >= 3 and rng.randf() < 0.7:
 		out[rng.randi() % out.size()].elite = true
-	# A stop without a fight, but never two of those in a row (except before the boss).
+	# A stop without a fight, but never two of those in a row (except before the boss). A trial takes
+	# its place until one was flown in this sector, and the fourth stop has one for sure.
+	var had_trial := history.any(func(h: Dictionary) -> bool:
+		return h.kind == Kind.TRIAL and sector_of(int(h.stop)) == sector_of(stop))
 	if last_stop:
 		out.append({"kind": Kind.SHOP, "elite": false, "reward": -1})
 		out.append({"kind": Kind.REPAIR, "elite": false, "reward": -1})
-	elif stop >= 1 and (last_kind < 0 or is_fight(last_kind)):
-		var service: int = [Kind.SHOP, Kind.REPAIR, Kind.EVENT][rng.randi() % 3]
-		out.append({"kind": service, "elite": false, "reward": -1})
+	elif stop >= 1 and not had_trial and (local_stop(stop) == TRIAL_BY or rng.randf() < 0.5):
+		out.append({"kind": Kind.TRIAL, "elite": false, "reward": -1})   # RunState says which
+	elif stop >= 1 and not is_service(last_kind):
+		out.append({"kind": [Kind.SHOP, Kind.REPAIR][rng.randi() % 2], "elite": false, "reward": -1})
 	return out
 
 

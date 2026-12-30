@@ -74,7 +74,7 @@ func _targets(struck: Enemy) -> Array[Enemy]:
 	var out: Array[Enemy] = []
 	var at := player.global_position
 	for e in Enemy.alive(self):
-		if e != struck and Geo.to(at, e.global_position).length() < RANGE:
+		if e != struck and e.can_be_hurt() and Geo.to(at, e.global_position).length() < RANGE:
 			out.append(e)
 	out.sort_custom(func(a: Enemy, b: Enemy) -> bool:
 		return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))

@@ -8,7 +8,7 @@ func update(player: Player) -> void:
 	var cam := Game.camera as FollowCamera
 	if cam == null:
 		return
-	var to := Geo.to(player.global_position, boss.view_point())
+	var to := Geo.to(player.global_position, boss.frame_point())
 	var near := boss.lies_low() or boss.mode == TornBoss.Mode.BREAKING
 	cam.frame_offset = (to * (0.35 if near else 0.45)).limit_length(5.0 if near else 11.0)
 	cam.view_scale = 1.05 if near else boss.far_view

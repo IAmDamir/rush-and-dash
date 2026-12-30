@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=30 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scripts/player/player_aim.gd" id="2_player_aim"]
@@ -23,12 +23,16 @@
 [ext_resource type="Script" path="res://scripts/player/ship_gear.gd" id="21_ship_gear"]
 [ext_resource type="Script" path="res://scripts/player/ship_core.gd" id="22_ship_core"]
 [ext_resource type="Script" path="res://scripts/player/magazine.gd" id="23_magazine"]
-[ext_resource type="Script" path="res://scripts/player/broadside.gd" id="24_broadside"]
 [ext_resource type="Script" path="res://scripts/player/drone_bay.gd" id="25_drone_bay"]
 [ext_resource type="Script" path="res://scripts/player/full_draw.gd" id="26_full_draw"]
 [ext_resource type="Script" path="res://scripts/player/crosscut.gd" id="27_crosscut"]
 [ext_resource type="Script" path="res://scripts/player/held_breath.gd" id="28_held_breath"]
 [ext_resource type="Script" path="res://scripts/player/turncoat.gd" id="29_turncoat"]
+[ext_resource type="Script" path="res://scripts/player/phantom_dash.gd" id="30_phantom_dash"]
+[ext_resource type="Script" path="res://scripts/player/dash_row.gd" id="31_dash_row"]
+[ext_resource type="Script" path="res://scripts/player/backdraft.gd" id="32_backdraft"]
+[ext_resource type="Script" path="res://scripts/player/long_body.gd" id="33_long_body"]
+[ext_resource type="Script" path="res://scripts/player/tripwires.gd" id="34_tripwires"]
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -106,9 +110,6 @@ script = ExtResource("22_ship_core")
 [node name="Magazine" type="Node" parent="."]
 script = ExtResource("23_magazine")
 
-[node name="Broadside" type="Node" parent="."]
-script = ExtResource("24_broadside")
-
 [node name="DroneBay" type="Node" parent="."]
 script = ExtResource("25_drone_bay")
 
@@ -123,3 +124,18 @@ script = ExtResource("28_held_breath")
 
 [node name="Turncoat" type="Node" parent="."]
 script = ExtResource("29_turncoat")
+
+[node name="PhantomDash" type="Node" parent="."]
+script = ExtResource("30_phantom_dash")
+
+[node name="DashRow" type="Node" parent="."]
+script = ExtResource("31_dash_row")
+
+[node name="Backdraft" type="Node" parent="."]
+script = ExtResource("32_backdraft")
+
+[node name="LongBody" type="Node" parent="."]
+script = ExtResource("33_long_body")
+
+[node name="Tripwires" type="Node" parent="."]
+script = ExtResource("34_tripwires")

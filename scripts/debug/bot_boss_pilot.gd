@@ -100,7 +100,7 @@ func _dash_on_blue(boss: TornBoss) -> void:
 		hands.dash()
 
 
-## The Dreadnought: stand in its lane and dash into the charge, then go from part to part.
+## The Dreadnought: step out of its lanes, and dash into the charge whose lane turns blue.
 ## Like a person it sometimes gets the moment wrong (--no-clash: it only ever dodges,
 ## --sure-clash: it never misses the moment).
 func _dreadnought(boss: Dreadnought) -> void:
@@ -116,8 +116,6 @@ func _dreadnought(boss: Dreadnought) -> void:
 	if charging and boss.state == Dreadnought.State.AIM and not _clash_planned:
 		_clash_planned = true
 		_clash_try = not _never and player.energy.charge >= 0.7
-		# Gap between bow and prow at which it will dash; the good ones are about 3 to 14 m.
-		_clash_gap = 9.0 if _sure else clampf(randfn(8.5, 5.0), 0.5, 24.0)
 	elif not charging:
 		_clash_planned = false
 	if charging:
@@ -126,12 +124,12 @@ func _dreadnought(boss: Dreadnought) -> void:
 		var rel := Geo.to(bow, player.global_position)
 		var off := rel - f * rel.dot(f)
 		player.aim.override = bow - f * 4.0
-		if _clash_try and rel.dot(f) > 0.0:
+		if _clash_try and boss.clash_ready(player):
 			if off.length() > 0.6:
 				move = -off.normalized()
-			var gap := rel.dot(f) - tip
-			if boss.state == Dreadnought.State.CHARGE and gap <= _clash_gap and can_dash and off.length() < 3.5:
-				hands.dash()
+			_dash_on_blue(boss)
+		elif boss.state == Dreadnought.State.AIM and boss._state_left > boss._lock_time:
+			move = Geo.right_of(f) * hands.side * 0.5   # nobody knows yet which one it is
 		elif rel.dot(f) > 0.0 and off.length() < 7.5:
 			move = off.normalized() if off.length() > 0.3 else Geo.right_of(f)
 	else:
@@ -173,7 +171,7 @@ func _dreadnought(boss: Dreadnought) -> void:
 		hands.move(move.normalized())
 
 
-## The Mirror: stand in its lane and meet the dash, or step out of it.
+## The Mirror: step out of its lanes, and meet the dash whose lane turns blue.
 func _mirror(m: Mirror) -> void:
 	var rel := Geo.to(m.global_position, player.global_position)
 	var attack := m.mode == TornBoss.Mode.FIGHT and (m.state == Mirror.State.AIM or m.state == Mirror.State.DASH)
@@ -187,10 +185,10 @@ func _mirror(m: Mirror) -> void:
 	if attack:
 		var f := -m.global_basis.z
 		var off := rel - f * rel.dot(f)
-		if _clash_try:
+		if _clash_try and m.clash_ready(player):
 			move = -off.normalized() if off.length() > 0.7 else Vector3.ZERO
 			_dash_on_blue(m)
-		elif off.length() < 4.0:
+		elif off.length() < 4.6 and rel.dot(f) > -2.0:
 			move = off.normalized() if off.length() > 0.3 else Geo.right_of(f) * hands.side
 	hands.move_inside(move + hands.avoid_hazards() + hands.avoid_shots())
 
@@ -235,7 +233,7 @@ func _weaver(w: Weaver) -> void:
 	hands.move_inside(move)
 
 
-## The Furnace: wait in front of a gap and dash in as the fire bursts, or keep out of its lanes.
+## The Furnace: wait at an open side and dash in as the fire bursts, or keep out of its lanes.
 func _furnace(f: Furnace) -> void:
 	var rel := Geo.to(f.global_position, player.global_position)
 	var dist := rel.length()
@@ -246,10 +244,10 @@ func _furnace(f: Furnace) -> void:
 	player.aim.override = f.global_position
 	var move := -out if dist > 14.0 else (out if dist < 10.0 else Geo.right_of(out) * hands.side * 0.6)
 	if stoking or dragging or f.mode == TornBoss.Mode.FIGHT and f.state == Furnace.State.FLARE:
-		var best := f.gap_dir(0)
-		for i in Furnace.PLATES:
-			if f.gap_dir(i).dot(out) > best.dot(out):
-				best = f.gap_dir(i)
+		var best := f.side_dir(0)
+		for i in (Furnace.PLATES if dragging else Furnace.SIDES):   # embers fly where the plates were
+			if f.is_side_open(i) and f.side_dir(i).dot(out) > best.dot(out):
+				best = f.side_dir(i)
 		var spot := f.global_position + best * 10.5
 		if _clash_try and stoking:
 			var to := Geo.to(player.global_position, spot)
@@ -259,7 +257,8 @@ func _furnace(f: Furnace) -> void:
 				move += out
 			_dash_on_blue(f)
 		elif dragging:
-			# No embers fly out of the gaps: stay in front of the nearest one.
+			# No embers fly out of the gaps: stay in front of the nearest one, and turn with it.
+			best = best.rotated(Vector3.UP, -f._spin_now * 0.35)
 			var side := rel - best * rel.dot(best)
 			move = -side.normalized() if side.length() > 1.0 else Vector3.ZERO
 		else:
@@ -271,47 +270,47 @@ func _furnace(f: Furnace) -> void:
 	hands.move_inside(move + hands.avoid_hazards() * 1.5 + (Vector3.ZERO if stoking and _clash_try else hands.avoid_shots()))
 
 
-## The Lodestone: send its rocks back, or leave their lanes.
+## The Lodestone: send the boulder back, and leave the lanes of the red rocks.
 func _lodestone(b: Lodestone) -> void:
 	var at := player.global_position
 	var rel := Geo.to(b.global_position, at)
-	var hurls := b.mode == TornBoss.Mode.FIGHT and b.state == Lodestone.State.HURL
-	_plan_clash(hurls, 0.0)
+	var rally := b.mode == TornBoss.Mode.FIGHT and b.state == Lodestone.State.RALLY
+	_plan_clash(rally, 0.0)
 	var move := -rel.normalized() if rel.length() > 19.0 else (rel.normalized() if rel.length() < 14.0 else Geo.right_of(rel).normalized() * hands.side * 0.6)
 	if b.mode == TornBoss.Mode.FIGHT and b.state == Lodestone.State.SPREAD:
 		move = rel.normalized() if rel.length() < 24.0 else Vector3.ZERO
 	player.aim.override = b.global_position
-	var next: FloatingRock = null
+	var red: FloatingRock = null
 	for n in get_tree().get_nodes_in_group("rocks"):
 		var rock := n as FloatingRock
 		var off := Geo.to(at, rock.global_position)
+		if rock.is_boulder:
+			continue
 		if rock.hostile and rock.linear_velocity.dot(-off) > 0.0:
-			if next == null or off.length() < next.global_position.distance_to(at):
-				next = rock
+			if red == null or off.length() < red.global_position.distance_to(at):
+				red = rock
 		elif not rock.hostile and off.length() < rock.radius + 3.0:
 			move -= off.normalized() * 1.5
-	if next == null and not b._aimed.is_empty() and is_instance_valid(b._aimed[0].rock):
-		next = b._aimed[0].rock
-	var good: FloatingRock = null
-	for n in get_tree().get_nodes_in_group("rocks"):
-		var rock := n as FloatingRock
-		if not rock.slag and (rock.hostile or (rock.hot and rock.thrown_in < 2.0)):
-			good = rock
-	if good != null and _clash_try and player.energy.charge >= 1.0:
-		player.aim.override = good.global_position
+	var dir := red.linear_velocity.normalized() if red != null else Vector3.ZERO
+	if red == null and not b._aimed.is_empty() and is_instance_valid(b._aimed[0].rock):
+		red = b._aimed[0].rock
+		dir = b._aimed[0].dir
+	var ball := b._boulder if is_instance_valid(b._boulder) and not b._boulder.returned else null
+	var tries := ball != null and _clash_try and player.energy.charge >= 0.95
+	if tries:
+		player.aim.override = ball.global_position
 		_dash_on_blue(b)
-	if next != null and next.slag:
-		good = null   # dodge first
-	if next != null:
-		if good != null and _clash_try and player.energy.charge >= 1.0:
-			move = Vector3.ZERO
-		else:
-			var fly := next.linear_velocity.normalized() if next.hostile else (at - next.global_position).normalized()
-			var off := Geo.to(next.global_position, at)
-			off -= fly * off.dot(fly)
-			if off.length() < 4.0:
-				move = hands.keep_going(Geo.right_of(fly))   # it aims a little ahead: never turn back
-	hands.move_inside(move + (hands.avoid_shots() if good == null else Vector3.ZERO))
+	if red == null and ball != null and not tries:
+		red = ball
+		dir = b._boulder_dir
+	if red != null:
+		var off := Geo.to(red.global_position, at)
+		off -= dir * off.dot(dir)
+		if off.length() < red.radius + 2.6:
+			move = hands.keep_going(Geo.right_of(dir))   # it aims a little ahead: never turn back
+	elif tries:
+		move = Vector3.ZERO
+	hands.move_inside(move + (Vector3.ZERO if tries and red == null else hands.avoid_shots()))
 
 
 ## The Wyrm: into the lane of the marked train, out of the lanes of the others.
@@ -349,6 +348,9 @@ func _wyrm(w: Wyrm) -> void:
 					move += off.normalized() if off.length() > 0.3 else Geo.right_of(t.dir)
 	else:
 		player.aim.override = Vector3.ZERO
+	for coil in w.coils:
+		if coil.is_shown() and coil.aside_of(at).length() < 4.6:
+			move += coil.aside_of(at).normalized() * (0.7 if goal != null else 1.6)
 	for rider in w.outriders:
 		if rider.is_out and rider.bites and rider.aside_of(at).length() < 4.0:
 			move += rider.aside_of(at).normalized()

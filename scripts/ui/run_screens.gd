@@ -1,7 +1,7 @@
 class_name RunScreens
 extends CanvasLayer
 ## Between-stop screens of a run: upgrade pick, shop, repair dock,
-## events and the run-end screen. Built in code. The game is paused while one is open.
+## the prize of a trial and the run-end screen. Built in code. The game is paused while one is open.
 ## Each screen also knows how to choose by itself (auto_pick) for automated playtests.
 
 signal closed
@@ -122,7 +122,8 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	top.add_theme_constant_override("separation", 8)
 	top.add_child(Icon.upgrade(id, 42.0, enabled))
 	top.add_child(UiKit.label(Upgrades.TYPE_NAMES[inf.type], 14, color if enabled else DIM))
-	var tag := UiKit.label("RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
+	var origin := Encounters.trophy_from(id) if Upgrades.source(id) == "boss" else Upgrades.source(id).to_upper()
+	var tag := UiKit.label(origin if origin != "" else "RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
 	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	top.add_child(tag)
@@ -224,14 +225,21 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	var title := HBoxContainer.new()
 	title.alignment = BoxContainer.ALIGNMENT_CENTER
 	title.add_theme_constant_override("separation", 14)
-	title.add_child(UiKit.label(("ELITE " if offer.elite else "") + str(inf.name), 22, inf.color))
+	title.add_child(UiKit.label(("ELITE " if offer.elite else "") + (str(Trials.ALL[offer.trial].name) if offer.has("trial") else str(inf.name)), 22, inf.color))
 	if Encounters.has_sector_hazard(offer.kind, stop):
 		var place := Sectors.info(Encounters.sector_of(stop))
 		title.add_child(UiKit.label("+ " + str(place.hazard_name), 17, place.color))
 	if Encounters.is_fight(offer.kind):
 		title.add_child(UiKit.label("Threat " + str(Encounters.THREAT[Encounters.threat_level(stop)].name), 17, DIM))
 	_choice_info.add_child(title)
-	_choice_info.add_child(UiKit.rich(inf.desc, 16, TEXT, RARE, true))
+	_choice_info.add_child(UiKit.rich(Trials.ALL[offer.trial].goal if offer.has("trial") else inf.desc, 16, TEXT, RARE, true))
+	if offer.has("trial"):
+		var id: StringName = offer.prize
+		_choice_info.add_child(_prize_row(id, "Pass", player))
+		_choice_info.add_child(UiKit.label("Flawless, %s:  %s" % [Trials.ALL[offer.trial].flawless, Trials.flawless_prize(id, player.upgrades)], 15, RARE, true))
+	elif Encounters.trophy(offer.kind) != &"":
+		_choice_info.add_child(_prize_row(Encounters.trophy(offer.kind), "Leaves behind", player))
+		_choice_info.add_child(UiKit.label("Perfect hits on an open boss count as kills. Fire, blasts, crashes and thrown wrecks strain it until it buckles.", 15, DIM, true))
 	var reward: int = offer.reward
 	if reward < 0:
 		return
@@ -239,7 +247,7 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
 	row.add_child(TypeBadge.make(reward, 18.0))
-	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else ("n" if reward == Upgrades.Type.ARSENAL else ""), Upgrades.TYPE_NAMES[reward]]
+	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else "", Upgrades.TYPE_NAMES[reward]]
 	row.add_child(UiKit.label(win, 16, Upgrades.TYPE_COLORS[reward]))
 	row.add_child(UiKit.label(Upgrades.TYPE_PILLARS[reward], 15, DIM))
 	_choice_info.add_child(row)
@@ -247,6 +255,21 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 	var team := Encounters.teamwork(offer.kind, stop)
 	if team != "":
 		_choice_info.add_child(UiKit.label("They team up: " + team, 15, Color(1.0, 0.72, 0.6), true))
+
+
+## What a trial or a boss pays out: the card by name and what it does.
+func _prize_row(id: StringName, how: String, player: Player) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.label(how + ":", 16, DIM))
+	row.add_child(Icon.upgrade(id, 26.0))
+	row.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1), 17, Upgrades.TYPE_COLORS[Upgrades.type_of(id)]))
+	column.add_child(row)
+	column.add_child(UiKit.rich(Upgrades.describe(id, player.upgrades), 15, DIM, RARE, true))
+	return column
 
 
 ## The kinds of ships that can wait at the stop being chosen.
@@ -467,37 +490,21 @@ func _show_overhaul(player: Player, cards: Array[StringName], on_done: Callable)
 	(row.get_child(0) as Button).grab_focus.call_deferred()
 
 
-# --- Events -----------------------------------------------------------------------
+# --- The prize of a trial ----------------------------------------------------------
 
-## event = {title, text, options: [{label, desc, enabled: bool}]}; on_done(index).
-func show_event(event: Dictionary, on_done: Callable) -> void:
-	var box := _open(event.title)
-	var text := UiKit.label(event.text, 18, TEXT)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.custom_minimum_size = Vector2(620, 0)
-	box.add_child(text)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	box.add_child(row)
-	var first: Button = null
-	for i in event.options.size():
-		var o: Dictionary = event.options[i]
-		var b := _card(o.label, o.desc, "", Color(0.8, 0.6, 1.0), Vector2(300, 130), func() -> void:
-			close()
-			on_done.call(i), o.get("enabled", true))
-		row.add_child(b)
-		if first == null and o.get("enabled", true):
-			first = b
-	if first != null:
-		first.grab_focus.call_deferred()
-	_auto = func() -> void:
-		var pick := 0
-		for i in event.options.size():
-			if event.options[i].get("enabled", true):
-				pick = i
-				break
+func show_prize(title: String, id: StringName, player: Player, on_done: Callable) -> void:
+	var box := _open(title, "Your prize")
+	var take := func() -> void:
+		Sound.play(&"upgrade")
+		Upgrades.apply(player, id)
 		close()
-		on_done.call(pick)
+		on_done.call()
+	var card := _upgrade_card(id, player, "", take)
+	box.add_child(_centered(card))
+	box.add_child(_build_chips(player))
+	box.add_child(_centered(UiKit.button("Install", take)))
+	card.grab_focus.call_deferred()
+	_auto = take
 
 
 # --- Run end ---------------------------------------------------------------------

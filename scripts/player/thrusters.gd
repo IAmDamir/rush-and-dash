@@ -5,7 +5,6 @@ extends PlayerPart
 ##  Follow-Up      after a dash that hit, one thrust is free and time slows while it glides
 ##  Ramjet         holding the button keeps them burning: the ship can be steered, and be hit. Every
 ##                 PULSE of it counts as another thrust for everything a thrust sets up
-##  Running Start  a dash right after a thrust hits harder
 
 @export var speed: float = 34.0
 @export var duration: float = 0.18
@@ -17,7 +16,6 @@ extends PlayerPart
 var is_active: bool = false
 var direction: Vector3 = Vector3.BACK
 var follow_left: float = 0.0       ## Follow-Up: seconds in which a thrust is free
-var primed_left: float = 0.0       ## Running Start: seconds in which a dash still hits harder
 
 var _left: float = 0.0
 var _slip_left: float = 0.0
@@ -68,11 +66,9 @@ func _start(free: bool = false) -> void:
 
 ## Everything a thrust prepares for the next dash.
 func _set_up(goes_on: bool) -> void:
-	if player.has_upgrade(&"running_start") > 0:
-		primed_left = duration + Upgrades.PRIMED_TIME
 	player.passes.watch(direction, goes_on)
-	player.broadside.thrust_started()
 	player.bay.thrust_started()
+	player.tripwires.thrust_started()
 	player.reflexes.check_near_miss()
 
 
@@ -122,14 +118,11 @@ func pulse_share() -> float:
 	return 1.0 - _pulse_left / Upgrades.RAMJET_PULSE
 
 
-## A dash cancels them: sidestep, then ram. True if the dash comes soon enough for Running Start.
-func yield_to_dash() -> bool:
+## A dash cancels them: sidestep, then ram.
+func yield_to_dash() -> void:
 	is_active = false
-	var primed := primed_left > 0.0
-	primed_left = 0.0
 	follow_left = 0.0
 	_follow_pressed = false
-	return primed
 
 
 ## A dash hit something.
@@ -149,7 +142,6 @@ func after_speed() -> float:
 
 func tick(delta: float) -> void:
 	_slip_left = maxf(_slip_left - delta, 0.0)
-	primed_left = maxf(primed_left - delta, 0.0)
 	if not player.is_dashing:
 		follow_left = maxf(follow_left - delta, 0.0)
 

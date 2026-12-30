@@ -3,8 +3,9 @@ extends PlayerPart
 ## Shows on the ship what it is built from. Only a look: collecting one type gives nothing.
 ##  DASH     a bright blade along the prow
 ##  REFLEX   flames behind the engine that grow with the kill chain
-##  ARSENAL  gun pods on the wings
 ##  HULL     heavy plates with cracks that glow hotter the more hull is missing
+##  FIRE     burners on the wings
+##  WRECK    claws and scrap at the tail
 
 const MOST := 3                ## sizes of each part: 1, 2, and 3 or more cards
 const LONG_CHAIN := 10.0
@@ -40,8 +41,9 @@ func _build() -> void:
 	_cracks = null
 	_build_blade(_size_of(Upgrades.Type.DASH))
 	_build_flames(_size_of(Upgrades.Type.REFLEX))
-	_build_pods(_size_of(Upgrades.Type.ARSENAL))
 	_build_plates(_size_of(Upgrades.Type.HULL))
+	_build_pods(_size_of(Upgrades.Type.FIRE))
+	_build_claws(_size_of(Upgrades.Type.WRECK))
 	StateLook.apply(player.visual, player.look.state)
 
 
@@ -88,12 +90,24 @@ func _build_flames(size: int) -> void:
 
 func _build_pods(size: int) -> void:
 	var steel := MeshKit.solid(Color(0.3, 0.29, 0.3))
-	var muzzle := MeshKit.glow(Color(1.0, 0.7, 0.35), 1.8)
+	var muzzle := MeshKit.glow(Color(1.0, 0.45, 0.15), 2.2)
 	for i in size:
 		for side: float in [-1.0, 1.0]:
 			var at := _edge(side, 0.92 - 0.22 * i) * Vector3(0.8, 1.0, 1.0) + Vector3(0.0, 0.28, 0.0)
 			MeshKit.box(_parts, Vector3(0.24, 0.2, 0.75), at, steel)
 			MeshKit.box(_parts, Vector3(0.13, 0.12, 0.12), at + Vector3(0.0, 0.0, -0.42), muzzle)
+
+
+func _build_claws(size: int) -> void:
+	var rust := MeshKit.solid(Color(0.55, 0.49, 0.38))
+	var steel := MeshKit.solid(Color(0.32, 0.31, 0.3))
+	for side: float in [-1.0, 1.0]:
+		for i in size:
+			var at := Vector3(side * (0.35 + 0.42 * i), 0.18 + 0.08 * (i % 2), player.hull_length * 0.5 + 0.12)
+			var arm := MeshKit.box(_parts, Vector3(0.16, 0.2, 0.62), at, steel)
+			arm.rotation.y = side * 0.35
+			var claw := MeshKit.box(_parts, Vector3(0.3, 0.24, 0.2), at + Vector3(side * -0.12, 0.0, 0.34), rust)
+			claw.rotation.y = side * 0.8
 
 
 func _build_plates(size: int) -> void:

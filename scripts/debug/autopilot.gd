@@ -74,6 +74,10 @@ func _physics_process(delta: float) -> void:
 
 func _play() -> void:
 	hands.let_go()
+	for trial in get_tree().get_nodes_in_group("trials"):
+		if trial is StormRun and (trial as StormRun).ring_at() != player.global_position:
+			fighter.dash_through((trial as StormRun).ring_at())
+			return
 	var target := fighter.pick_target()
 	if target == null:
 		player.aim.override = Vector3.ZERO
@@ -85,7 +89,7 @@ func _play() -> void:
 	var to := Geo.to(player.global_position, target.global_position)
 	player.aim.override = target.global_position + target.linear_velocity * 0.12
 	for boss in Boss.all(self):
-		if not boss.is_dead and to.length() > 9.0:
+		if not boss.is_dead and boss.can_be_hurt() and to.length() > 9.0:
 			target = boss   # drones only when they are close
 	if target is TornBoss:
 		boss_pilot.fight(target as TornBoss)

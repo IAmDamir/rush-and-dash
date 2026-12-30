@@ -8,6 +8,7 @@ func sweep() -> void:
 	for n in get_tree().get_nodes_in_group("dashables"):
 		n.call("on_dash", player, player.dash.direction)
 	_kick_mines()
+	_kick_plates()
 	_strike_magnetic()
 
 
@@ -48,6 +49,17 @@ func _kick_mines() -> void:
 		if ahead > 0.0 and ahead < player.hull_length * 0.62 + 0.9 and absf(rel.dot(Geo.right_of(dir))) < player.hull_width * 0.5 + 0.9:
 			m.kick(_aimed(m.global_position, dir, 16.0, 22.0))
 			player.count("kicks")
+
+
+## The wall of Long Body: every plate in the way flies off ahead, and the dash goes on.
+func _kick_plates() -> void:
+	for n in get_tree().get_nodes_in_group("plates"):
+		var plate := n as ScalePlate
+		if plate.is_thrown() or not touches(plate.global_position, plate.radius * 0.6):
+			continue
+		plate.punt(_aimed(plate.global_position, player.dash.direction, 16.0, 22.0))
+		player.count("plates_kicked")
+		Sound.play(&"rock")
 
 
 # --- Rocks ----------------------------------------------------------------------------------

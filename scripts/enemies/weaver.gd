@@ -9,6 +9,8 @@ extends TornBoss
 ##         when the beams turn blue, and the thread snaps. Out too early, and they just let go.
 ##  RUN    Long leaps from ship to ship around the triangle. From the second stage it turns.
 ##  Parts  One of each per ship: hoop (its guns), spool (a beam strung across the arena), heart.
+##  ESCORT At the start of a stage, and after a run, ships come in to shield it (BossEscort). The
+##         triangle opens to the rim, the web is gone, and it fires from there until they are down.
 ## A thrust passes through the beams unharmed. Slip out that way often enough and the ships
 ## tangle in their own thread: half open for a moment.
 ## This node itself sits on the ship nearest to the player, so weapons that aim at "the enemy"
@@ -24,13 +26,22 @@ const TIGHT := 1.0
 const LEAP := 5.4                ## distance of the ships from the middle during a run
 
 ## THREADS: beams across the arena. BARRAGE: shots. BOTH: at the same time. TIGHTEN: the clash.
-enum State { WEAVE, THREADS, BARRAGE, BOTH, TIGHTEN }
+## ESCORT: other ships shield it.
+enum State { WEAVE, THREADS, BARRAGE, BOTH, TIGHTEN, ESCORT }
 
 const ROUNDS := [
 	[State.THREADS, State.BARRAGE, State.TIGHTEN],
 	[State.BOTH, State.BOTH, State.TIGHTEN],
 	[State.BOTH, State.BARRAGE, State.BOTH, State.TIGHTEN],
 ]
+const ESCORTS: Array[Dictionary] = [
+	{"drone": 6, "gunboat": 2},
+	{"drone": 6, "gunboat": 1, "tether": 1, "mines": 1},
+	{"drone": 6, "gunboat": 2, "frigate": 1},
+]
+const OPEN_WIDE := 23.5          ## the triangle while its escort flies
+const ESCORT_FIRE := 1.5         ## seconds between two ships firing
+const ESCORT_THREADS := 5.0      ## and between two sets of threads
 const WARN_TIME := 1.0           ## a thread flickers this long before it burns
 const SWEEP_FROM := 8.0          ## a moving thread starts this far beside the player
 
@@ -64,6 +75,7 @@ var _step: int = 0                            ## in the round of its stage
 var _sets: int = 0                            ## threads strung in this attack
 var _drift: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]   ## speed of each thread
 var _slips: int = 0
+var _thread_wait: float = 0.0
 var _fire_wait: float = 1.2
 var _fire_ship: int = 0
 var _burn_wait: float = 0.0
@@ -91,6 +103,7 @@ func _ready() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	_center = global_position
+	escort.waves = ESCORTS
 
 
 func _build_visual() -> void:
@@ -138,6 +151,11 @@ func hit_radius() -> float:
 	return 1.6
 
 
+## Between two attacks.
+func is_resting() -> bool:
+	return state == State.WEAVE
+
+
 func covers(at: Vector3, margin: float) -> bool:
 	for p in _pos:
 		if Vector2(p.x - at.x, p.z - at.z).length() < 1.8 + margin:
@@ -154,6 +172,10 @@ func view_point() -> Vector3:
 
 
 func hint() -> String:
+	return "Destroy its escort to break its shield"
+
+
+func clash_hint() -> String:
 	return "Stay inside the triangle, and dash out when its beams turn blue"
 
 
@@ -162,7 +184,7 @@ func fight_text() -> String:
 
 
 func current_look() -> StringName:
-	if mode == Mode.FIGHT:
+	if mode == Mode.FIGHT and state != State.ESCORT:
 		return blue_look()
 	return super.current_look()
 
@@ -178,7 +200,9 @@ func _fight(delta: float, player: Player) -> void:
 			_follow(at, follow_speed, delta)
 			_radius = move_toward(_radius, WIDE, 14.0 * delta)
 			_turn(_spin * (1.0 + 0.25 * phase) * delta)
-			if _state_left <= 0.0 and web.is_live:
+			if _state_left <= 0.0 and escort.is_wanted():
+				_open_wide()
+			elif _state_left <= 0.0 and web.is_live:
 				_attack(at)
 		State.THREADS, State.BOTH:
 			_follow(at, follow_speed, delta)
@@ -194,6 +218,8 @@ func _fight(delta: float, player: Player) -> void:
 				_enter(State.WEAVE, weave_time[phase])
 		State.TIGHTEN:
 			_tighten(delta, player, at)
+		State.ESCORT:
+			_stand_back(delta, player, at)
 	for t in _threads:
 		if t.mode == EnergyBeam.Mode.ON and _burn_wait <= 0.0 and t.burn_player(thread_damage):
 			_burn_wait = 0.8
@@ -214,6 +240,36 @@ func _follow(at: Vector3, speed: float, delta: float) -> void:
 
 func _turn(by: float) -> void:
 	_angle = wrapf(_angle + by, -PI, PI)
+
+
+## Its ships go to the rim, the web comes off, and the escort flies in.
+func _open_wide() -> void:
+	_cut_threads()
+	_unstring()
+	web.drop()
+	_thread_wait = ESCORT_THREADS * 0.6
+	_fire_wait = 2.0
+	_enter(State.ESCORT, 0.0)
+	escort.call_in()
+
+
+## It fires from the rim, one ship at a time, and strings a thread now and then.
+func _stand_back(delta: float, player: Player, at: Vector3) -> void:
+	_center = _center.move_toward(Vector3.ZERO, CATCH * delta)
+	_radius = move_toward(_radius, OPEN_WIDE, 22.0 * delta)
+	_turn(_spin * 0.35 * delta)
+	_shoot(delta, player)
+	_thread_wait -= delta
+	if _threads[0].mode == EnergyBeam.Mode.OFF:
+		if _thread_wait <= 0.0:
+			_thread_wait = ESCORT_THREADS
+			_string_threads(State.ESCORT, at)
+	else:
+		_burn_threads(delta, at)
+	if not escort.is_out():
+		_cut_threads()
+		_step = ROUNDS[phase].size() - 1 - int(phase > 0)   # nearly straight to the clash
+		_enter(State.WEAVE, weave_time[phase])
 
 
 func _attack(at: Vector3) -> void:
@@ -368,6 +424,8 @@ func _burn_threads(delta: float, at: Vector3) -> void:
 	if _state_left > 0.0:
 		return
 	_cut_threads()
+	if state == State.ESCORT:
+		return
 	if state == State.THREADS and _sets < 2:
 		_string_threads(state, at)
 	else:
@@ -388,7 +446,7 @@ func _shoot(delta: float, player: Player) -> void:
 	var from := _pos[_fire_ship]
 	if from.distance_to(player.global_position) < 5.0:
 		return
-	_fire_wait = fire_gap[phase] * (1.4 if state == State.BOTH and phase == 2 else 1.0)
+	_fire_wait = ESCORT_FIRE if state == State.ESCORT else fire_gap[phase] * (1.4 if state == State.BOTH and phase == 2 else 1.0)
 	if has_part(_fire_ship):
 		for k in 3:
 			var aim := (player.global_position - from).rotated(Vector3.UP, 0.2 * (k - 1))
@@ -456,7 +514,8 @@ func _show(delta: float) -> void:
 			knot.global_position = _pos[i].lerp(b, 0.5 + (float(k) - (guard - 1) * 0.5) * 0.1) + Vector3.UP * 0.3
 			knot.rotation.y = _age * 4.0
 	if is_instance_valid(player):
-		web.tick(delta, _pos, mode == Mode.FIGHT, player)
+		web.tick(delta, _pos, mode == Mode.FIGHT and state != State.ESCORT and not escort.is_wanted(), player)
+		escort.tick(delta, _pos, 1.6)
 		var near := _pos[0]
 		for p in _pos:
 			if p.distance_to(player.global_position) < near.distance_to(player.global_position):

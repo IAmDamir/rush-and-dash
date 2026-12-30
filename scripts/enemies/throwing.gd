@@ -18,6 +18,7 @@ const WRECK_TIME := 0.7
 const WRECK_SPEED := 8.0       ## destroyed at this speed or faster, a ship flies on as a wreck
 const CRASH_SPEED := 5.0       ## slower bumps do no damage
 const HARD_SPEED := 16.0       ## a crash this hard launches the other ship too
+const BOUNCE_COLOR := Color(0.55, 1.0, 0.65)
 const CRASH_COLOR := Color(1.0, 0.8, 0.35)
 
 var _launched_left: float = 0.0
@@ -31,6 +32,7 @@ var _target_left: float = 0.0
 var _carried: bool = false          ## on the prow of a Wrecking Ball
 var _layer_was: int = 0
 var _mask_was: int = 0
+var _bounces: int = 0               ## Rubber Hull: crashes after which it flies on
 var _crashed_with: int = 0          ## the last ship we crashed into, so one crash counts once
 var _crashed_until: float = -1.0    ## Game.time
 
@@ -38,6 +40,33 @@ var _crashed_until: float = -1.0    ## Game.time
 func tick(delta: float) -> void:
 	_launched_left = maxf(_launched_left - delta, 0.0)
 	_no_control_left = maxf(_no_control_left - delta, 0.0)
+	if is_launched() and not _carried and not ship.is_huge():
+		_meet_boss()
+
+
+## Bosses have no body to bump into, or one that moves out of the way: a thrown ship finds the hull
+## by itself, and bounces off.
+func _meet_boss() -> void:
+	for boss in Boss.all(self):
+		if boss.is_dead or not boss.covers(ship.global_position, ship.hit_radius()) or (_crashed_with == boss.get_instance_id() and Game.time < _crashed_until):
+			continue
+		var speed := maxf(_impact().length(), CRASH_SPEED)
+		var damage := maxf(speed * crash_damage_per_speed * Game.launch_damage_multiplier, float(Upgrades.DAMAGE[&"ricochet"]) if _crashes > 0 else 0.0)
+		_count_crash(boss)
+		_crashed_until = Game.time + 1.0
+		var at := ship.global_position
+		Fx.burst(ship, at, Color(1.0, 0.8, 0.4), 16, 12.0, 0.16)
+		Fx.ring(ship, at, CRASH_COLOR, 3.4, 0.25)
+		Fx.number(ship, at, boss.shown_damage(damage), Color(1.0, 0.85, 0.4))
+		Game.shake(0.25)
+		Game.hitstop(0.03)
+		Game.count("boss_crashes")
+		boss.take_damage(damage, &"collision")
+		_drop_target()
+		var away := Geo.to(boss.view_point(), at)
+		ship.linear_velocity = (away.normalized() if away.length() > 0.2 else Vector3.BACK) * minf(speed * 0.6, 14.0)
+		ship.take_damage(damage * 0.5, &"collision")
+		return
 
 
 func remember_speed() -> void:
@@ -93,6 +122,32 @@ func hold_ground(knockback: Vector3) -> void:
 	Fx.ring(ship, ship.global_position, StateLook.tint(&"anchored"), ship.hit_radius() + 1.0, 0.2)
 
 
+## Rubber Hull: it flies on after its next crashes, and they hurt it as much as the other ship.
+func make_bouncy(times: int) -> void:
+	_bounces = times
+
+
+## Off the other ship, and that one is knocked away too.
+func _bounce_on(other: Enemy, speed: float) -> void:
+	_bounces -= 1
+	var away := Geo.to(other.global_position, ship.global_position).normalized()
+	var way := Geo.flat(ship.linear_velocity).normalized()
+	if way.dot(away) < 0.0:
+		way = way.bounce(away)
+	var fast := clampf(speed * 0.8, HARD_SPEED, 32.0)
+	ship.linear_velocity = (way + away).normalized() * fast / _heaviness()
+	_launched_left = 1.0
+	if ship.is_dead:
+		_wreck_left = WRECK_TIME
+	else:
+		lock_control(control_lock)
+	if not other.is_dead and not other.is_anchored():
+		other.throwing.launch(-away * fast * 0.6)
+	Game.count("bounces")
+	Fx.ring(ship, _contact(other), BOUNCE_COLOR, 4.0, 0.25)
+	Fx.flash(ship, _contact(other), BOUNCE_COLOR, 3.0, 6.0, 0.2)
+
+
 # --- Ricochet -------------------------------------------------------------------------------
 
 ## Throws this ship at another one. The crash passes the throw on until `crashes` is used up. Works
@@ -121,10 +176,15 @@ func _pick_target(from: Enemy, toward: Vector3) -> Enemy:
 	var best_d := RICOCHET_RANGE
 	var best_aimed := false
 	for e in Enemy.alive(self):
-		if e == ship or e == from or e.is_huge():
+		if e == ship or e == from:
 			continue
 		var to := Geo.to(ship.global_position, e.global_position)
 		var d := to.length()
+		if e.is_huge():   # its hull is nearer than its middle, unless the middle is empty
+			var boss := e as Boss
+			if not boss.can_be_hurt() or not boss.covers(boss.global_position, 0.0):
+				continue
+			d = maxf(d - boss.hit_radius(), 0.0)
 		if d >= RICOCHET_RANGE:
 			continue
 		var aimed := toward != Vector3.ZERO and to.normalized().dot(toward) > RICOCHET_AIM
@@ -227,6 +287,8 @@ func _impact(other: Enemy = null) -> Vector3:
 func crash_into(other: Enemy) -> void:
 	if other.is_dead:
 		return
+	if other.is_huge() and not ship.is_dead:
+		return   # see _meet_boss()
 	if other.is_anchored() and (is_wreck() or is_launched()):
 		_bounce_off_anchor(other)
 	elif ship.is_dead:
@@ -243,7 +305,7 @@ func _ship_into(other: Enemy) -> void:
 		return
 	_count_crash(other)
 	var damage := speed * crash_damage_per_speed * Game.launch_damage_multiplier
-	var own := damage * 0.5
+	var own := damage * (1.0 if _bounces > 0 else 0.5)
 	var contact := _contact(other)
 	if thrown:
 		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))
@@ -263,6 +325,8 @@ func _ship_into(other: Enemy) -> void:
 	other.take_damage(damage, &"collision")
 	if thrown:
 		_pass_on(other)
+	if _bounces > 0:
+		_bounce_on(other, speed)
 	ship.take_damage(own, &"collision")
 
 
@@ -291,9 +355,9 @@ func hit_rock(rock: FloatingRock) -> void:
 			ship.explode()
 		return
 	var speed := _impact().length()
-	if not is_launched() or speed < CRASH_SPEED:
+	if not is_launched() or speed < CRASH_SPEED or rock.has_struck(ship):
 		return
-	var damage := speed * crash_damage_per_speed * 1.3
+	var damage := speed * crash_damage_per_speed * 1.3 * Game.hazard_power
 	var contact := ship.global_position.lerp(rock.global_position, 0.5)
 	Fx.burst(ship, contact, Color(0.85, 0.8, 0.9), 12, 9.0, 0.16)
 	Fx.number(ship, contact, ship.shown_damage(damage), Color(1.0, 0.85, 0.4))
@@ -361,4 +425,7 @@ func _wreck_into(other: Enemy) -> void:
 	Game.hitstop(0.05)
 	other.take_ram(damage, Geo.flat(impact * 0.7), &"collision")
 	_pass_on(other)
+	if _bounces > 0:
+		_bounce_on(other, speed)
+		return
 	ship.explode()

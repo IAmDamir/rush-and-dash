@@ -27,7 +27,7 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tsc
 @export var bullet_damage: float = 10.0
 
 @export var cover_radius: float = 6.5
-@export var shield_break_damage: float = 20.0  ## smaller hits (blasts, broadsides) don't drop the shield
+@export var shield_break_damage: float = 20.0  ## smaller hits (blasts, fire) don't drop the shield
 
 var _cover_ring: MeshInstance3D
 var _cover_wait: float = 0.0
@@ -73,7 +73,7 @@ func _build_visual() -> void:
 
 
 func blocks_ram(ram_dir: Vector3) -> bool:
-	if _shield_down_left > 0.0:
+	if _shield_down_left > 0.0 or marks.is_melting():
 		return false
 	var forward := -global_basis.z
 	forward.y = 0.0

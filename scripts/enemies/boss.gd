@@ -46,6 +46,16 @@ func bar_targets() -> Array[bool]:
 	return []
 
 
+## Override: true while its parts can be torn off.
+func is_open() -> bool:
+	return false
+
+
+## Override: how close everything but the dash is to making it buckle, 0 to 1.
+func bar_strain() -> float:
+	return 0.0
+
+
 # --- Weak points --------------------------------------------------------------------------------
 
 ## Indexes that can be damaged right now.

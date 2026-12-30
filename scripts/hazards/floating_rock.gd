@@ -10,10 +10,13 @@ const RETURN_SPEED := 42.0  ## a boss's own rock, knocked back at it
 const SHIP_DAMAGE := 48.0
 const HITS := 2            ## ships it can hit before it breaks
 const PLAYER_DAMAGE := 14.0
+const HALF_REACH := 16.0   ## how far the halves of a Break look for a ship
 
 var radius: float = 1.6
 var _visual: Node3D
 var _thrown_left: float = 0.0
+var ship_damage: float = SHIP_DAMAGE
+var most_hits: int = HITS
 var _hits_left: int = HITS
 var _hit: Dictionary = {}
 var _dust_wait: float = 0.0
@@ -31,8 +34,17 @@ var returned: bool = false
 ## A boss is about to throw it: in how many seconds, and how fast.
 var thrown_in: float = INF
 var throw_speed: float = 1.0
+## The boulder of a Lodestone rally. It shines blue from just before the throw until it is over, and
+## a dash into it always sends it into the boss.
+var is_boulder: bool = false
+var is_lit: bool = false
+## On its way into the magnet, not at the player: the boss takes it back.
+var falls_in: bool = false
+## Tucked in under its hull during a rally: out of the way of every dash.
+var parked: bool = false
 var _bruise_wait: float = 0.0
 var _look: StringName = &""
+var _is_half: bool = false      ## of a Break: it does not break again
 
 
 func _ready() -> void:
@@ -51,15 +63,21 @@ func _ready() -> void:
 	var pm := PhysicsMaterial.new()
 	pm.bounce = 0.4
 	physics_material_override = pm
+	contact_monitor = true   # long ships reach further than their hit circle, see _physics_process
+	max_contacts_reported = 4
 	var shape := SphereShape3D.new()
 	shape.radius = radius
 	$CollisionShape3D.shape = shape
 	_visual = $Visual
-	ShipMeshes.build_rock(_visual, radius)
+	_build()
 	angular_velocity = Vector3.UP * randf_range(-0.3, 0.3)
 	_visual.scale = Vector3.ONE * 0.05
 	var tw := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	tw.tween_property(_visual, "scale", Vector3.ONE, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _build() -> void:
+	ShipMeshes.build_rock(_visual, radius)
 
 
 func is_thrown() -> bool:
@@ -75,7 +93,9 @@ func glow() -> Dictionary:
 func _update_look() -> void:
 	var player := Game.player as Player
 	var now := (&"slag" if slag else &"magnetized") if hot or hostile else &"dashable"
-	if is_thrown() and not hostile:
+	if returned and is_thrown():
+		now = &"kicked"
+	elif is_thrown() and not hostile:
 		now = &"dash_now"
 	elif is_instance_valid(player) and dash_meets(player):
 		now = &"dash_now"
@@ -89,17 +109,21 @@ func _update_look() -> void:
 ## True if a dash started now would hit it, or would be met by it: a rock on its way to the
 ## player shows the light early enough to act on it.
 func dash_meets(player: Player) -> bool:
-	if slag and (hot or hostile):
+	if slag and (hot or hostile) or is_boulder and not is_lit:
 		return false
 	if player.strength.would_strike(global_position, radius):
 		return true
-	if player.is_dead or player.energy.charge < 1.0:
+	if player.is_dead or not player.energy.can_dash():
 		return false
 	var off := Geo.to(global_position, player.global_position)
 	var way := off.normalized()
 	if player.aim.dash_way().dot(-way) < 0.9:
 		return false
 	var gap := off.length() - radius - player.hull_length * 0.5
+	if is_boulder:
+		# A dash begun on blue counts even if it ends before the boulder arrives, see TornBoss.striking().
+		var comes := held or linear_velocity.dot(way) > 0.0
+		return is_lit and comes
 	if hostile:
 		var speed := linear_velocity.length()
 		return linear_velocity.dot(way) > speed * 0.97 and gap / maxf(speed, 1.0) < TornBoss.MIN_BLUE
@@ -110,6 +134,8 @@ func dash_meets(player: Player) -> bool:
 func dash_ready(player: Player) -> bool:
 	if slag or _gone or not (hot or hostile):
 		return false
+	if is_boulder:
+		return is_lit
 	var off := Geo.to(global_position, player.global_position)
 	var gap := off.length() - radius - player.hull_length * 0.5
 	if hostile:
@@ -120,7 +146,7 @@ func dash_ready(player: Player) -> bool:
 ## The magnet holds it or threw it: it passes through other rocks and ships, so nothing gets in the
 ## way of the attack. The dash finds it all the same, see DashThings.
 func is_magnetic() -> bool:
-	return not _gone and (held or hostile)
+	return not _gone and not parked and (held or hostile)
 
 
 ## Cover for the player. A rock a boss carries or throws does not get in the way of its own shots.
@@ -195,12 +221,13 @@ func punt(dir: Vector3) -> void:
 	returned = (hostile or hot) and not slag
 	slag = false
 	held = false
+	parked = false
 	hot = false
 	hostile = false
 	freeze = false
 	_thrown_left = 1.8 if returned else PUNT_TIME
 	_solid(not returned)
-	_hits_left = HITS
+	_hits_left = most_hits
 	_hit.clear()
 	linear_damp = 0.6
 	linear_velocity = dir.normalized() * PUNT_SPEED
@@ -214,7 +241,7 @@ func _physics_process(delta: float) -> void:
 	if _gone:
 		return
 	_update_look()
-	if held or hostile:
+	if (held or hostile) and not parked:
 		_bruise(delta)
 	if _gone or _thrown_left <= 0.0:
 		return
@@ -227,12 +254,8 @@ func _physics_process(delta: float) -> void:
 			_fall()
 		return
 	_thrown_left -= delta
-	if _thrown_left <= 0.0 or linear_velocity.length() < 7.0:
-		_thrown_left = 0.0
-		hostile = false
-		returned = false
-		_solid(true)
-		linear_damp = 4.0
+	if _thrown_left <= 0.0 or (linear_velocity.length() < 7.0 and get_colliding_bodies().is_empty()):
+		_come_to_rest()
 		return
 	_dust_wait -= delta
 	if _dust_wait <= 0.0:
@@ -243,13 +266,16 @@ func _physics_process(delta: float) -> void:
 	if returned:
 		_fly_home()
 	var dir := Geo.flat(linear_velocity).normalized()
+	var touched := get_colliding_bodies()
 	for e in Enemy.alive(self):
-		if _hit.has(e.get_instance_id()):
+		if _hit.has(e.get_instance_id()) or e.is_dead:   # one of the others may have taken it along
 			continue
 		var off := Geo.to(global_position, e.global_position)
-		if off.length() > radius + e.hit_radius() + 0.4:
+		if off.length() > radius + e.hit_radius() + 0.4 and not touched.has(e):
 			continue
 		_smash(e, off.normalized(), dir)
+		if held:
+			return   # caught
 		if _hits_left <= 0:
 			_shatter()
 			return
@@ -266,6 +292,19 @@ func _physics_process(delta: float) -> void:
 			Game.shake(0.25)
 			Game.hitstop(0.03)
 			return
+
+
+## This very rock threw `e`: bumping into it is not another crash.
+func has_struck(e: Enemy) -> bool:
+	return _hit.has(e.get_instance_id())
+
+
+func _come_to_rest() -> void:
+	_thrown_left = 0.0
+	hostile = false
+	returned = false
+	_solid(true)
+	linear_damp = 4.0
 
 
 ## A rock knocked back always reaches the ship that threw it.
@@ -286,20 +325,66 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	_hit[e.get_instance_id()] = true
 	_hits_left = 0 if e.is_huge() else _hits_left - 1
 	Sound.play(&"rock", e.global_position)
+	var at := e.global_position - to * e.hit_radius()
+	if not returned:
+		_break_on(e, at, dir)
 	if e.on_rock(self, dir):
 		return
-	var at := e.global_position - to * e.hit_radius()
 	var player := Game.player as Player
 	if is_instance_valid(player):
 		player.count("rock_hits")
-	Fx.number(self, e.global_position, e.shown_damage(SHIP_DAMAGE), Color(1.0, 0.85, 0.4), true)
+	var damage := ship_damage * Game.hazard_power
+	Fx.number(self, e.global_position, e.shown_damage(damage), Color(1.0, 0.85, 0.4), true)
 	Fx.burst(self, at, Color(0.9, 0.85, 0.8), 16, 13.0, 0.18)
 	Fx.ring(self, at, Color(1.0, 0.85, 0.5), 3.4, 0.25)
 	Fx.flash(self, at, Color(1.0, 0.8, 0.5), 5.0, 9.0, 0.25)
 	Game.shake(0.4)
 	Game.hitstop(0.05)
-	e.take_ram(SHIP_DAMAGE, (dir * 0.7 + to * 0.5) * 24.0, &"rock")
+	e.take_ram(damage, (dir * 0.7 + to * 0.5) * 24.0, &"rock")
 	linear_velocity *= 0.7
+
+
+## What the player's upgrades make of the first thing it hits: Powder Keg, Break.
+func _break_on(e: Enemy, at: Vector3, dir: Vector3) -> void:
+	var player := Game.player as Player
+	if not is_instance_valid(player):
+		return
+	if player.has_upgrade(&"powder_keg") > 0 and not _is_half:
+		_hits_left = 0
+		player.count("kegs")
+		Fx.burst(self, at, Color(1.0, 0.7, 0.35), 24, 15.0, 0.22)
+		player.weapons.blast.call_deferred(at, Upgrades.KEG_REACH, player.power(&"powder_keg"), Color(1.0, 0.75, 0.45))
+	if player.has_upgrade(&"split") > 0 and not _is_half:
+		_hits_left = 0
+		player.count("splits")
+		_send_halves.call_deferred(e, at, dir)
+
+
+## Both halves fly at the nearest other ships, or on ahead if there are none.
+func _send_halves(struck: Enemy, at: Vector3, dir: Vector3) -> void:
+	var goals: Array[Enemy] = []
+	for e in Enemy.alive(self):
+		if e != struck and Geo.to(at, e.global_position).length() < HALF_REACH:
+			goals.append(e)
+	goals.sort_custom(func(a: Enemy, b: Enemy) -> bool:
+		return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	for k in 2:
+		var half := _half()
+		half._is_half = true
+		half.ship_damage = (Game.player as Player).power(&"split")
+		half.most_hits = 1
+		half.position = Geo.flat(at)
+		get_tree().current_scene.add_child(half)
+		half.reset_physics_interpolation()
+		half.punt(Geo.to(at, goals[k].global_position) if k < goals.size() else dir.rotated(Vector3.UP, 0.6 - 1.2 * k))
+		if is_instance_valid(struck):
+			half._hit[struck.get_instance_id()] = true
+
+
+func _half() -> FloatingRock:
+	var half := (load("res://scenes/hazards/floating_rock.tscn") as PackedScene).instantiate() as FloatingRock
+	half.radius = radius * 0.62
+	return half
 
 
 ## A dash went through a red hot one.
@@ -332,7 +417,9 @@ func _vanish() -> void:
 	freeze = true
 	collision_layer = 0
 	collision_mask = 0
-	remove_from_group("rocks")
+	for group: String in ["rocks", "plates"]:
+		if is_in_group(group):
+			remove_from_group(group)
 	remove_from_group("hazards")
 
 

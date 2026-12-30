@@ -71,4 +71,4 @@ func would_touch(at: Vector3, radius: float, blink: bool = false) -> bool:
 
 ## True if it would run into a rock or a mine at `at`, and there is a charge for it.
 func would_strike(at: Vector3, radius: float) -> bool:
-	return not player.is_dead and player.energy.has(1.0) and would_touch(at, radius - side_reach)
+	return not player.is_dead and player.energy.can_dash() and would_touch(at, radius - side_reach)

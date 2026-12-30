@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled;
+render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, world_vertex_coords;
 
 // Laid over a ship's own materials while it is in a special state (see StateLook).
 
@@ -11,8 +11,13 @@ uniform float bands = 0.0;    // strength of light bands sweeping along the ship
 
 varying vec3 world_pos;
 
+const float LIFT = 0.03;      // meters
+
 void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_pos = VERTEX;
+	// Drawn a little closer to the camera, on the same spot of the screen. At exactly the hull's
+	// own depth the two flicker through each other.
+	VERTEX += normalize(CAMERA_POSITION_WORLD - VERTEX) * LIFT;
 }
 
 void fragment() {

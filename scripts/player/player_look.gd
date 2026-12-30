@@ -129,6 +129,15 @@ func dash_sparks(delta: float) -> void:
 		Fx.sparks(player, player.dash.tip() + Geo.right_of(dir) * side * 0.5, out, FULL_COLOR, 3, 15.0, 16.0, 0.8)
 
 
+func hull_transform() -> Transform3D:
+	return _hull.global_transform
+
+
+## A copy of the ship that fades away.
+func leave_ghost(at: Transform3D, color: Color, duration: float) -> void:
+	Fx.afterimage(player, _hull.mesh, at, color, duration)
+
+
 func _afterimage(color: Color, duration: float) -> void:
 	Fx.afterimage(player, _hull.mesh, _hull.global_transform, color, duration)
 
@@ -209,6 +218,10 @@ func thrust_afterimage(delta: float) -> void:
 
 func hurt(at: Vector3, amount: float) -> void:
 	Fx.number(player, at, amount, Color(1.0, 0.4, 0.3))
+	struck(at)
+
+
+func struck(at: Vector3) -> void:
 	Sound.play(&"hurt")
 	Fx.burst(player, at, Color(1.0, 0.5, 0.3), 10, 9.0, 0.14)
 	Fx.flash(player, at, Color(1.0, 0.3, 0.2), 3.0, 7.0, 0.25)
@@ -261,12 +274,12 @@ func _current_state() -> StringName:
 		return &"ramming"
 	if player.is_dashing and player.dash.is_drawn:
 		return &"drawn"
-	if player.full_draw.is_drawing:
+	if player.full_draw.is_braking() and not player.full_draw.is_spent():
 		return &"drawn" if player.full_draw.is_on_beat() else &"drawing"
-	if player.is_dashing and player.dash.is_primed:
-		return &"primed"
-	if player.thrusters.primed_left > 0.0:
-		return _blink(&"primed", player.thrusters.primed_left, AbilityStates.ENDING_SHORT)
+	if player.dash_row.is_on():
+		return &"dash_row"
+	if player.backdraft.is_ready():
+		return &"backdraft"
 	if Game.is_focused():
 		return _blink(&"timeless", Game.focus_left(), AbilityStates.ENDING_SHORT)
 	if player.hull.health <= player.hull.max_health * 0.25:
@@ -275,7 +288,7 @@ func _current_state() -> StringName:
 		return &"bloodied"
 	if player.reflexes.adrenaline >= 3.0:
 		return _blink(&"haste", player.reflexes.adrenaline_left, AbilityStates.ENDING)
-	if player.broadside.rows > 0 or player.magazine.held > 0:
+	if player.magazine.held > 0:
 		return &"loaded"
 	return &""
 

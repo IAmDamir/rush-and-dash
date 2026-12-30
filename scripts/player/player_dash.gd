@@ -16,11 +16,11 @@ const BLINK_EXIT := 6.0           ## speed after it
 
 var is_active: bool = false
 var direction: Vector3 = Vector3.FORWARD
-var is_primed: bool = false       ## Running Start: it began right after a thrust
 var is_slung: bool = false        ## it went through a sling web
 var is_blink: bool = false        ## through a part of an open boss
 var is_drawn: bool = false        ## Full Draw: let go at the right moment
 
+var _paid: float = 1.0
 var _left: float = 0.0
 var _speed_now: float = 44.0
 var _start_tip: Vector3 = Vector3.ZERO
@@ -30,8 +30,10 @@ var _haste: float = 1.0
 
 
 func try_start(drawn: bool = false) -> void:
-	if player.energy.has(1.0):
-		player.energy.spend(1.0)
+	if player.energy.can_dash():
+		_paid = player.energy.dash_cost()
+		player.dash_row.dash_started()
+		player.energy.spend(_paid)
 		is_drawn = drawn
 		_start()
 	else:
@@ -42,7 +44,7 @@ func _start() -> void:
 	# Snap the remaining turn so the dash goes exactly where the player is aiming,
 	# as long as the prow is already close to it. Larger turns stay limited (see PlayerAim).
 	player.rotation.y = Geo.yaw(player.aim.dash_way())
-	is_primed = player.thrusters.yield_to_dash()
+	player.thrusters.yield_to_dash()
 	is_active = true
 	var keeps_slow := player.breath.is_on()
 	if not keeps_slow:
@@ -66,7 +68,9 @@ func _start() -> void:
 	player.look.dash_started(_start_tip)
 	player.weapons.dash_started()
 	player.crosscut.dash_started()
-	player.broadside.dash_started()
+	player.phantom.dash_started()
+	player.backdraft.dash_started()
+	player.long_body.dash_started()
 	player.bay.dash_started()
 	player.set_ghost(true)
 	player.energy.renew_budget()
@@ -136,6 +140,11 @@ func end() -> void:
 	is_active = false
 	player.ball.release()
 	player.crosscut.dash_ended()
+	player.phantom.dash_ended()
+	player.backdraft.dash_ended()
+	player.long_body.dash_ended()
+	player.dash_row.dash_ended()
+	player.flight.dash_ended()
 	player.look.dash_ended()   # still knows whether it was a blink
 	player.reflexes.dash_ended()
 	player.velocity = direction * (BLINK_EXIT if is_blink else exit_speed)
@@ -143,8 +152,7 @@ func end() -> void:
 	is_drawn = false
 	player.set_ghost(false)
 	if player.hits.is_empty() and player.has_upgrade(&"fast_recharge") >= 2:
-		player.energy.refund(0.5)
-	player.broadside.dash_ended()
+		player.energy.refund(_paid * 0.5)
 	player.weapons.dash_blast()
 
 
@@ -164,7 +172,7 @@ func extend(meters: float) -> void:
 
 ## A sling web throws the dash on: further, and at full strength from here.
 func sling(share: float) -> void:
-	if not is_active or is_slung:
+	if not is_active or is_slung or is_blink:   # a blink ends where the boss needs it to
 		return
 	is_slung = true
 	_left += duration * share / _haste

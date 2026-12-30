@@ -1,7 +1,6 @@
 class_name PlayerShot
 extends Node3D
-## A shot set off by the player's dash: an enemy shot sent back (Magazine) or one from the ship's
-## guns (Broadside). It hits the first ship in its way, or only the one it
+## A shot set off by the player's dash: an enemy shot sent back (Magazine). It hits the first ship in its way, or only the one it
 ## steers at.
 
 const RADIUS := 0.5

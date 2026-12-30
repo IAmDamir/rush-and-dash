@@ -178,7 +178,7 @@ func explode() -> void:
 		var d := maxf(_flat_dist(e.global_position) - e.hit_radius() + 0.8, 0.0)
 		if d < blast_radius:
 			var away := Geo.to(pos, e.global_position)
-			var dmg := enemy_damage * _falloff(d)
+			var dmg := enemy_damage * _falloff(d) * Game.hazard_power
 			Fx.number(self, e.global_position, e.shown_damage(dmg), Color(1.0, 0.7, 0.3))
 			e.take_ram(dmg, away.normalized() * blast_knockback)
 

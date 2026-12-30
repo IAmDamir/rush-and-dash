@@ -167,6 +167,7 @@ func _on_chain_changed(chain: int) -> void:
 		tw.tween_property(_chain_label, "modulate:a", 0.0, 0.3)
 		return
 	_chain_label.text = "CHAIN x%d" % chain
+	_chain_label.visible = not get_tree().has_group("trials")   # the panel of a trial is there
 	_chain_label.modulate.a = 1.0
 	_chain_label.scale = Vector2.ONE * 1.5
 	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
@@ -257,7 +258,7 @@ func bind_boss(boss: Boss) -> void:
 	var refresh := func() -> void:
 		_boss_bar.value = boss.health
 		if in_parts:
-			_boss_bar_parts.show_parts(boss.bar_parts(), boss.bar_stage(), boss.bar_targets())
+			_boss_bar_parts.show_parts(boss.bar_parts(), boss.bar_stage(), boss.bar_targets(), not boss.can_be_hurt(), boss.bar_strain())
 		_boss_label.text = boss.status_text()
 	refresh.call()
 	boss.status_changed.connect(refresh)

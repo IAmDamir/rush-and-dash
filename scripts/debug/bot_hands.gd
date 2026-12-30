@@ -8,6 +8,8 @@ var _dash_held: bool = false
 
 
 func dash() -> void:
+	if player.full_draw.is_drawing:
+		return   # already held: Full Draw dashes when it is let go
 	Input.action_press("dash")
 	_dash_held = true
 
@@ -17,7 +19,7 @@ func thrust() -> void:
 
 
 func can_dash() -> bool:
-	return player.energy.charge >= 1.0 and not player.is_dashing
+	return player.energy.can_dash() and not player.is_dashing
 
 
 ## Lets go of the dash button, unless it is worth holding.

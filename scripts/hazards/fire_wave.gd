@@ -1,6 +1,7 @@
 class_name FireWave
 extends Node3D
-## The fire of a vent, pushed out by the player's dash: rolls ahead and burns the ships it meets.
+## A wave of fire that rolls ahead and burns the ships it meets: out of a vent the player dashed
+## through, or out of the ship itself (Backdraft).
 
 const SPEED := 21.0
 const REACH := 14.0
@@ -8,6 +9,8 @@ const RADIUS := 2.1
 const DAMAGE := 42.0
 
 var _dir: Vector3 = Vector3.FORWARD
+var _damage: float = DAMAGE
+var _reach: float = REACH
 var _gone: float = 0.0
 var _hit: Dictionary = {}
 var _flames: Array[MeshInstance3D] = []
@@ -15,8 +18,12 @@ var _spark_wait: float = 0.0
 var _age: float = 0.0
 
 
-static func roll(from: Node, at: Vector3, dir: Vector3) -> void:
+## `hit`: what has already burned. Waves that share it burn nothing twice.
+static func roll(from: Node, at: Vector3, dir: Vector3, power: float = DAMAGE, far: float = REACH, hit: Dictionary = {}) -> void:
 	var w := FireWave.new()
+	w._damage = power
+	w._reach = far
+	w._hit = hit
 	w._dir = dir
 	w.position = Geo.flat(at)
 	from.get_tree().current_scene.add_child(w)
@@ -57,23 +64,23 @@ func _burn_boss(boss: Boss) -> void:
 		if _hit.has(key) or at.distance_to(global_position) > RADIUS + boss.point_radius(i):
 			continue
 		_hit[key] = true
-		Fx.number(self, at, DAMAGE, Color(1.0, 0.65, 0.3))
+		Fx.number(self, at, _damage, Color(1.0, 0.65, 0.3))
 		Fx.flash(self, at, Color(1.0, 0.5, 0.2), 4.0, 8.0, 0.25)
-		boss.burn_point(i, DAMAGE)
+		boss.burn_point(i, _damage)
 
 
 func _physics_process(delta: float) -> void:
 	_age += delta
 	_gone += SPEED * delta
 	global_position += _dir * SPEED * delta
-	var fade := smoothstep(REACH, REACH - 4.0, _gone)
+	var fade := smoothstep(_reach, _reach - 4.0, _gone)
 	for k in _flames.size():
 		_flames[k].scale = Vector3.ONE * maxf(fade * (1.0 + 0.2 * sin(_age * 34.0 + k * 1.9)), 0.05)
 	_spark_wait -= delta
 	if _spark_wait <= 0.0:
 		_spark_wait = 0.07
 		Fx.burst(self, global_position, Color(1.0, 0.55, 0.18), 5, 5.0, 0.2)
-	if _gone >= REACH:
+	if _gone >= _reach:
 		queue_free()
 		return
 	for n in get_tree().get_nodes_in_group("enemies"):
@@ -88,6 +95,6 @@ func _physics_process(delta: float) -> void:
 			continue
 		_hit[e.get_instance_id()] = true
 		e.marks.burn()
-		Fx.number(self, e.global_position, e.shown_damage(DAMAGE), Color(1.0, 0.65, 0.3))
+		Fx.number(self, e.global_position, e.shown_damage(_damage), Color(1.0, 0.65, 0.3))
 		Fx.flash(self, e.global_position, Color(1.0, 0.5, 0.2), 4.0, 8.0, 0.25)
-		e.take_ram(DAMAGE, _dir * 15.0, &"vent")
+		e.take_ram(_damage, _dir * 15.0, &"vent")

@@ -42,7 +42,6 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	var from := global_position
 	global_position += velocity * delta
-	rotation.y = Geo.yaw(velocity)   # embers turn with the ship that threw them
 	lifetime -= delta
 	var player := Game.player as Player
 	if is_instance_valid(player) and player.core.is_met(from, global_position, RADIUS):

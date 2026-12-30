@@ -1,7 +1,8 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/enemies/boss.tscn" id="1_boss"]
 [ext_resource type="Script" path="res://scripts/enemies/lodestone.gd" id="2_script"]
+[ext_resource type="Script" path="res://scripts/enemies/boss_escort.gd" id="9_escort"]
 
 [sub_resource type="SphereShape3D" id="shape"]
 
@@ -10,3 +11,6 @@ script = ExtResource("2_script")
 
 [node name="CollisionShape3D" parent="." index="0"]
 shape = SubResource("shape")
+
+[node name="Escort" type="Node" parent="."]
+script = ExtResource("9_escort")

@@ -1,64 +1,45 @@
 class_name EnemyMarks
 extends EnemyPart
-## What other ships and upgrades have put on this ship for a while: the mark of a
-## Firebrand and the fire it lights, the cover of a Shield Frigate, the pull of a gravity well.
+## What other ships and upgrades have put on this ship for a while: fire, the cover of a Shield
+## Frigate, the pull of a gravity well.
 ## All times are Game.time.
 
 const COVER := 0.5             ## damage share that gets through while a Shield Frigate covers the ship
 
 const FIRE_TIME := 3.0
+const BOSS_FIRE_TIME := 12.0
 const FIRE_TICK := 0.25
 
 var wounds: int = 0            ## Open Wound: perfect hits in a row
 var is_held: bool = false      ## Held Breath: a blow waits for time to run on
 
-var _branded_until: float = -1.0
+var _haunted_until: float = -1.0
 var _covered_until: float = -1.0
 var _pulled_until: float = -1.0
 var _burning_until: float = -1.0
 var _fire_left: float = 0.0    ## seconds of Firebrand fire left
 var _fire_wait: float = 0.0
-var _brand_mark: LockMark = null
 
 
-## Firebrand: the player's next dash on this ship sets it on fire.
-func brand() -> void:
-	var tint := StateLook.tint(&"branded")
-	_branded_until = Game.time + Upgrades.BRAND_TIME
-	Fx.ring(ship, ship.global_position, tint, ship.hit_radius() + 2.2, 0.25)
-	Fx.flash(ship, ship.global_position, tint, 3.5, 7.0, 0.3)
-	Fx.warp(ship.global_position, ship.hit_radius() + 3.0, 0.9, 0.35)
+## Phantom Dash: the second hit is on its way.
+func haunt(duration: float) -> void:
+	_haunted_until = Game.time + duration
 
 
-func is_branded() -> bool:
-	return not ship.is_dead and Game.time < _branded_until
-
-
-func brand_left() -> float:
-	return maxf(_branded_until - Game.time, 0.0)
-
-
-func unbrand() -> void:
-	_branded_until = -1.0
-
-
-## Shows or hides the arrowheads around a marked ship.
-func show_brand() -> void:
-	if is_branded() == (_brand_mark != null):
-		return
-	if _brand_mark != null:
-		_brand_mark.queue_free()
-		_brand_mark = null
-	else:
-		_brand_mark = LockMark.put_on(ship)
+func is_haunted() -> bool:
+	return Game.time < _haunted_until
 
 
 # --- Fire -----------------------------------------------------------------------------------
 
+## Sets the ship on fire, or keeps the fire going.
 func ignite() -> void:
-	if _fire_left > 0.0:
+	if ship.is_dead:
 		return
-	_fire_left = FIRE_TIME
+	var was_burning := _fire_left > 0.0
+	_fire_left = BOSS_FIRE_TIME if ship.is_huge() else FIRE_TIME
+	if was_burning:
+		return
 	_fire_wait = 0.0
 	Game.count("fires_lit")
 	Sound.play(&"thrust", ship.global_position, -2.0, 0.6)
@@ -97,6 +78,7 @@ func tick(delta: float) -> void:
 	Fx.burst(ship, ship.global_position, Color(1.0, 0.55, 0.2), 4, 5.0, 0.12)
 	if ship.is_dead:
 		return
+	burn()   # it still counts as burning if this very tick destroys it
 	ship.take_damage(float(Upgrades.DAMAGE[&"firebrand"]) * FIRE_TICK, &"fire")
 
 
@@ -122,6 +104,12 @@ func is_pulled() -> bool:
 
 func burn() -> void:
 	_burning_until = Game.time + 0.5
+
+
+## Meltdown: its shield no longer stops the player.
+func is_melting() -> bool:
+	var player := Game.player as Player
+	return is_burning() and is_instance_valid(player) and player.has_upgrade(&"meltdown") > 0
 
 
 func is_burning() -> bool:

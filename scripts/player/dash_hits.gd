@@ -118,14 +118,17 @@ func _hit_points(boss: Boss) -> void:
 		var strength := player.strength.along(f) * player.strength.across(maxf(lateral - radius, 0.0))
 		var bonus := boss.point_bonus(i)
 		var dealt := minf(_damage(strength, bonus, boss) * (HELD_BONUS if player.breath.is_on() else 1.0), boss.most_damage(i))
+		var was_open := boss.is_open()
 		var broke := boss.hit_point(i, dealt)
 		boss.on_dash_hit(i, _is_full(strength), player)
 		_wound(boss, _is_full(strength))
 		_flash_over(boss)
-		_light_up(boss)
+		_plant_limpet(boss)
 		_landed(pos, dealt, _is_full(strength), bonus, broke)
 		if _is_full(strength):
 			_perfect(boss)
+			if was_open:
+				player.reflexes.boss_hit(pos, broke)
 
 
 static func _is_full(strength: float) -> bool:
@@ -142,10 +145,12 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 			out *= 1.0 + Upgrades.WOUND_BONUS * struck.marks.wounds
 		if player.hull.has_blood_price():
 			out *= Upgrades.BLOOD_BONUS
-	if player.dash.is_primed:
-		out *= Upgrades.PRIMED_BONUS
+		if struck.marks.is_melting():
+			out *= Upgrades.MELT_BONUS
 	if player.dash.is_drawn:
 		out *= Upgrades.DRAW_DAMAGE
+	if player.has_upgrade(&"rubber_hull") > 0:
+		out *= Upgrades.RUBBER_DAMAGE
 	if player.has_upgrade(&"skewer") > 0:
 		out *= 1.0 + Upgrades.SKEWER_BONUS * _pierced
 	return out
@@ -175,6 +180,8 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var force := knockback * lerpf(0.6, 1.0, strength)
 	if full and player.has_upgrade(&"heavy_prow") > 0:
 		force *= Upgrades.HEAVY_PERFECT
+	if player.has_upgrade(&"rubber_hull") > 0:
+		force *= Upgrades.RUBBER_THROW
 	_pierced += 1
 	if player.has_upgrade(&"skewer") > 0:
 		player.dash.extend(Upgrades.SKEWER_REACH)
@@ -189,13 +196,17 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, aimed: Vector3, contact: Vector3 = Vector3.INF) -> void:
 	var at := enemy.global_position
 	var shown := dealt * enemy.cover_factor()
-	var killed := enemy.take_ram(dealt, push)
-	var thrown := (player.is_dashing and player.ball.grab(enemy)) or enemy.throwing.ricochet(crashes(), null, aimed)
+	var stays := player.phantom.is_on()
+	if player.has_upgrade(&"rubber_hull") > 0:
+		enemy.throwing.make_bouncy(Upgrades.RUBBER_BOUNCES)
+	var killed := enemy.take_ram(dealt, Vector3.ZERO if stays else push)
+	if stays and not killed:
+		player.phantom.keep(enemy, dealt)
+	var thrown := not stays and (player.is_dashing and player.ball.grab(enemy) or enemy.throwing.ricochet(crashes(), null, aimed))
 	if killed:
 		player.reflexes.dash_killed(enemy, thrown, full)
 	_wound(enemy, full)
 	_flash_over(enemy)
-	_light_up(enemy)
 	_landed(contact if contact != Vector3.INF else at, shown, full, bonus, killed, at)
 	if full:
 		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
@@ -225,25 +236,20 @@ func _wound(enemy: Enemy, full: bool) -> void:
 func _flash_over(enemy: Enemy) -> void:
 	if player.has_upgrade(&"flashover") == 0 or not enemy.marks.is_burning():
 		return
-	enemy.marks.put_out()
 	player.count("flashovers")
 	var at := enemy.global_position if not enemy.is_huge() else player.global_position
 	Fx.burst(player, at, StateLook.tint(&"burning"), 26, 15.0, 0.24)
 	Fx.warp(at, 5.5, 1.5, 0.35)
 	player.weapons.blast(at, Upgrades.FLASHOVER_REACH, player.power(&"flashover"), StateLook.tint(&"burning"))
-
-
-## Firebrand: a marked ship catches fire.
-func _light_up(enemy: Enemy) -> void:
-	if enemy.marks.brand_left() > 0.0:
-		enemy.marks.unbrand()
-		enemy.marks.ignite()
+	enemy.marks.put_out()
 
 
 ## What a perfect hit sets off.
 func _perfect(struck: Enemy) -> void:
+	if player.has_upgrade(&"firebrand") > 0:
+		struck.marks.ignite()
 	player.magazine.fire_at(struck)
-	player.broadside.perfect_hit()
+	player.backdraft.perfect_hit()
 
 
 ## How many crashes a ship thrown by Ricochet causes in a row.

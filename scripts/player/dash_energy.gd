@@ -18,6 +18,7 @@ const FASTEST := 2.0
 @export var recharge_time: float = 1.2       ## seconds per charge once it refills
 @export var pause: float = 0.6               ## seconds without refill after every use
 
+var is_cut_off: bool = false                 ## a trial: no refill at all
 var charge: float                            ## 0..max_charges
 
 var _wait: float = 0.0
@@ -32,8 +33,17 @@ func has(amount: float) -> bool:
 	return charge >= amount
 
 
+## What a dash started now costs.
+func dash_cost() -> float:
+	return player.dash_row.cost()
+
+
+func can_dash() -> bool:
+	return has(dash_cost())
+
+
 func is_refilling() -> bool:
-	return _wait <= 0.0
+	return _wait <= 0.0 and not is_cut_off
 
 
 ## Every use of charge also stops the refill for a moment.
@@ -79,10 +89,10 @@ func renew_budget() -> void:
 
 func tick(delta: float) -> void:
 	_wait = maxf(_wait - delta, 0.0)
-	if not is_refilling() or charge >= float(max_charges):
+	if is_cut_off or not is_refilling() or charge >= float(max_charges):
 		return
 	# Slow motion makes the ship faster, not its refill.
-	var rate := minf(player.reflexes.haste() * (1.0 + red_line()), FASTEST)
+	var rate := minf(player.reflexes.haste() * (1.0 + red_line()) * (1.0 + boiler()), FASTEST)
 	if Game.is_focused() and player.has_combo(&"borrowed_time"):
 		rate *= 2.0
 	_add(delta * rate / recharge_time)
@@ -93,6 +103,17 @@ func red_line() -> float:
 	if player.has_upgrade(&"red_line") == 0:
 		return 0.0
 	return minf((player.hull.max_health - player.hull.health) * Upgrades.RED_LINE, Upgrades.RED_LINE_MAX)
+
+
+## Boiler: the more ships burn, the faster the refill. 0.3 = 30% faster.
+func boiler() -> float:
+	if player.has_upgrade(&"boiler") == 0:
+		return 0.0
+	var fires := 0
+	for e in Enemy.alive(self):
+		if e.marks.is_burning():
+			fires += Upgrades.BOILER_BOSS if e.is_huge() else 1
+	return minf(fires * Upgrades.BOILER_STEP, Upgrades.BOILER_MOST)
 
 
 func _add(amount: float) -> void:

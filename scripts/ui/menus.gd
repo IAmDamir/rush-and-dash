@@ -97,7 +97,7 @@ func show_title() -> void:
 	var play := _menu_button("Start a run", func() -> void:
 		_clear()
 		play_pressed.emit(), UiKit.GOOD)
-	var learn := _menu_button("Tutorial  (7 short lessons)", func() -> void:
+	var learn := _menu_button("Tutorial  (%d short lessons)" % Tutorial.LESSONS, func() -> void:
 		_clear()
 		tutorial_pressed.emit(), UiKit.LINE)
 	# Someone who has never played starts with the tutorial.

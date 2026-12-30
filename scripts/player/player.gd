@@ -15,9 +15,12 @@ extends CharacterBody3D
 ##  WreckingBall the ship carried on the prow
 ##  Reflexes     what a kill or a close call sets off
 ##  Weapons      blasts, fire and the stolen bolt
-##  Magazine     caught shots; Broadside the guns thrusts load; DroneBay the drones they leave
+##  Magazine     caught shots; DroneBay the drones that thrusts leave
 ##  FullDraw     the dash charged by holding the button; Crosscut where dashes cross; HeldBreath
-##               blows that wait for slow motion to end; Turncoat shots sent back
+##               blows that wait for slow motion to end; Turncoat shots sent back; PhantomDash
+##               the dash that comes twice; Tripwires the wire between two thrusts
+##  DashRow      what bosses leave behind: cheaper dashes in a row, Backdraft the fire after perfect
+##               hits, LongBody the wall of plates
 ##  Look         lights, engine, the state shown on the hull; Gear shows what the ship is built from
 ## What a part offers to others is called on the part: player.energy.refund(1.0).
 
@@ -64,12 +67,16 @@ var _normal_mask: int = 0
 @onready var reflexes: Reflexes = $Reflexes
 @onready var weapons: PlayerWeapons = $Weapons
 @onready var magazine: Magazine = $Magazine
-@onready var broadside: Broadside = $Broadside
 @onready var bay: DroneBay = $DroneBay
 @onready var full_draw: FullDraw = $FullDraw
 @onready var crosscut: Crosscut = $Crosscut
 @onready var breath: HeldBreath = $HeldBreath
 @onready var turncoat: Turncoat = $Turncoat
+@onready var phantom: PhantomDash = $PhantomDash
+@onready var dash_row: DashRow = $DashRow
+@onready var backdraft: Backdraft = $Backdraft
+@onready var long_body: LongBody = $LongBody
+@onready var tripwires: Tripwires = $Tripwires
 @onready var look: PlayerLook = $Look
 @onready var passes: PassWatch = $PassWatch
 @onready var abilities: AbilityStates = $AbilityStates
@@ -125,7 +132,6 @@ func _physics_process(delta: float) -> void:
 		things.sweep()
 		hits.sweep()
 		ball.sweep()
-		broadside.sweep()
 		crosscut.sweep()
 	if is_dashing or is_boosting:
 		magazine.catch_shots()
@@ -134,14 +140,16 @@ func _physics_process(delta: float) -> void:
 	look.update()
 	gear.tick(delta)
 	magazine.tick(delta)
-	broadside.tick(delta)
 	core.tick(delta)
 	crosscut.tick(delta)
 	breath.tick(delta)
+	phantom.tick(delta)
+	dash_row.tick(delta)
+	tripwires.tick(delta)
 
 
 func _read_buttons() -> void:
-	if Input.is_action_just_pressed("dash") and not is_dashing:
+	if Input.is_action_just_pressed("dash") and not is_dashing and has_upgrade(&"full_draw") == 0:
 		dash.try_start()
 	elif Input.is_action_just_pressed("boost") and not is_boosting:
 		thrusters.try_start()

@@ -134,7 +134,29 @@ func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 	if player.is_dead:
 		return
-	var worth := ship.chain_worth()
+	if ship.marks.is_burning():
+		player.weapons.spread_fire(ship.global_position)
+	var reaction := player.has_upgrade(&"chain_reaction")
+	if (reaction > 0 and cause == &"collision") or (reaction >= 2 and cause == &"blast"):
+		player.weapons.arm_wreck(ship)
+	if Game.is_focused() and player.has_upgrade(&"bullet_time") >= 2:
+		Game.extend_focus(0.4)
+	_go_on(ship.chain_worth(), ship.dash_refund(), ship.global_position, cause != &"nova")
+
+
+## A boss has few ships to destroy, so every perfect hit on an open one counts as a kill. A part torn
+## off counts as a ship bigger than a drone.
+func boss_hit(at: Vector3, tore: bool) -> void:
+	_go_on(1.0, 0.0, at, true)
+	if not tore:
+		return
+	_bullet_time = true
+	if player.has_upgrade(&"chain_reaction") > 0:
+		player.weapons.chain_blast(at, 4.0, player.power(&"chain_reaction"))
+
+
+## The chain grows, and everything that feeds on it.
+func _go_on(worth: float, refund: float, at: Vector3, feeds_nova: bool) -> void:
 	var before := int(chain)
 	chain += worth
 	chain_left = chain_timeout
@@ -144,20 +166,15 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 		if now >= 2:
 			Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(now, 12))   # a chain climbs in pitch
 		chain_changed.emit(now)
-	var reaction := player.has_upgrade(&"chain_reaction")
-	if (reaction > 0 and cause == &"collision") or (reaction >= 2 and cause == &"blast"):
-		player.weapons.arm_wreck(ship)
-	if Game.is_focused() and player.has_upgrade(&"bullet_time") >= 2:
-		Game.extend_focus(0.4)
-	player.energy.earn(ship.dash_refund() + _siphoned())
+	player.energy.earn(refund + _siphoned())
 	if player.has_upgrade(&"adrenaline") > 0:
 		adrenaline = minf(adrenaline + worth, ADRENALINE_MAX)
 		adrenaline_left = ADRENALINE_TIME
-	if player.has_upgrade(&"nova") > 0 and cause != &"nova":   # its own kills do not feed the next one
+	if player.has_upgrade(&"nova") > 0 and feeds_nova:   # its own kills do not feed the next one
 		nova_points += worth
 		if nova_points >= NOVA_CHAIN:
 			nova_points -= NOVA_CHAIN
-			player.weapons.nova(ship.global_position)
+			player.weapons.nova(at)
 
 
 ## Siphon: every kill in a chain pays more than the one before.

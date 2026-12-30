@@ -1,8 +1,10 @@
 class_name Dreadnought
 extends TornBoss
 ## The first sector boss: a warship that charges.
-##  CLASH  Dash into its charge head-on, with the strong part of the dash. Every clash rips a
-##         pair of prow plates off.
+##  ROW    It charges at the player several times with hardly a pause. The red ones only want to be
+##         dodged: it swings round behind the player and comes again. Every lane starts red, and the
+##         last one of the row turns blue. How many come before it changes (reds).
+##  CLASH  Dash into the blue charge head-on. Every clash rips a pair of prow plates off.
 ##  RUN    Over its deck, from the bow to the engines.
 ##  Parts  Deck: mortar, two batteries, bridge (drones). Bow and stern: two bow guns, two
 ##         engines (turning, extra charges). Reactor.
@@ -31,17 +33,26 @@ enum State { DRIFT, AIM, CHARGE }
 @export var mortar_interval: float = 3.4
 @export var drone_interval: float = 8.0
 @export var max_drones: int = 3
-@export var charge_damage: float = 24.0
+@export var charge_damage: float = 20.0
 @export var clash_strength: float = 0.75     ## dash strength that breaks the guard
-@export var clash_reach: float = 2.8         ## how far off its center line still counts as head-on
+@export var clash_reach: float = 3.3         ## how far off its center line still counts as head-on
 @export var rally_aim: float = 0.8           ## warning before the next charge of a rally
 @export var rally_haste: float = 0.15        ## extra charge speed for every clash of a rally
+@export var red_damage: float = 11.0
+@export var red_lock_time: float = 0.4       ## a red lane stands still this long before the charge
+@export var blue_follow: float = 0.18        ## a blue one follows the player until this close to it
+@export var past_player: float = 17.0        ## a red charge goes this far beyond the player
+@export var run_up: float = 9.0              ## it wants this much room between bow and player
+@export var swing_rate: float = 7.0          ## how fast it swings round between two charges
 ## By stage:
 @export var aim_time: Array[float] = [1.15, 1.0, 0.95]
 @export var charge_speed: Array[float] = [34.0, 39.0, 44.0]
-@export var drift_time: Array[float] = [4.2, 3.4, 2.4]     ## between charges
+@export var drift_time: Array[float] = [4.2, 3.4, 2.4]     ## between two rows
+@export var next_aim: Array[float] = [0.9, 0.8, 0.7]      ## it follows the player this long between two charges
+@export var reds: Array[Vector2i] = [Vector2i(0, 2), Vector2i(0, 2), Vector2i(1, 2)]   ## red charges before each blue one
 
 var state: State = State.DRIFT
+var is_drill: bool = false            ## the tutorial's: it only charges, one red and one blue
 
 var _shells: Array = []
 var _broadside_timer: float = 1.2
@@ -52,6 +63,10 @@ var _state_left: float = 0.0
 var _lock_time: float = 0.4
 var _charges_left: int = 0
 var _met: bool = false               ## this charge has already met the player
+var _is_blue: bool = false           ## this charge is the one to break
+var _reds_left: int = 0
+var _swings: bool = false            ## it comes out of another charge
+var _red_left: float = 0.0           ## meters this red charge still goes
 var _charge_hits: Dictionary = {}
 var _lane: WarningLane
 var _bow_waves: Array[MeshInstance3D] = []   ## one per guard layer
@@ -63,6 +78,8 @@ var _plate_mat: StandardMaterial3D
 
 func _ready() -> void:
 	super._ready()
+	wing.waves = [{}, {"drone": 2}, {"drone": 2}]
+	wing.once_a_stage = true
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = ShipMeshes.wedge_points(hull_length, hull_width, hull_height, 0.78)
 	$CollisionShape3D.shape = shape
@@ -109,11 +126,17 @@ func fight_text() -> String:
 	return ["DREADNOUGHT", "BOW AND ENGINES OPEN", "REACTOR OPEN"][phase] + "  ·  DASH INTO ITS CHARGE"
 
 
+## Between two attacks.
+func is_resting() -> bool:
+	return state == State.DRIFT
+
+
 func current_look() -> StringName:
 	var blue := blue_look()
 	if blue != &"":
 		return blue
-	return &"charging" if mode == Mode.FIGHT and state == State.CHARGE else super.current_look()
+	var comes := state == State.CHARGE or state == State.AIM and _state_left <= _lock_time
+	return &"charging" if mode == Mode.FIGHT and comes else super.current_look()
 
 
 func _tear(i: int) -> void:
@@ -183,9 +206,9 @@ func _resume() -> void:
 
 
 func _again() -> void:
-	_lock_time = 0.4
-	_met = false
-	_enter(State.AIM, rally_aim)
+	_reds_left = randi_range(0, 1)
+	_swings = false
+	_next_charge(rally_aim - 0.4)
 
 
 func _on_stage(_player: Player) -> void:
@@ -226,7 +249,7 @@ func _drift(delta: float, player: Player) -> void:
 	var to_spot := Geo.to(global_position, spot)
 	_steer(to_spot.limit_length(1.0) * move_speed, 1.6)
 
-	if guns.is_quiet():
+	if guns.is_quiet() or is_drill:
 		_face(player.global_position, turn_rate * 2.0)
 		if _state_left <= 0.0:
 			_begin_aim()
@@ -326,30 +349,50 @@ func _launch_drones() -> void:
 # --- Clash -------------------------------------------------------------------------------
 
 func _begin_aim() -> void:
+	_reds_left = 1 if is_drill else randi_range(reds[phase].x, reds[phase].y)
+	_swings = false
+	_next_charge(aim_time[phase] - 0.4)
+
+
+## `follow`: seconds it turns with the player, the same for red and blue.
+func _next_charge(follow: float) -> void:
+	_is_blue = _reds_left <= 0
+	_reds_left -= 1
 	# In the last stage the moment between lock and launch is no longer the same every time.
-	_lock_time = 0.4 if phase < 2 else randf_range(0.4, 0.8)
+	_lock_time = red_lock_time if not _is_blue else (0.4 if phase < 2 else randf_range(0.4, 0.8))
 	_met = false
-	_enter(State.AIM, aim_time[phase] + _lock_time - 0.4)
+	_enter(State.AIM, follow + _lock_time)
 	Sound.play(&"warn", global_position)
 
 
 ## Tracks the player while it backs up for the run, then locks: the charge comes next.
 func _aim(player: Player) -> void:
-	var back := -_forward() * 7.0 if global_position.length() < Game.ARENA_RADIUS - 6.0 else Vector3.ZERO
-	_steer(back, 3.0)
+	var away := Geo.to(player.global_position, global_position)
+	var short := hull_length * NOSE + run_up - away.length()
+	if _swings and short > 0.0 and _state_left > _lock_time * 0.5:
+		# It slides out until there is room for the next charge.
+		var spot := (global_position + away.normalized() * short).limit_length(Game.ARENA_RADIUS - 3.0)
+		_steer((Geo.to(global_position, spot) * 5.0).limit_length(24.0), 7.0)
+	else:
+		_steer(-_forward() * 7.0 if global_position.length() < Game.ARENA_RADIUS - 6.0 else Vector3.ZERO, 3.0)
 	if _state_left > _lock_time:
 		var engines := int(has_part(Part.ENGINE_L)) + int(has_part(Part.ENGINE_R))
-		_face(player.global_position, 1.7 + 0.5 * engines)
+		_face(player.global_position, swing_rate if _swings else 1.7 + 0.5 * engines)
+	elif _is_blue and _state_left > blue_follow:
+		_face(player.global_position, 2.2)   # whoever was about to dodge is still in its lane
 	else:
 		angular_velocity.y = 0.0
+	if collision_layer != SHIP_LAYER and not _hull_covers(player.global_position, 1.5):
+		_solid(true)   # after a red charge, once the player is off its hull
 	_show_lane(player)
 	_show_bow_wave()
 	# A dash that was blue may arrive before the charge has left.
-	if _began_blue and striking(player):
+	if _is_blue and _began_blue and striking(player):
 		_meet(player, _forward())
 		if mode != Mode.FIGHT:
 			return
 	if _state_left <= 0.0:
+		_red_left = _red_run(player)
 		_enter(State.CHARGE, 0.0)
 		_met = false
 		_charge_hits.clear()
@@ -367,11 +410,11 @@ func _charge(player: Player) -> void:
 	_show_lane(player)
 	_show_bow_wave()
 	if not _met and not player.is_dead:
-		if striking(player):
+		if _is_blue and striking(player):
 			_meet(player, forward)
 		elif not player.is_invulnerable() and _hull_covers(player.global_position, 1.0):
 			_met = true
-			player.take_damage(charge_damage, player.global_position)
+			player.take_damage(charge_damage if _is_blue else red_damage, player.global_position)
 			player.apply_push(_aside(player, global_position, forward) * 22.0)
 	if mode != Mode.FIGHT:
 		return
@@ -380,9 +423,23 @@ func _charge(player: Player) -> void:
 			continue
 		_charge_hits[e.get_instance_id()] = true
 		e.take_ram(60.0, forward * 24.0)
+	if not _is_blue:
+		_red_left -= linear_velocity.length() * get_physics_process_delta_time()
+		if _red_left <= 0.0:
+			linear_velocity = forward * 16.0   # it slides on while it swings round
+			_swings = true
+			_next_charge(next_aim[phase])
+		return
 	var bow := nose()
 	if bow.length() > Game.ARENA_RADIUS - 0.5 and bow.dot(forward) > 0.0:
 		_crash(bow)
+
+
+## How far a red charge goes from here: past the player, and never into the edge.
+func _red_run(player: Player) -> float:
+	var bow := nose()
+	var far := Geo.to(bow, player.global_position).dot(_forward()) + past_player
+	return minf(maxf(far, 12.0), maxf(Geo.to_edge(bow, _forward()) - 0.5, 2.0))
 
 
 ## Bow against prow. Only a dash that comes head-on is a clash; one from the side just passes.
@@ -414,7 +471,7 @@ func clash_point() -> Vector3:
 
 ## True while a dash from this distance would meet the bow with its strong part.
 func clash_ready(player: Player) -> bool:
-	if mode != Mode.FIGHT or state == State.DRIFT or _met:
+	if mode != Mode.FIGHT or state == State.DRIFT or _met or not _is_blue:
 		return false
 	var rel := Geo.to(nose(), player.global_position)
 	var f := _forward()
@@ -440,10 +497,12 @@ func _crash(bow: Vector3) -> void:
 	Game.shake(0.8)
 	if phase == 2:
 		guns.ring_volley(16, global_position)
-	if _charges_left > 0:
+	if is_drill:
+		_enter_drift(0.8)
+	elif _charges_left > 0:
 		_begin_aim()
-		return
-	_stun()
+	else:
+		_stun()
 
 
 # --- Helpers -----------------------------------------------------------------------------
@@ -490,8 +549,11 @@ func _build_lane() -> void:
 ## The lane from the bow to the arena edge, blue for the moment in which a dash into it is a clash.
 func _show_lane(player: Player) -> void:
 	var bow := nose()
-	_lane.lay(bow, _forward(), Geo.to_edge(bow, _forward()), hull_width * 0.8,
-		state == State.CHARGE or _state_left <= _lock_time, blue_lane(player))
+	var locked := state == State.CHARGE or _state_left <= _lock_time
+	var far := Geo.to_edge(bow, _forward())
+	if not _is_blue and locked:
+		far = maxf(_red_left, 0.5) if state == State.CHARGE else _red_run(player)
+	_lane.lay(bow, _forward(), far, hull_width * 0.8, locked, blue_lane(player))
 
 
 func _show_bow_wave() -> void:

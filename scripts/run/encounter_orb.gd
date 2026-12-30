@@ -63,11 +63,14 @@ func _ready() -> void:
 	light.position.y = 1.5
 	_body.add_child(light)
 
-	_title = _label(("ELITE " if offer.elite else "") + str(inf.name), 60, color.lerp(Color.WHITE, 0.25), 72.0)
+	var title: String = Trials.ALL[offer.trial].name if offer.has("trial") else inf.name
+	_title = _label(("ELITE " if offer.elite else "") + title, 60, color.lerp(Color.WHITE, 0.25), 72.0)
 	if reward >= 0:
 		_sub = _label("%s UPGRADE" % Upgrades.TYPE_NAMES[reward], 42, ring_color, 12.0)
 	elif Encounters.is_boss(offer.kind):
 		_sub = _label("BOSS", 42, Color(1.0, 0.75, 0.7), 12.0)
+	elif offer.has("trial"):
+		_sub = _label("TRIAL", 42, Color(0.92, 0.84, 1.0), 12.0)
 	elif Encounters.is_service(offer.kind):
 		_sub = _label("NO FIGHT", 42, Color(0.8, 0.86, 0.95), 12.0)
 	_prev_player = Vector3.INF
@@ -169,15 +172,10 @@ func _build_model(color: Color) -> void:
 		Encounters.Kind.SHOP:
 			for i in 3:
 				MeshKit.cylinder(_model, 0.48, 0.48, 0.16, Vector3(-0.28 + 0.28 * i, 0.22 * i - 0.2, 0.22 - 0.22 * i), MeshKit.glow(color, 0.9 + 0.3 * i), 16)
-		_:
-			var q := Label3D.new()
-			q.text = "?"
-			q.font_size = 128
-			q.pixel_size = 0.0125
-			q.outline_size = 0
-			q.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-			q.modulate = color.lerp(Color.WHITE, 0.4)
-			_model.add_child(q)
+		_:   # a trial: a ring and the bolt of a race through it
+			var hoop := MeshKit.ring(0.95, 0.16, MeshKit.glow(color, 1.5), 32)
+			_model.add_child(hoop)
+			ShipMeshes.build_player_ship(_model, 1.0, 0.64, 0.2)
 
 
 func _bar(size: Vector3, pos: Vector3, yaw_deg: float, color: Color) -> void:
@@ -206,7 +204,7 @@ func _process(delta: float) -> void:
 	_body.scale = Vector3.ONE * maxf(lerpf(_body.scale.x, want, minf(delta * 14.0, 1.0)), 0.01)
 	_body.position.y = 0.3 + sin(_age * 2.2) * 0.12
 	var kind: int = offer.kind
-	if kind in [Encounters.Kind.STORM, Encounters.Kind.REPAIR, Encounters.Kind.SHOP, Encounters.Kind.EVENT]:
+	if kind in [Encounters.Kind.STORM, Encounters.Kind.REPAIR, Encounters.Kind.SHOP, Encounters.Kind.TRIAL]:
 		_model.rotation.y = sin(_age * 1.6) * 0.35   # symbols sway so they stay readable
 	else:
 		_model.rotation.y = _age * 0.9

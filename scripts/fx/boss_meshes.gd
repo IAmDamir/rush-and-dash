@@ -294,6 +294,17 @@ static func build_wyrm_car(parent: Node3D, last: bool) -> Dictionary:
 	return {"hull_mat": hull_mat, "core_mat": core_mat}
 
 
+## One plate a dash sheds with Long Body: a curved scale in the metal of the Wyrms.
+static func build_scale(parent: Node3D, radius: float) -> void:
+	var hull_mat := MeshKit.solid(Color(0.62, 0.56, 0.52))
+	var dark := MeshKit.solid(Color(0.24, 0.2, 0.2))
+	MeshKit.box(parent, Vector3(radius * 1.5, 0.9, radius * 1.7), Vector3.ZERO, hull_mat)
+	MeshKit.box(parent, Vector3(radius * 0.7, 0.2, radius * 1.1), Vector3(0.0, 0.5, 0.0), dark)
+	for side: float in [-1.0, 1.0]:
+		var fin := MeshKit.box(parent, Vector3(radius * 0.7, 0.3, radius * 0.5), Vector3(side * radius * 0.85, 0.1, 0.0), dark)
+		fin.rotation.y = side * -0.5
+
+
 ## The Lodestone: a dark drum with a glowing core between the two arms of a horseshoe magnet,
 ## one red, one violet. "poles" is the part that turns.
 static func build_lodestone(parent: Node3D, radius: float) -> Dictionary:

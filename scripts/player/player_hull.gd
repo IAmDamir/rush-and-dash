@@ -4,6 +4,8 @@ extends PlayerPart
 ## Prow, the plates of Scrap Armor, and Last Stand.
 
 signal changed
+## Hit in a trial, where nothing takes hull.
+signal struck
 
 const COLOR := Color(0.5, 1.0, 0.65)
 const PROW_ANGLE := 50.0      ## degrees from the nose that count as the front
@@ -13,6 +15,7 @@ const PROW_ANGLE := 50.0      ## degrees from the nose that count as the front
 
 var health: float
 var last_stand_used: bool = false
+var is_sparring: bool = false
 
 var _safe_until: float = 0.0        ## player.clock
 
@@ -32,6 +35,11 @@ func make_safe(duration: float) -> void:
 ## `by`: what the damage counts as in the playtest numbers.
 func take_damage(amount: float, at: Vector3, by: String = "other") -> void:
 	if player.is_dead or is_invulnerable():
+		return
+	if is_sparring:
+		_safe_until = player.clock + hurt_invulnerability
+		player.look.struck(at)
+		struck.emit()
 		return
 	amount = player.armor.soften(amount * Game.threat_damage, at)
 	var src: Dictionary = player.stats.get_or_add("damage_by", {})

@@ -32,6 +32,9 @@ const MIN_RUN := 1.8        ## seconds to start the first dash of a run
 const MIN_GAP := 1.25       ## and every next one
 const SLIVER := 0.12        ## a dash that leaves less of a part than this tears it off
 const LAST_BLOWS := 5       ## dashes a beaten boss still takes
+## Fire, blasts, crashes, shots and thrown wrecks tear nothing off. They strain it: this much damage,
+## and it buckles, half open, the next time it rests between two attacks.
+const STRAIN := 160.0
 const OPEN := StateLook.DASH_BLUE         ## dash into it now
 
 ## FIGHT: its own attacks. RUN: open. STAGGER: a clash left some guard. REEL: it shakes the
@@ -71,6 +74,7 @@ var _brace_left: float = 0.0
 var _blue: bool = false
 var _blows: int = 0                  ## dashes into the wreck
 var _blows_paid: int = -1
+var _strain: float = 0.0
 var _is_fresh: bool = true           ## a stage has just begun: it shows its other attacks first
 var _began_blue: bool = false        ## the player's dash began while the blue light was bright: it counts
 
@@ -79,6 +83,8 @@ var _began_blue: bool = false        ## the player's dash began while the blue l
 @onready var guns: BossGuns = $Guns
 @onready var run: BossRun = $Run
 @onready var _view: BossView = $View
+@onready var wing: BossWing = $Wing
+@onready var escort: BossEscort = get_node_or_null("Escort") as BossEscort    ## only in the last sector
 
 
 func _ready() -> void:
@@ -141,6 +147,11 @@ func view_point() -> Vector3:
 	return global_position
 
 
+## What the camera keeps in the picture besides the player. It must not jump.
+func frame_point() -> Vector3:
+	return view_point()
+
+
 ## The guard layer that just broke comes off, or new ones slide on.
 func _show_guard() -> void:
 	pass
@@ -181,6 +192,11 @@ func hint() -> String:
 	return ""
 
 
+## The same, once its escort is down for the first time.
+func clash_hint() -> String:
+	return ""
+
+
 ## Name of the stage and what to do, e.g. "REACTOR OPEN  ·  DASH INTO ITS CHARGE".
 func fight_text() -> String:
 	return ""
@@ -209,6 +225,15 @@ func lets_land() -> bool:
 ## While its parts can be torn off, a dash at one goes right through to the far side.
 func lets_blink() -> bool:
 	return lies_low() or mode == Mode.STUNNED
+
+
+## Nothing hurts it while its escort flies.
+func is_shielded() -> bool:
+	return escort != null and escort.is_out()
+
+
+func can_be_hurt() -> bool:
+	return not is_shielded()
 
 
 func shows_blue() -> bool:
@@ -253,7 +278,7 @@ func parts_left(which: Array) -> int:
 ## The parts of this stage that a dash can hit now: still there, and not sealed by an earlier one.
 func exposed_points() -> Array[int]:
 	var out: Array[int] = []
-	if mode == Mode.BREAKING or mode == Mode.DYING or is_dead:
+	if mode == Mode.BREAKING or mode == Mode.DYING or is_dead or is_shielded():
 		return out
 	if mode == Mode.FINISH:
 		return wreck_points()
@@ -355,6 +380,8 @@ func status_text() -> String:
 			return "FINISH IT" + ("  ·  x%d" % _blows if _blows > 0 else "")
 		Mode.DYING:
 			return "DESTROYED"
+	if is_shielded():
+		return "SHIELDED  ·  DESTROY ITS ESCORT  ·  %d LEFT" % escort.left()
 	if rally > 0:
 		return "AGAIN  ·  %d MORE TO BREAK ITS GUARD" % guard
 	return fight_text()
@@ -368,6 +395,8 @@ func current_look() -> StringName:
 			return &"dark"
 		Mode.DYING:
 			return &""
+	if is_shielded():
+		return &"shielded"
 	return super.current_look()
 
 
@@ -428,6 +457,9 @@ func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") ->
 
 ## Anything other than the dash (rocks, crashing ships, blasts, shots) chips the weakest part.
 func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
+	if amount > 0.0 and not is_shielded() and mode in [Mode.FIGHT, Mode.RUN, Mode.REEL, Mode.STAGGER]:
+		_strain = minf(_strain + amount, STRAIN)
+		status_changed.emit()
 	var idx : int = parts.weakest(_hurtable(false), guard_floor)
 	if idx >= 0 and amount > 0.0:
 		_hurt_part(idx, amount * other_damage_multiplier, false)
@@ -441,7 +473,7 @@ func shown_damage(amount: float) -> float:
 ## A sealed part takes no dash until the boss opens again. While it lies open nothing else hurts
 ## that part either.
 func _hurtable(by_dash: bool) -> Array[int]:
-	if by_dash or is_open() or mode == Mode.BREAKING or mode == Mode.DYING:
+	if by_dash or is_open() or is_shielded() or mode == Mode.BREAKING or mode == Mode.DYING:
 		return exposed_points()
 	var out: Array[int] = []
 	for i: int in stages()[phase]:
@@ -465,6 +497,16 @@ func _ring_off(player: Player) -> void:
 func _tear(i: int) -> void:
 	var pos := point_position(i)
 	parts.list[i].ring.visible = false
+	var player := Game.player as Player
+	if marks.is_burning() and is_instance_valid(player) and player.has_upgrade(&"wildfire") > 0:
+		player.weapons.spread_fire(pos)
+		marks.ignite()
+	var way := Geo.to(view_point(), pos)
+	way = way.normalized() if way.length() > 0.5 else Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
+	var lies := pos + way * 4.0
+	while covers(lies, 1.5) and lies.length() < Game.ARENA_RADIUS:
+		lies += way
+	Wreck.leave(self, parts.list[i].nodes, pos, lies.limit_length(Game.ARENA_RADIUS - 2.0), 1.4, Wreck.BOSS_LIFE)
 	if phase < stages().size() - 1 or parts_left(stages()[phase]) > 0:
 		armor.break_off(parts.list[i].nodes)
 	Sound.play(&"tear", pos)
@@ -495,6 +537,8 @@ func _ai(delta: float) -> void:
 		# Whoever cuts across the hull is not shot in the back for it.
 		guns.hold_fire(quiet_time)
 		guns.clear_shots(4.0)
+		if is_shielded():
+			escort.ring_out(player.global_position)
 	_watch_blue(player)
 	_view.update(player)
 	if not _explained and _age > 0.3:
@@ -503,7 +547,10 @@ func _ai(delta: float) -> void:
 			announced.emit(hint())
 	match mode:
 		Mode.FIGHT:
-			_fight(delta, player)
+			if _strain >= STRAIN and is_resting() and not _blue:
+				_buckle()
+			else:
+				_fight(delta, player)
 		Mode.RUN:
 			_hold(delta)
 			if not run.tick(delta, player):
@@ -562,6 +609,37 @@ func _stun() -> void:
 	rally = 0
 	parts.unseal()
 	_set_mode(Mode.STUNNED, stun_time)
+
+
+## Override: true between two attacks, when nothing is on its way.
+func is_resting() -> bool:
+	return false
+
+
+## Everything but the dash has strained it enough: an extra opening.
+func _buckle() -> void:
+	_strain = 0.0
+	announced.emit("IT BUCKLES UNDER THE STRAIN")
+	var player := Game.player as Player
+	if is_instance_valid(player):
+		player.count("buckles")
+	var at := view_point()
+	Sound.play(&"power_down", at)
+	Fx.ring(self, at, UiKit.GOLD, 9.0, 0.4)
+	Fx.burst(self, at, UiKit.GOLD, 34, 14.0, 0.26)
+	Fx.warp(at, 12.0, 1.8, 0.45)
+	Game.shake(0.5)
+	_on_buckle()
+
+
+func _on_buckle() -> void:
+	_stun()
+	status_changed.emit()
+
+
+## 0 to 1, for the boss bar.
+func bar_strain() -> float:
+	return _strain / STRAIN
 
 
 ## A hull this big would white out the screen with the usual flash.
@@ -655,10 +733,14 @@ func _aside(player: Player, from: Vector3, forward: Vector3) -> Vector3:
 ## The guard is back up: it shakes the player off.
 func _end_run(player: Player) -> void:
 	run.stop()
+	if escort != null:
+		escort.want(false)
 	_set_guard(guard_again())
 	power.back()
 	_on_closed(player)
 	_shake_off(player)
+	if not wing.once_a_stage:
+		wing.call_in()
 	_set_mode(Mode.REEL, 0.7)
 
 
@@ -698,8 +780,11 @@ func _next_stage() -> void:
 	run.stop()
 	parts.unseal()
 	_on_stage(player)
+	if escort != null:
+		escort.want(true)
 	_set_guard(guard_layers[phase])
 	power.back()
+	wing.call_in()
 	Sound.play(&"boss")
 	Fx.flash(self, view_point(), color, 5.0, 20.0, 0.5)
 	if is_instance_valid(player):

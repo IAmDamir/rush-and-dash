@@ -1,13 +1,16 @@
 class_name Mirror
 extends TornBoss
 ## A dark copy of the player's ship. It dashes like the player does.
-##  CLASH  Meet its dash with yours, prow to prow, when its lane turns blue. A dash at any other
-##         moment it sidesteps, as long as it has its tail.
+##  ROW    It dashes at the player again and again with hardly a pause. Each lane shows only when its
+##         dash is next, and every one starts red. The row ends with the one that turns blue, and
+##         nobody can count down to it: the number of red ones before it changes (reds).
+##  CLASH  Meet that dash with yours, prow to prow, when its lane turns blue. While it circles, it
+##         sidesteps a dash, as long as it has its tail.
 ##  RUN    A chase: after every hit it slides away, and you turn and go after it.
 ##  Parts  Two wings (each fires after a dash) and the tail (sidesteps). Three crystals, each
 ##         with an upgrade path copied from the player; a broken crystal takes its power along.
 ##         The heart.
-## Dodge its dashes until it has no charge left, and it is winded: half open for a moment.
+## Dodge its blue dashes until it has no charge left, and it is winded: half open for a moment.
 
 const DASH_LAYER := 1 << 4        ## the player's dash finds it here, but hulls don't shove
 const SHIP_LAYER := 1 << 2
@@ -19,19 +22,26 @@ enum State { DUEL, AIM, DASH, DODGE, SET }
 @export var hull_width: float = 4.3
 @export var hull_height: float = 1.05
 @export var cruise_speed: float = 11.0
-@export var duel_distance: float = 9.5
+@export var duel_distance: float = 14.0
+@export var glide_speed: float = 26.0        ## how fast it gets there while it aims
+@export var closest: float = 9.5            ## where the screen or the arena ends sooner, it comes this close
 @export var lock_time: float = 0.6           ## the lane stands still, and is blue, this long before the dash
 @export var dash_speed: float = 44.0
-@export var dash_time: float = 0.34
+@export var blue_follow: float = 0.2         ## a blue lane still follows the player, slowly, until this close to it
+@export var red_lock_time: float = 0.26      ## the same for a red one, which only has to be dodged
+@export var past_player: float = 10.0         ## a dash goes this far beyond the player
 @export var dash_damage: float = 19.0
+@export var red_damage: float = 12.0
 @export var dodge_cooldown: float = 2.2
 @export var clash_reach: float = 2.5
 @export var echo_delay: float = 0.6
 @export var flee_distance: float = 8.0
-@export var set_time: float = 0.8            ## after a clash it first takes its distance, in plain sight
+@export var set_time: float = 0.6            ## after a clash it first takes its distance, in plain sight
 ## By stage:
-@export var aim_time: Array[float] = [1.2, 1.1, 1.0]
-@export var charges: Array[int] = [3, 3, 4]            ## dashes in a row before it is winded
+@export var first_aim: Array[float] = [0.7, 0.6, 0.55]     ## it follows the player this long before a row
+@export var next_aim: Array[float] = [0.42, 0.37, 0.32]    ## and before every next dash of it
+@export var charges: Array[int] = [2, 2, 3]            ## blue dashes in a row before it is winded
+@export var reds: Array[Vector2i] = [Vector2i(1, 3), Vector2i(1, 4), Vector2i(2, 5)]   ## red dashes before each blue one
 @export var duel_time: Array[float] = [1.3, 1.0, 0.7]
 
 var state: State = State.DUEL
@@ -41,6 +51,9 @@ var dash_dir: Vector3 = Vector3.FORWARD
 var _state_left: float = 1.2
 var _dashes_left: int = 2
 var _met: bool = false
+var _reds_left: int = 0
+var _is_blue: bool = false                  ## this dash is the one to meet
+var _is_first: bool = true                  ## of its row
 var _dash_path: Array[Vector3] = []
 var _echo: Dictionary = {}        ## {path, index, wait, hit, dir} while a ghost repeats a dash
 var _dodge_wait: float = 1.0
@@ -66,6 +79,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
+	wing.waves = [{}, {"drone": 2}, {"drone": 2}]
+	wing.once_a_stage = true
 	var shape := ConvexPolygonShape3D.new()
 	shape.points = ShipMeshes.wedge_points(hull_length, hull_width, hull_height)
 	$CollisionShape3D.shape = shape
@@ -134,6 +149,11 @@ func has_power(type: int) -> bool:
 	return k >= 0 and has_part(Part.CRYSTAL_A + k)
 
 
+## Between two attacks.
+func is_resting() -> bool:
+	return state == State.DUEL
+
+
 func current_look() -> StringName:
 	if mode == Mode.FIGHT and state == State.AIM or state == State.DASH and mode == Mode.FIGHT:
 		var blue := blue_look()
@@ -157,8 +177,7 @@ func _fight(delta: float, player: Player) -> void:
 		State.SET:
 			_take_distance(delta, player)
 			if _state_left <= 0.0:
-				_enter(State.AIM, aim_time[2])
-				Sound.play(&"warn", global_position)
+				_next_dash(first_aim[2])
 		State.DODGE:
 			linear_velocity = _dodge_dir * 30.0
 			_face(player.global_position, 8.0)
@@ -188,6 +207,8 @@ func _resume() -> void:
 func _again() -> void:
 	_solid(true)
 	_dashes_left = maxi(_dashes_left, 1)
+	_reds_left = randi_range(0, 1)
+	_is_first = false
 	_enter(State.SET, set_time)
 
 
@@ -197,13 +218,30 @@ func _take_distance(delta: float, player: Player) -> void:
 	var at := Geo.flat(player.global_position)
 	var out := Geo.flat(global_position) - at
 	out = out.normalized() if out.length() > 0.5 else -player.get_forward()
-	var spot := at + out * duel_distance
-	for k in 6:   # not outside the arena: further around the player instead
-		if spot.length() < Game.ARENA_RADIUS - 4.0:
-			break
-		spot = at + out.rotated(Vector3.UP, 0.5 * (k + 1) * _strafe) * duel_distance
+	var spot := _post(at, out)
 	linear_velocity = linear_velocity.lerp(((spot - Geo.flat(global_position)) * 5.0).limit_length(24.0), 1.0 - exp(-9.0 * delta))
 	_face(player.global_position, 9.0)
+
+
+## Where it takes its place to dash at a player at `at`: `out` from them, as far as duel_distance, but
+## inside the arena and in sight. If there is no room it goes further around them.
+func _post(at: Vector3, out: Vector3) -> Vector3:
+	for k in 7:
+		var way := out.rotated(Vector3.UP, 0.45 * k * _strafe)
+		var dist := duel_distance
+		while dist >= closest:
+			if _is_good_post(at + way * dist):
+				return at + way * dist
+			dist -= 1.5
+	return at + out * closest
+
+
+func _is_good_post(spot: Vector3) -> bool:
+	if spot.length() > Game.ARENA_RADIUS - 3.0:
+		return false
+	var cam := get_viewport().get_camera_3d()
+	var view := get_viewport().get_visible_rect().grow(-40.0)
+	return cam == null or view.has_point(cam.unproject_position(spot))
 
 
 ## Circles at the distance from which its dash reaches the player.
@@ -220,9 +258,10 @@ func _duel(player: Player) -> void:
 	_face(player.global_position, 6.0)
 	if _try_dodge(player):
 		return
-	if _state_left <= 0.0 and dist < duel_distance + 4.0:
-		_enter(State.AIM, aim_time[phase] * (0.82 if has_power(Upgrades.Type.REFLEX) else 1.0))
-		Sound.play(&"warn", global_position)
+	if _state_left <= 0.0:
+		_reds_left = randi_range(reds[phase].x, reds[phase].y)
+		_is_first = true
+		_next_dash(first_aim[phase])
 
 
 ## Sidesteps a dash that is about to hit, like the player would with a thrust.
@@ -245,37 +284,60 @@ func _try_dodge(player: Player) -> bool:
 	return true
 
 
+## `follow`: seconds it turns with the player, the same for red and blue. Then its lane stands still,
+## and only now it shows which one it is.
+func _next_dash(follow: float) -> void:
+	_is_blue = _reds_left <= 0
+	_reds_left -= 1
+	_enter(State.AIM, follow * (0.82 if has_power(Upgrades.Type.REFLEX) else 1.0) + _lock())
+	Sound.play(&"warn", global_position)
+
+
+func _lock() -> float:
+	return lock_time if _is_blue else red_lock_time
+
+
 func _aim(player: Player) -> void:
-	# Thrown back too far, it closes in while it aims, so its lane always reaches the player.
-	var to := Geo.flat(player.global_position - global_position)
-	var near := (to.length() > duel_distance or to.length() < duel_distance - 2.0) and _state_left > lock_time * 0.5
-	_steer(to.normalized() * (to.length() - duel_distance) * 5.0 if near else Vector3.ZERO, 7.0)
-	if _state_left > lock_time:
-		_face(player.global_position + player.velocity.limit_length(13.0) * 0.25, 8.0)
+	# It glides into place while it aims, so its lane always reaches the player.
+	var to := Geo.to(global_position, player.global_position)
+	if _state_left > _lock() * 0.5:
+		var way := _post(Geo.flat(player.global_position), -to.normalized()) - Geo.flat(global_position)
+		_steer((way * 5.0).limit_length(glide_speed) if way.length() > 1.0 else Vector3.ZERO, 7.0)
 	else:
-		angular_velocity.y = 0.0
+		_steer(Vector3.ZERO, 7.0)
+	angular_velocity.y = 0.0
+	var follows := _state_left > _lock()
+	if follows or _is_blue and _state_left > blue_follow:
+		var lead := player.velocity.limit_length(13.0) * (0.2 if follows else 0.0)
+		rotation.y = lerp_angle(rotation.y, Geo.yaw(to + lead), 1.0 - exp((-14.0 if follows else -5.0) * get_physics_process_delta_time()))
 	# A dash that was blue may arrive before its own dash has left.
-	if _began_blue and striking(player):
+	if _is_blue and _began_blue and striking(player):
 		dash_dir = _forward()
 		_met = false
 		_meet(player)
 		if mode != Mode.FIGHT:
 			return
 	if _state_left <= 0.0:
-		_start_dash()
+		_start_dash(player)
 
 
-func _start_dash() -> void:
-	_enter(State.DASH, dash_time)
+## How far a dash goes from here: through the player and on, but not out of the arena.
+func _length(player: Player) -> float:
+	var far := Geo.to(global_position, player.global_position).length() + past_player
+	return minf(clampf(far, 13.0, 27.0), maxf(Geo.to_edge(Geo.flat(global_position), _forward()) - 2.5, 4.0))
+
+
+func _start_dash(player: Player) -> void:
+	_enter(State.DASH, _length(player) / dash_speed)
 	angular_velocity = Vector3.ZERO
 	dash_dir = _forward()
-	_dashes_left -= 1
+	_dashes_left -= int(_is_blue)
 	_met = false
 	_dash_path.clear()
 	_solid(false)
 	_trail.begin_leg()
-	Game.shake(0.2)
-	Sound.play(&"thrust", global_position, 0.0, 0.7)
+	Game.shake(0.2 if _is_blue else 0.12)
+	Sound.play(&"thrust", global_position, 0.0, 0.7 if _is_blue else 0.85)
 	Fx.ring(self, global_position, TINT, 3.4, 0.2)
 	Fx.flash(self, global_position, TINT, 3.0, 8.0, 0.2)
 
@@ -284,19 +346,17 @@ func _dash(player: Player) -> void:
 	linear_velocity = dash_dir * dash_speed
 	angular_velocity.y = 0.0
 	_dash_path.append(global_position)
-	var tip := _tip()
-	_trail.add_point(tip, dash_dir, 1.0)
+	_trail.add_point(_tip(), dash_dir, 1.0)
 	if not _met:
-		if striking(player):
+		if _is_blue and striking(player):
 			_meet(player)
 			if mode != Mode.FIGHT:
 				return
 		elif not player.is_invulnerable() and _touches(global_position, dash_dir, player.global_position):
 			_met = true
-			player.take_damage(dash_damage, player.global_position)
+			player.take_damage(dash_damage if _is_blue else red_damage, player.global_position)
 			player.apply_push(_aside(player, global_position, dash_dir) * 20.0)
-	var at_edge := tip.length() > Game.ARENA_RADIUS and tip.dot(dash_dir) > 0.0
-	if _state_left <= 0.0 or at_edge:
+	if _state_left <= 0.0:
 		_end_dash()
 		_dash_done(player)
 
@@ -325,17 +385,12 @@ func _end_dash() -> void:
 
 
 func _dash_done(player: Player) -> void:
+	_let_powers_go(player)
+	_is_first = false
+	if not _is_blue:
+		_next_dash(next_aim[phase])
+		return
 	rally = 0
-	var aim := player.global_position - global_position
-	for w: int in [Part.WING_L, Part.WING_R]:
-		if has_part(w) and not guns.is_quiet():
-			for k in 3:
-				_shoot(point_position(w), aim.rotated(Vector3.UP, (-0.42 if w == Part.WING_L else 0.42) + 0.16 * (k - 1)), 10.0)
-	if has_power(Upgrades.Type.DASH) and _dash_path.size() > 3:
-		_echo = {"path": _dash_path.duplicate(), "index": 0, "wait": echo_delay, "hit": false, "dir": dash_dir}
-	if has_power(Upgrades.Type.ARSENAL):
-		for k in 5:
-			_shoot(global_position, aim.rotated(Vector3.UP, deg_to_rad(-28.0 + 14.0 * k)), 12.0)
 	if _dashes_left <= 0:
 		announced.emit("WINDED")
 		Fx.burst(self, global_position, Color(0.6, 0.5, 0.65), 14, 6.0, 0.2)
@@ -344,12 +399,29 @@ func _dash_done(player: Player) -> void:
 		_enter(State.DUEL, 0.15 if has_power(Upgrades.Type.REFLEX) else 0.45)
 
 
+## What goes off after each of its dashes: the wings, a ghost, a fan of embers, a shell of scrap.
+func _let_powers_go(player: Player) -> void:
+	var aim := player.global_position - global_position
+	var fires := _is_blue or _is_first     # not after every dash of a row
+	for w: int in [Part.WING_L, Part.WING_R]:
+		if fires and has_part(w) and not guns.is_quiet():
+			for k in 3:
+				_shoot(point_position(w), aim.rotated(Vector3.UP, (-0.42 if w == Part.WING_L else 0.42) + 0.16 * (k - 1)), 10.0)
+	if has_power(Upgrades.Type.DASH) and _dash_path.size() > 3:
+		_echo = {"path": _dash_path.duplicate(), "index": 0, "wait": echo_delay, "hit": false, "dir": dash_dir}
+	if fires and has_power(Upgrades.Type.FIRE):
+		for k in 5:
+			_shoot(global_position, aim.rotated(Vector3.UP, deg_to_rad(-28.0 + 14.0 * k)), 12.0)
+	if fires and has_power(Upgrades.Type.WRECK):
+		guns.shell_at(Geo.flat(player.global_position).limit_length(Game.ARENA_RADIUS - 1.0), 1.1, 2.6, 9.0)
+
+
 func _shoot(from: Vector3, dir: Vector3, speed: float) -> void:
 	guns.fire(Geo.flat(from) + Geo.flat(dir).normalized() * 2.5, dir, speed, 8.0)
 
 
 func clash_ready(_player: Player) -> bool:
-	return mode == Mode.FIGHT and (state == State.AIM and _state_left <= lock_time or state == State.DASH and not _met)
+	return mode == Mode.FIGHT and _is_blue and (state == State.AIM and _state_left <= lock_time or state == State.DASH and not _met)
 
 
 func clash_now(player: Player) -> bool:
@@ -470,8 +542,8 @@ func _show(_delta: float) -> void:
 	var player := Game.player as Player
 	_lane.visible = false
 	if mode == Mode.FIGHT and is_instance_valid(player) and (state == State.AIM or state == State.DASH):
-		var left := dash_speed * (dash_time if state == State.AIM else maxf(_state_left, 0.0))
-		_lane.lay(_tip(), _forward(), maxf(left, 0.5), hull_width + 0.4, _state_left <= lock_time, blue_lane(player))
+		var left := _length(player) - hull_length * 0.5 if state == State.AIM else dash_speed * maxf(_state_left, 0.0)
+		_lane.lay(_tip(), _forward(), maxf(left, 0.5), hull_width + 0.4, state == State.DASH or _state_left <= _lock(), blue_lane(player))
 	for m in _glow_mats:
 		m.albedo_color = TINT * (1.9 if state == State.DASH else 1.25) * maxf(power.level, 0.14)
 

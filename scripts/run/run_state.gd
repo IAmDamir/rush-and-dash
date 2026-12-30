@@ -39,11 +39,21 @@ func is_last_sector() -> bool:
 	return sector() == Encounters.SECTORS - 1
 
 
-## Encounters to choose from for the next stop.
-func next_offers() -> Array[Dictionary]:
+## Encounters to choose from for the next stop. `owned`: the upgrades of the ship.
+func next_offers(owned: Dictionary) -> Array[Dictionary]:
 	var out := Encounters.offers(stop + 1, history, rng)
+	for o: Dictionary in out:
+		if o.kind == Encounters.Kind.TRIAL:
+			var seen := history.map(func(h: Dictionary) -> StringName: return h.get("trial", &""))
+			var trial := Trials.roll(owned, seen, rng)
+			o.merge(trial)
+			if trial.is_empty():
+				o.kind = Encounters.Kind.SHOP
 	# Test flag --force=MINES: every fight orb is of this kind.
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--trial="):   # and --trial=storm_run: the stop offers this trial
+			var id := StringName(arg.get_slice("=", 1))
+			out[-1].merge({"kind": Encounters.Kind.TRIAL, "elite": false, "reward": -1, "trial": id, "prize": Trials.ALL[id].prizes[0]}, true)
 		if arg.begins_with("--force="):
 			for o: Dictionary in out:
 				if Encounters.is_fight(o.kind):
@@ -53,6 +63,7 @@ func next_offers() -> Array[Dictionary]:
 
 func enter(encounter: Dictionary) -> void:
 	stop += 1
+	encounter["stop"] = stop
 	history.append(encounter)
 
 

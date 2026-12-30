@@ -166,6 +166,7 @@ static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
 	Fx.flash(from, at, Color(0.75, 0.8, 1.0), 12.0, 16.0, 0.35)
 	Fx.warp(at, reach * 2.0, 1.4, 0.35)
 	Game.shake(0.3)
+	damage *= Game.hazard_power
 	for e in Enemy.alive(from):
 		var off := Geo.to(at, e.global_position)
 		if off.length() < reach + maxf(e.hit_radius() - 0.8, 0.0):

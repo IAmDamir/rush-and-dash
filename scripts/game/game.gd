@@ -24,6 +24,8 @@ var run: RunState = null
 var mode: StringName = &""
 ## Crash damage of launched ships (raised by the Heavy Prow upgrade).
 var launch_damage_multiplier: float = 1.0
+## What rocks, mines, lightning and vents do to ships (raised by the Long Body upgrade).
+var hazard_power: float = 1.0
 
 ## How dangerous enemy ships are at the current stop (see Encounters.THREAT).
 var threat_hull: float = 1.0
@@ -140,6 +142,7 @@ func reset_run() -> void:
 	run = null
 	is_lull = false
 	launch_damage_multiplier = 1.0
+	hazard_power = 1.0
 	set_threat(0)
 	Fx.flashes.clear()
 	Fx.warps.clear()

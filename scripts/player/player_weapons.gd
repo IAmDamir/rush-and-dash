@@ -82,25 +82,39 @@ func chain_blast(at: Vector3, radius: float, damage: float) -> void:
 	blast(at, radius, damage, Color(1.0, 0.65, 0.95))
 
 
-## Chain Reaction on a ship destroyed by a crash, or about to crash as a wreck. Powder Keg makes
+## Chain Reaction on a ship destroyed by a crash, or about to crash as a wreck. Fireworks makes
 ## it hit harder.
 func arm_wreck(ship: Enemy) -> void:
-	var is_keg := player.has_combo(&"powder_keg")
+	var is_keg := player.has_combo(&"fireworks")
 	var damage := player.power(&"chain_reaction")
-	ship.blast_on_explode = maxf(damage, float(Upgrades.COMBO_DAMAGE[&"powder_keg"])) if is_keg else damage
+	ship.blast_on_explode = maxf(damage, float(Upgrades.COMBO_DAMAGE[&"fireworks"])) if is_keg else damage
 	ship.blast_radius = 5.0 if is_keg else 4.0
 
 
-## A Limpet Charge went off on `carrier`: it hits every other ship around it.
+## A Limpet Charge went off on `carrier`: it hits every other ship around it, and a boss that carries it.
 func limpet_blast(carrier: Enemy, damage: float) -> void:
 	var at := carrier.global_position
 	Fx.burst(player, at, Color(1.0, 0.75, 0.35), 24, 15.0, 0.22)
 	Fx.warp(at, 6.5, 1.6, 0.4)
 	Game.hitstop(0.03)
-	blast(at, 5.5, damage, Color(1.0, 0.7, 0.3), carrier)
+	blast(at, 5.5, damage, Color(1.0, 0.7, 0.3), null if carrier.is_huge() else carrier)
 	if player.has_combo(&"scorched_edge"):
 		for i in 7:
-			_set_fire(at + Vector3(cos(TAU * i / 7.0), 0.0, sin(TAU * i / 7.0)) * 2.2)
+			set_fire(at + Vector3(cos(TAU * i / 7.0), 0.0, sin(TAU * i / 7.0)) * 2.2)
+
+
+## Wildfire: a ship that dies burning lights the ones around it.
+func spread_fire(at: Vector3) -> void:
+	if player.has_upgrade(&"wildfire") == 0:
+		return
+	var lit := 0
+	for e in Enemy.alive(self):
+		if Geo.to(at, e.global_position).length() < Upgrades.WILDFIRE_REACH + e.hit_radius():
+			e.marks.ignite()
+			lit += 1
+	if lit > 0:
+		player.count("wildfires")
+		Fx.ring(player, at, StateLook.tint(&"burning"), Upgrades.WILDFIRE_REACH, 0.35)
 
 
 # --- Burning Wake ---------------------------------------------------------------------------
@@ -111,10 +125,10 @@ func leave_fire(delta: float) -> void:
 	_fire_wait -= delta
 	if _fire_wait <= 0.0:
 		_fire_wait = FIRE_GAP
-		_set_fire(player.global_position)
+		set_fire(player.global_position)
 
 
-func _set_fire(at: Vector3) -> void:
+func set_fire(at: Vector3) -> void:
 	if not is_instance_valid(_burn_trail):
 		_burn_trail = BurnTrail.new()
 		get_tree().current_scene.add_child(_burn_trail)

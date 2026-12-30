@@ -24,6 +24,7 @@ func run() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_cover()
 	await get_tree().process_frame
+	WyrmCoil.prepare()
 	var things := _gallery()
 	_bar.max_value = things.size() * 2 + Encounters.SHIPS.size() + Arena.BOSS_PATHS.size()
 	# Once in the dark, once lit by a lamp: those are different programs.
@@ -91,8 +92,8 @@ func _gallery() -> Array[Node3D]:
 	for mat in _materials():
 		_kept.append(mat)
 		out.append(MeshKit.floor_plane(Vector2.ONE, mat))
-	# The ones that particles use, drawn as a swarm.
-	for mat: Material in [MeshKit.glow(Color.WHITE), _painted(MeshKit.light(Color.WHITE)), _engine_dot()]:
+	# The ones that particles and the long Wyrm use, drawn as a swarm.
+	for mat: Material in [MeshKit.glow(Color.WHITE), _painted(MeshKit.light(Color.WHITE)), _engine_dot(), MeshKit.solid(Color.WHITE)]:
 		_kept.append(mat)
 		var swarm := MultiMeshInstance3D.new()
 		swarm.multimesh = MultiMesh.new()

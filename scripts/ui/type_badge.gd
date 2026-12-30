@@ -29,10 +29,15 @@ func _draw() -> void:
 		Upgrades.Type.REFLEX:   # a clock
 			draw_arc(c, s * 0.42, 0.0, TAU, 28, col, w, true)
 			draw_polyline(PackedVector2Array([c + Vector2(0, -s * 0.26), c, c + Vector2(s * 0.2, s * 0.08)]), col, w, true)
-		Upgrades.Type.ARSENAL:   # a crosshair
-			draw_arc(c, s * 0.28, 0.0, TAU, 24, col, w, true)
-			for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
-				draw_line(c + d * s * 0.2, c + d * s * 0.5, col, w, true)
+		Upgrades.Type.FIRE:   # a flame
+			draw_colored_polygon(PackedVector2Array([Vector2(s * 0.5, y), Vector2(s * 0.78, y + s * 0.42), Vector2(s * 0.84, y + s * 0.7),
+				Vector2(s * 0.66, y + s * 0.98), Vector2(s * 0.34, y + s * 0.98), Vector2(s * 0.16, y + s * 0.7), Vector2(s * 0.3, y + s * 0.4),
+				Vector2(s * 0.42, y + s * 0.52)]), col)
+		Upgrades.Type.WRECK:   # a hull in two pieces
+			draw_colored_polygon(PackedVector2Array([Vector2(s * 0.06, y + s * 0.3), Vector2(s * 0.44, y + s * 0.06), Vector2(s * 0.36, y + s * 0.42),
+				Vector2(s * 0.5, y + s * 0.58), Vector2(s * 0.3, y + s * 0.92), Vector2(s * 0.06, y + s * 0.72)]), col)
+			draw_colored_polygon(PackedVector2Array([Vector2(s * 0.64, y + s * 0.08), Vector2(s * 0.94, y + s * 0.3), Vector2(s * 0.94, y + s * 0.74),
+				Vector2(s * 0.54, y + s * 0.94), Vector2(s * 0.7, y + s * 0.56), Vector2(s * 0.56, y + s * 0.4)]), col)
 		Upgrades.Type.HULL:   # a shield
 			draw_colored_polygon(PackedVector2Array([Vector2(s * 0.12, y + s * 0.12), Vector2(s * 0.88, y + s * 0.12),
 				Vector2(s * 0.84, y + s * 0.56), Vector2(s * 0.5, y + s * 0.96), Vector2(s * 0.16, y + s * 0.56)]), col)

@@ -1,7 +1,7 @@
 class_name Arena
 extends Node3D
 ## The course of a run. The player picks each encounter by dashing through an orb (fights, shop,
-## repair, events), and at the end of each sector waits a boss. After it everything dissolves and
+## repair, trials), and at the end of each sector waits a boss. After it everything dissolves and
 ## the next sector takes shape around the same ship. Its nodes (see main.tscn) do the work:
 ##  World    ground, sky and light of the sector, and the jump to the next one
 ##  Spawner  the ships of a fight, wave by wave
@@ -34,6 +34,7 @@ var _encounter: Dictionary = {}   ## the current stop: {kind, elite, reward}
 var _fight_scrap_start: int = 0
 var _restart_ready: bool = false
 var _is_loading: bool = false
+var _trial: Trial = null
 
 
 func _enter_tree() -> void:
@@ -140,7 +141,7 @@ func _choose_next() -> void:
 	_hud.show_next_stop(run)
 	var ring := EncounterRing.new()
 	ring.player = _player
-	ring.offers = run.next_offers()
+	ring.offers = run.next_offers(_player.upgrades)
 	ring.focus_changed.connect(func(offer: Dictionary) -> void: _screens.show_choice_info(offer, _player))
 	ring.picked.connect(_on_orb_picked)
 	_screens.show_choice(run)
@@ -169,23 +170,10 @@ func _enter_stop(encounter: Dictionary) -> void:
 			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
 		Encounters.Kind.REPAIR:
 			_screens.show_repair(_player, run.rng, _stop_done)
-		Encounters.Kind.EVENT:
-			var id := RunEvents.pick(run)
-			_screens.show_event(RunEvents.describe(id, run, _player), _on_event_answered.bind(id))
+		Encounters.Kind.TRIAL:
+			_start_trial()
 		_:
 			_start_fight(Encounters.wave_count(run.stop))
-
-
-func _on_event_answered(choice: int, id: String) -> void:
-	if choice == 0 and id == "beacon":
-		_encounter = RunEvents.ambush(Game.run)
-		_start_fight(2)
-		return
-	if choice == 0:
-		var news := RunEvents.accept(id, Game.run, _player)
-		if news != "":
-			_hud.show_message(news)
-	_stop_done()
 
 
 func _stop_done(_result: Variant = null) -> void:
@@ -230,7 +218,7 @@ func _on_wave_started(wave: WaveData, number: int, total: int) -> void:
 func _on_enemy_killed(enemy: Enemy, _cause: StringName) -> void:
 	if enemy is Boss:
 		Sound.play(&"explosion", null, 2.0, 0.8)
-	if Game.run != null:
+	if Game.run != null and _trial == null:
 		Game.run.pay_for_kill(enemy.data.threat if enemy.data != null else 1)
 		_hud.set_run_info(Game.run)
 	spawner.ship_lost()
@@ -282,6 +270,55 @@ func _offer_reward(earned: int) -> void:
 			_stop_done())
 
 
+# --- Trials -----------------------------------------------------------------------------
+
+func _start_trial() -> void:
+	Sound.music(&"fight", Game.run.sector())
+	_trial = Trials.create(_encounter.trial)
+	_trial.arena = self
+	_trial.player = _player
+	_trial.sector = Game.run.sector()
+	_trial.finished.connect(_trial_finished)
+	add_child(_trial)
+
+
+func _trial_finished(passed: bool, flawless: bool) -> void:
+	_trial = null
+	_player.count("trials_%s" % ("flawless" if flawless else "passed" if passed else "failed"))
+	Sound.music(&"calm", Game.run.sector())
+	spawner.reset()
+	hazards.clear()
+	_clear_leftovers()
+	for e in Enemy.alive(self):
+		Fx.burst(self, e.global_position, e.hit_color, 10, 9.0, 0.16)
+		e.leave()
+	_player.energy.fill()
+	var title: String = Trials.ALL[_encounter.trial].name
+	if not passed:
+		_hud.show_message(title + " FAILED")
+	await get_tree().create_timer(1.2, false).timeout
+	if _player.is_dead:
+		return
+	if not passed:
+		_stop_done()
+		return
+	var prize: StringName = _encounter.prize
+	var levels := Trials.levels_won(prize, _player.upgrades, flawless)
+	if flawless and levels < 2:
+		Game.run.add_scrap(Trials.BONUS_SCRAP)
+		_hud.show_message("Flawless: +%d scrap" % Trials.BONUS_SCRAP)
+	_give_prize(title, prize, levels, flawless)
+
+
+## One screen for each level won.
+func _give_prize(title: String, prize: StringName, levels: int, flawless: bool) -> void:
+	_screens.show_prize(title + (" FLAWLESS" if flawless else " PASSED"), prize, _player, func() -> void:
+		if levels > 1:
+			_give_prize(title, prize, levels - 1, flawless)
+		else:
+			_stop_done())
+
+
 # --- The end of a sector, the end of a run ----------------------------------------------
 
 ## A sector boss is down: repairs, a rare upgrade, then the jump to the next sector.
@@ -292,7 +329,7 @@ func _sector_cleared() -> void:
 	run.add_scrap(30)
 	_screens.show_reward("%s CLEARED" % Sectors.info(run.sector()).name,
 		"+30 scrap  ·  +%d hull  ·  Pick an upgrade before %s" % [repaired, Sectors.info(run.sector() + 1).name],
-		Upgrades.roll_boss_reward(_player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
+		Upgrades.roll_boss_reward(Encounters.trophy(_encounter.kind), _player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(25)
 			_jump_to_next_sector())

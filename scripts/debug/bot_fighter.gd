@@ -11,23 +11,23 @@ var orb: EncounterOrb                    ## the one it is flying at
 var pick_kinds: PackedStringArray = []   ## --pick=SHOP,ARMOR: takes these stops whenever they are offered
 ## --mirror: take The Mirror instead of a random boss orb.
 var _want_mirror: bool = "--mirror" in OS.get_cmdline_user_args()
-## Arsenal thruster play is opt-in: the bot does it clumsily, which skews balance runs.
+## Thruster play is opt-in: the bot does it clumsily, which skews balance runs.
 var _plain: bool = not "--thrust-setups" in OS.get_cmdline_user_args()
 var _close_in: float = 0.0   ## seconds spent looking for a thrust past the target
 var patience: float = 0.3    ## seconds it looks at an orb before it goes
 var _orb_wait: float = 0.0
 
 
-## Full Draw: holds the button while there is something to hit, and lets go on the beat when lined up.
+## Full Draw: holds the button until the moment comes, and lets go then if lined up.
 func holds_dash() -> bool:
-	if player.has_upgrade(&"full_draw") == 0 or not get_tree().get_nodes_in_group("boss").is_empty():
+	if not player.full_draw.is_drawing or not get_tree().get_nodes_in_group("boss").is_empty():
 		return false
 	var goal := pick_target()
 	if goal == null or player.energy.charge < 1.0:
 		return false
 	var to := Geo.to(player.global_position, goal.global_position)
 	var is_lined_up := to.length() < player.strength.reach() * 1.4 and player.get_forward().dot(to.normalized()) > 0.97
-	return not (player.full_draw.is_on_beat() and is_lined_up)
+	return not (player.full_draw.is_on_beat() and is_lined_up) and not player.full_draw.is_spent()
 
 
 ## Fights `target`. `to` leads from the player to it.
@@ -104,36 +104,24 @@ func use_thrusters() -> bool:
 func _load_up(dist: float, dir: Vector3) -> bool:
 	if player.is_boosting or player.energy.charge < 1.34 or dist > 16.0:
 		return false
-	var wants := player.has_upgrade(&"broadside") > 0 and player.broadside.rows < Broadside.MOST
-	wants = wants or player.bay.placed() < player.bay.drones.size()
-	wants = wants or player.has_upgrade(&"firebrand") + player.has_upgrade(&"running_start") > 0 and player.thrusters.primed_left <= 0.0
-	if not wants or randf() > 0.12:
+	if player.bay.placed() >= player.bay.drones.size() or randf() > 0.12:
 		return false
 	hands.move((Geo.right_of(dir) * hands.side + hands.avoid_hazards() * 1.5).normalized())
 	hands.thrust()
 	return true
 
 
-## With Arsenal upgrades: thrust past a ship first, then dash it; kick mines that point at one.
+## With Slipstream: thrust past a ship first, then dash it.
 ## Returns true if it used this frame.
 func _set_up_thrust(target: Enemy, to: Vector3, dist: float, dir: Vector3, blocked: bool) -> bool:
-	var sets_up := player.has_upgrade(&"firebrand") + player.has_upgrade(&"running_start") + player.has_upgrade(&"slipstream") > 0
+	var sets_up := player.has_upgrade(&"slipstream") > 0
 	if _plain or not sets_up or player.is_dashing:
 		return false
 	if player.is_boosting:
 		return true   # a dash now would cut the thrust short
-	if not blocked and target.marks.is_branded() and player.energy.charge >= 1.0:
-		var reach := player.strength.reach() + player.hull_length * 0.5
-		if dist < reach and player.get_forward().dot(dir) > 0.97:
-			hands.dash()
-		elif dist >= reach:
-			hands.move(dir)
-		else:
-			hands.move((Geo.right_of(dir) * hands.side + hands.avoid_hazards() * 1.5).normalized())
-		return true
 	# A thrust that slips past: beside the ship, not into it, and beyond it.
 	# The pass pays 1/4 charge back, so 0.9 charges still leave a full dash.
-	if player.energy.charge < 0.9 or target.marks.is_branded() or target is Drone or blocked:
+	if player.energy.charge < 0.9 or target is Drone or blocked:
 		_close_in = 0.0
 		return false
 	_close_in += get_physics_process_delta_time()
@@ -162,6 +150,8 @@ func pick_target() -> Enemy:
 	var best: Enemy = null
 	var best_score := INF
 	for e in Enemy.alive(self):
+		if not e.can_be_hurt():
+			continue
 		var to := Geo.to(player.global_position, e.global_position)
 		var score := to.length()
 		if e.blocks_ram(to.normalized()):
@@ -199,9 +189,14 @@ func fly_to_orb() -> void:
 		orb_picked.emit()
 	player.aim.override = orb.global_position
 	_orb_wait -= get_physics_process_delta_time()
-	if _orb_wait > 0.0:
-		return
-	var to := Geo.to(player.global_position, orb.global_position)
+	if _orb_wait <= 0.0:
+		dash_through(orb.global_position)
+
+
+## Lines up with a spot one dash away and dashes through it.
+func dash_through(at: Vector3) -> void:
+	player.aim.override = at
+	var to := Geo.to(player.global_position, at)
 	if to.length() < 5.0:
 		hands.move(-to.normalized())
 	elif to.length() > 11.0:

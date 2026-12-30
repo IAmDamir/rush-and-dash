@@ -133,11 +133,24 @@ func _draw() -> void:
 			_line([0.04, 0.9, 0.96, 0.1], soft, 0.08)
 			_line([0.04, 0.1, 0.96, 0.9], soft, 0.08)
 			_fill(_around(0.5, 0.5, 0.3, 4, UP, 0.12))
+		&"phantom_dash":      # a second ship behind the first
+			_ship(0.28, 0.5, 0.3, 0.0, soft)
+			_ship(0.66, 0.5, 0.32, 0.0)
 		&"skewer":            # through one ship after the other
 			_fill(_around(0.24, 0.5, 0.17, 6), soft)
 			_fill(_around(0.58, 0.5, 0.17, 6), soft)
 			_line([0.0, 0.5, 0.82, 0.5], tint, 0.1)
 			_arrow_tip(0.86, 0.5, 0.0, 0.18)
+		&"dash_row":          # one dash after the other
+			_ship(0.16, 0.5, 0.18, 0.0, soft)
+			_ship(0.46, 0.5, 0.22, 0.0, soft)
+			_ship(0.8, 0.5, 0.27, 0.0)
+		&"backdraft":         # fire to all sides
+			for i in 6:
+				var way := Vector2.from_angle(TAU * i / 6.0 - PI * 0.5)
+				_line([0.5 + way.x * 0.26, 0.5 + way.y * 0.26, 0.5 + way.x * 0.36, 0.5 + way.y * 0.36], tint, 0.1)
+				_arrow_tip(0.5 + way.x * 0.4, 0.5 + way.y * 0.4, rad_to_deg(way.angle()), 0.13)
+			_dot(0.5, 0.5, 0.15)
 		# Reflex
 		&"follow_up":         # turn away after a hit
 			_fill(_around(0.24, 0.28, 0.2, 6), soft)
@@ -189,7 +202,7 @@ func _draw() -> void:
 			for i in 8:
 				var way := Vector2.from_angle(TAU * i / 8.0)
 				_line([0.5 + way.x * 0.28, 0.5 + way.y * 0.28, 0.5 + way.x * 0.48, 0.5 + way.y * 0.48])
-		# Arsenal
+		# Weapons
 		&"shockwave":         # rings
 			_dot(0.5, 0.5, 0.13)
 			_arc(0.5, 0.5, 0.27)
@@ -205,22 +218,18 @@ func _draw() -> void:
 			for i in 6:
 				var way := Vector2.from_angle(TAU * i / 6.0 + 0.3)
 				_dot(0.5 + way.x * 0.41, 0.5 + way.y * 0.41, 0.09)
-		&"broadside":         # shots out of both sides
-			_ship(0.5, 0.52, 0.3)
-			for y: float in [0.32, 0.52, 0.72]:
-				_line([0.02, y, 0.17, y])
-				_line([0.83, y, 0.98, y])
 		&"crossfire":         # two drones cut to where the ship lands
 			_line([0.08, 0.9, 0.5, 0.2], soft, 0.06)
 			_line([0.92, 0.9, 0.5, 0.2], soft, 0.06)
 			_ship(0.5, 0.24, 0.26)
 			_ship(0.12, 0.84, 0.16, UP, tint)
 			_ship(0.88, 0.84, 0.16, UP, tint)
-		&"firebrand":         # a marked ship on fire
-			for x: float in [0.06, 0.94]:
-				for y: float in [0.06, 0.94]:
-					_line([x + (0.24 if x < 0.5 else -0.24), y, x, y, x, y + (0.24 if y < 0.5 else -0.24)])
-			_shape([0.5, 0.2, 0.66, 0.44, 0.7, 0.62, 0.6, 0.78, 0.4, 0.78, 0.3, 0.62, 0.38, 0.46, 0.46, 0.5])
+		&"tripwire":          # a wire between two posts, and the way through it
+			_line([0.14, 0.78, 0.86, 0.78], soft, 0.06)
+			_dot(0.1, 0.78, 0.11)
+			_dot(0.9, 0.78, 0.11)
+			_line([0.5, 0.98, 0.5, 0.36], tint, 0.1)
+			_arrow_tip(0.5, 0.2, UP, 0.2)
 		&"flashover":         # a flame bursts
 			_fill(_around(0.5, 0.5, 0.5, 8, UP, 0.32), soft)
 			_shape([0.5, 0.16, 0.66, 0.42, 0.7, 0.6, 0.6, 0.76, 0.4, 0.76, 0.3, 0.6, 0.38, 0.44, 0.46, 0.48])
@@ -237,6 +246,45 @@ func _draw() -> void:
 			_ship(0.72, 0.24, 0.24)
 			_line([0.6, 0.98, 0.54, 0.74, 0.62, 0.5], tint, 0.07)
 			_line([0.84, 0.98, 0.8, 0.74, 0.84, 0.5], tint, 0.07)
+		# Fire
+		&"firebrand":         # a flame on the prow
+			_ship(0.5, 0.72, 0.28)
+			_shape([0.5, 0.0, 0.66, 0.2, 0.7, 0.36, 0.6, 0.48, 0.4, 0.48, 0.3, 0.36, 0.38, 0.2, 0.46, 0.24])
+		&"wildfire":          # one flame lights others
+			for f: Vector3 in [Vector3(0.5, 0.34, 1.0), Vector3(0.16, 0.76, 0.6), Vector3(0.84, 0.76, 0.6)]:
+				var h := f.z * 0.3
+				_shape([f.x, f.y - h * 1.1, f.x + h * 0.6, f.y, f.x + h * 0.5, f.y + h * 0.8, f.x - h * 0.5, f.y + h * 0.8, f.x - h * 0.6, f.y], tint if f.z == 1.0 else soft)
+		&"boiler":            # a kettle over a flame
+			_arc(0.5, 0.36, 0.26, 0.0, 360.0, tint, 0.11)
+			_line([0.5, 0.36, 0.64, 0.24], tint, 0.08)
+			_shape([0.5, 0.64, 0.64, 0.82, 0.58, 1.0, 0.42, 1.0, 0.36, 0.82])
+			_line([0.12, 0.98, 0.26, 0.76], soft)
+			_line([0.88, 0.98, 0.74, 0.76], soft)
+		&"meltdown":          # a shield that drips
+			_shape([0.1, 0.06, 0.9, 0.06, 0.86, 0.48, 0.76, 0.5, 0.74, 0.86, 0.64, 0.86, 0.6, 0.58, 0.5, 0.6, 0.46, 0.98, 0.36, 0.98, 0.34, 0.56, 0.24, 0.52, 0.14, 0.44])
+			_shape([0.5, 0.14, 0.6, 0.3, 0.5, 0.42, 0.4, 0.3], HOLE)
+		# Wreck
+		&"wreckage":          # a broken hull flies off
+			_shape([0.42, 0.04, 0.6, 0.16, 0.5, 0.34, 0.62, 0.48, 0.42, 0.62, 0.22, 0.44, 0.26, 0.18])
+			_shape([0.7, 0.24, 0.86, 0.36, 0.8, 0.6, 0.66, 0.5], soft)
+			_ship(0.4, 0.84, 0.18, UP, tint)
+		&"spare_parts":       # a nut and a charge
+			_fill(_around(0.4, 0.44, 0.38, 6))
+			_dot(0.4, 0.44, 0.16, HOLE)
+			_line([0.8, 0.62, 0.8, 0.98], tint, 0.1)
+			_line([0.62, 0.8, 0.98, 0.8], tint, 0.1)
+		&"powder_keg":        # a keg with a fuse
+			_shape([0.24, 0.32, 0.72, 0.32, 0.82, 0.64, 0.72, 0.96, 0.24, 0.96, 0.14, 0.64])
+			_line([0.16, 0.52, 0.8, 0.52], HOLE, 0.06)
+			_line([0.16, 0.76, 0.8, 0.76], HOLE, 0.06)
+			_line([0.48, 0.32, 0.54, 0.16, 0.74, 0.16], soft)
+			_fill(_around(0.84, 0.14, 0.13, 6, UP, 0.05))
+		&"split":             # one becomes two
+			_dot(0.5, 0.8, 0.17)
+			_line([0.42, 0.58, 0.26, 0.34], soft)
+			_line([0.58, 0.58, 0.74, 0.34], soft)
+			_fill(_around(0.2, 0.18, 0.15, 5))
+			_fill(_around(0.8, 0.18, 0.15, 5))
 		# Hull
 		&"heavy_prow":        # a prow against a wall
 			_shape([0.04, 0.12, 0.72, 0.5, 0.04, 0.88, 0.22, 0.5])
@@ -246,6 +294,10 @@ func _draw() -> void:
 			_arrow_tip(0.88, 0.18, -60.0)
 			_dot(0.34, 0.24, 0.13)
 			_dot(0.6, 0.8, 0.13)
+		&"rubber_hull":       # it bounces on and on
+			_line([0.02, 0.14, 0.24, 0.8, 0.44, 0.34, 0.62, 0.8, 0.8, 0.5], soft)
+			_dot(0.84, 0.36, 0.15)
+			_line([0.04, 0.95, 0.96, 0.95])
 		&"wrecking_ball":     # a ship pushes another
 			_ship(0.5, 0.74, 0.27)
 			_fill(_around(0.5, 0.24, 0.23, 6))
@@ -283,6 +335,10 @@ func _draw() -> void:
 			_line([0.12, 0.1, 0.88, 0.1, 0.85, 0.56, 0.5, 0.93, 0.15, 0.56, 0.12, 0.06])
 			_line([0.5, 0.26, 0.5, 0.66], tint, 0.12)
 			_line([0.3, 0.46, 0.7, 0.46], tint, 0.12)
+		&"long_body":         # a row of plates behind the ship
+			_ship(0.5, 0.2, 0.22)
+			for y: float in [0.42, 0.63, 0.84]:
+				_shape([0.24, y, 0.76, y, 0.68, y + 0.13, 0.32, y + 0.13], tint if y < 0.5 else soft)
 		&"momentum_plating":  # plates along both sides
 			_ship(0.5, 0.56, 0.3)
 			_line([0.32, 0.1, 0.08, 0.88], tint, 0.12)
@@ -295,9 +351,6 @@ func _draw() -> void:
 					0.46 - 0.029 * (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))))
 			_fill(heart)
 		# States that are not an upgrade
-		&"running_start":     # thrust, then strike
-			_line([0.12, 0.62, 0.5, 0.24, 0.88, 0.62], tint, 0.13)
-			_line([0.26, 0.9, 0.5, 0.66, 0.74, 0.9], tint, 0.11)
 		&"charged":           # a stolen bolt
 			_shape([0.62, 0.0, 0.2, 0.56, 0.46, 0.56, 0.36, 1.0, 0.8, 0.4, 0.53, 0.4])
 		# Ships

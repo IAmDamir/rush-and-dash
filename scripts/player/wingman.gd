@@ -1,7 +1,8 @@
 class_name Wingman
 extends Node3D
 ## A drone of the Crossfire upgrade. It rides beside the ship until a thrust leaves it behind, then
-## waits, its nose on the spot where a dash would land. The dash calls it there.
+## waits, its nose on the spot where a dash would land. The dash calls it there, and it copies what
+## the dash does: the trail of a Burning Wake, and the blast of a Shockwave where it started.
 
 enum Mode { RIDING, PLACED, STRIKING }
 
@@ -9,6 +10,7 @@ const HIT_RADIUS := 0.9
 const SPACING := 3.3      ## from the player's center line to the first drone
 const NEXT := 1.7         ## and to the one outside it
 const TINT := Color(0.6, 0.92, 1.0)
+const BLAST_SHARE := 0.5
 
 var player: Player
 var side: float = 1.0
@@ -70,6 +72,8 @@ func strike(goal: Vector3, time: float) -> void:
 	_hits.clear()
 	_trail_wait = 0.0
 	Fx.burst(self, global_position, TINT, 6, 7.0, 0.1)
+	if player.has_upgrade(&"shockwave") > 0:
+		player.weapons.blast(global_position, 4.5, player.power(&"shockwave") * BLAST_SHARE, PlayerWeapons.WAVE_COLOR)
 
 
 func _set_mode(mode: Mode) -> void:
@@ -106,6 +110,8 @@ func _fly(delta: float) -> void:
 	_trail_wait -= delta
 	if _trail_wait <= 0.0:
 		_trail_wait = 0.025
+		if player.has_upgrade(&"burn_trail") > 0:
+			player.weapons.set_fire(global_position)
 		Fx.afterimage(self, _hull.mesh, _hull.global_transform, Color(0.45, 0.9, 1.0), 0.22)
 	if global_position.distance_to(_goal) < 0.1:
 		_set_mode(Mode.RIDING)
@@ -128,7 +134,3 @@ func _cut(from: Vector3, way: Vector3) -> void:
 		Fx.flash(self, near, TINT, 3.0, 6.0, 0.2)
 		Fx.warp(near, 2.8, 0.8, 0.3)
 		e.take_ram(damage, way * 11.0)
-		if player.has_combo(&"wolf_pack"):
-			var out := Geo.right_of(way)
-			for s: float in [-1.0, 1.0]:
-				PlayerShot.fire(self, near + out * s, out * s * Broadside.SPEED, player.power(&"broadside"), Broadside.COLOR, e)

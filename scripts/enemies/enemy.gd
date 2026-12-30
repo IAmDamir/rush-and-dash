@@ -32,7 +32,8 @@ var health_multiplier: float = 1.0
 var hull_growth: float = 1.0        ## see EnemyData
 var health: float
 var is_dead: bool = false
-var ai_off: bool = false            ## a tutorial target: it only brakes
+var ai_off: bool = false            ## a practice target: it only brakes, or flies straight on:
+var drift: Vector3 = Vector3.ZERO
 var veteran: StringName = &""       ## "", anchored, jinking or volatile
 
 ## Chain Reaction: damage of the blast this ship sets off when it explodes (0 = none).
@@ -91,7 +92,9 @@ func _physics_process(delta: float) -> void:
 	traits.tick(delta)
 	if throwing.has_control():
 		if ai_off:
-			_steer(Vector3.ZERO, 3.0)
+			_steer(drift, 3.0)
+			if drift != Vector3.ZERO:
+				_face(global_position + drift, 6.0)
 		else:
 			_ai(delta)
 	elif is_launched():
@@ -158,6 +161,11 @@ func hit_radius() -> float:
 
 
 ## Override: false for ships that need no marker at the edge of the screen.
+## False while nothing can hurt it: shots look for another ship.
+func can_be_hurt() -> bool:
+	return true
+
+
 func is_marked_offscreen() -> bool:
 	return true
 
@@ -208,6 +216,8 @@ func current_look() -> StringName:
 		return &"burning" if marks.is_burning() else &"thrown"
 	if marks.is_held:
 		return &"held"
+	if marks.is_haunted():
+		return &"haunted"
 	if throwing.is_carried():
 		return &"thrown"
 	if is_flying():
@@ -216,8 +226,6 @@ func current_look() -> StringName:
 		return &"armed"
 	if marks.is_doomed():
 		return &"doomed"
-	if marks.is_branded():
-		return &"branded"
 	if is_crippled():
 		return &"crippled"
 	if marks.is_burning():
@@ -340,10 +348,20 @@ func explode() -> void:
 	Fx.flash(self, global_position, Color(1.0, 0.6, 0.3), 7.0, 11.0, 0.45)
 	Fx.shockwave(self, global_position, 5.0, 6.0, self)
 	traits.exploded()
+	if max_health > TINY_HULL and not is_huge():
+		Wreck.leave(self, [visual], global_position, global_position, hit_radius(), Wreck.SHIP_LIFE)
 	limpet.go_off()
 	var player := Game.player as Player
 	if blast_on_explode > 0.0 and is_instance_valid(player):
 		player.weapons.chain_blast.call_deferred(global_position, blast_radius, blast_on_explode)
+	queue_free()
+
+
+## Gone without a fight, and nobody's kill.
+func leave() -> void:
+	is_dead = true
+	collision_layer = 0
+	collision_mask = 0
 	queue_free()
 
 

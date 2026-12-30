@@ -25,11 +25,13 @@ func turn_shots() -> void:
 
 ## The ship that fired it. If that one is gone, the nearest.
 func _goal(b: EnemyBullet) -> Enemy:
-	if is_instance_valid(b.shooter) and not b.shooter.is_dead:
+	if is_instance_valid(b.shooter) and not b.shooter.is_dead and b.shooter.can_be_hurt():
 		return b.shooter
 	var best: Enemy = null
 	var best_d := RANGE
 	for e in Enemy.alive(self):
+		if not e.can_be_hurt():
+			continue
 		var d := Geo.to(b.global_position, e.global_position).length()
 		if d < best_d:
 			best_d = d

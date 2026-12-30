@@ -1,12 +1,13 @@
 class_name Tutorial
 extends Node3D
-## The first flight: seven short lessons in the arena, each done by doing it. One instruction at
+## The first flight: eight short lessons in the arena, each done by doing it. One instruction at
 ## a time, with the numbers behind it. Enter skips the rest.
 
 signal finished
 
 const DUMMY := "res://data/enemies/gunboat.tres"
 const DRONE := "res://data/enemies/drone.tres"
+const BOSS := "res://data/enemies/dreadnought.tres"
 const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
 const COLOR := StateLook.DASH_BLUE
 
@@ -24,6 +25,8 @@ var _mark: MeshInstance3D       ## the ring to fly to, or the band to dash from
 var _mark_mat: StandardMaterial3D
 var _targets: Array[Enemy] = []
 var _rock: FloatingRock
+var _boss: Dreadnought
+var _was_blue: bool = false     ## the boss could be broken a moment ago
 var _count: int = 0             ## progress inside a step
 var _before: int = 0            ## a player counter when the step began
 var _busy: bool = false         ## between two steps
@@ -39,10 +42,14 @@ func _lesson(i: int) -> Array:
 		3: return ["Finish it: fly into it", ["W", "A", "S", "D"], "A smoking ship is crippled, and one touch destroys it for free. With healthy ships only the prow is safe: your sides and rear take damage."]
 		4: return ["Thrust twice" if _count == 0 else "Thrust once more", ["W", "A", "S", "D", "Shift", "or", "Right click"], "A dash costs 1 charge, a thrust 1/3. The right arc around your ship shows your %d charges. Every use stops the refill for %.1f s, then a charge takes %.1f s. The left arc is your hull. Nothing can hurt you while you thrust." % [player.energy.max_charges, player.energy.pause, player.energy.recharge_time]]
 		5: return ["Blue light: dash into it", ["Space", "or", "Left click"], "Whatever glows blue takes your dash at full strength from any distance. It turns bright when a dash would reach it. Throw this rock at the ship for %d damage." % roundi(FloatingRock.SHIP_DAMAGE)]
-		_: return ["Destroy all ships", ["Space", "or", "Left click"], "Ships you knock away glow blue too: dash one again before it stops for full damage. Drones die to any hit and give back a little charge."]
+		6: return ["Destroy all ships", ["Space", "or", "Left click"], "Ships you knock away glow blue too: dash one again before it stops for full damage. Drones die to any hit and give back a little charge."]
+		_:
+			if _count == 0:
+				return ["Bosses: dash into the blue lane", ["Space", "or", "Left click"], "A shut boss hardly feels your dash. Fly out of its red lanes. When a lane turns blue, dash into it head-on: that cracks the boss open."]
+			return ["Tear it apart", ["Space", "or", "Left click"], "It lies open for a moment. Each of its parts takes one dash, and a perfect hit gives the charge back."]
 
 
-const LESSONS := 7
+const LESSONS := 8
 
 
 func _ready() -> void:
@@ -93,6 +100,8 @@ func _next() -> void:
 			_set_up_rock()
 		6:
 			_spawn_wave()
+		7:
+			_spawn_boss()
 	_show()
 
 
@@ -147,6 +156,8 @@ func _physics_process(_delta: float) -> void:
 		6:
 			if _alive().is_empty():
 				_done()
+		7:
+			_teach_clash()
 	_was_dashing = player.is_dashing
 
 
@@ -165,6 +176,25 @@ func _teach_perfect() -> void:
 		ship.health = ship.max_health
 	elif _was_dashing and not player.is_dashing:
 		_miss("Missed. Point the prow at the ship from the blue band.")
+
+
+## First its guard, then two of its parts.
+func _teach_clash() -> void:
+	var is_open := _boss.mode == TornBoss.Mode.RUN
+	if _count == 0:
+		if is_open:
+			_count = 1
+			_ding()
+			_show()
+		elif _was_blue and not _boss.shows_blue() and _boss.mode == TornBoss.Mode.FIGHT:
+			_miss("Missed. Dash the moment the lane turns blue.")
+		_was_blue = _boss.shows_blue()
+	elif _boss.run.hits >= 2 or not is_open and _boss.run.hits > 0:
+		_done()
+	elif not is_open:   # it shut before a part was hit
+		_count = 0
+		_was_blue = false
+		_show()
 
 
 func _done() -> void:
@@ -186,6 +216,12 @@ func _finish() -> void:
 	set_process_unhandled_input(false)
 	Settings.change("tutorial_done", true)
 	_panel.queue_free()
+	if is_instance_valid(_boss):
+		Game.end_focus()
+		Fx.wreckage(self, _boss.global_position, _boss.color, 16, 18.0, 0.5)
+		Fx.ring(self, _boss.global_position, _boss.color, 12.0, 0.5)
+		Fx.flash(self, _boss.global_position, _boss.color, 7.0, 20.0, 0.6)
+		Sound.play(&"explosion", _boss.global_position)
 	for e in _alive():
 		e.queue_free()
 	if is_instance_valid(_rock) and not _rock._gone:
@@ -269,6 +305,16 @@ func _spawn_wave() -> void:
 		var a := TAU * i / 5.0
 		_targets.append(arena.spawner.spawn(load(DRONE), center + Vector3(cos(a), 0.0, sin(a)) * 2.4))
 	_targets.append(arena.spawner.spawn(load(DUMMY), _ahead(16.0, 0.9)))
+	player.energy.refund(9.0)
+
+
+## A Dreadnought that does nothing but charge.
+func _spawn_boss() -> void:
+	_boss = arena.spawner.spawn(load(BOSS), _ahead(20.0, 0.0)) as Dreadnought
+	_boss.is_drill = true
+	_boss.far_view = 1.6   # the panel must not hide it
+	_targets.assign([_boss])
+	_was_blue = false
 	player.energy.refund(9.0)
 
 

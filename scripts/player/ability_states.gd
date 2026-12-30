@@ -24,8 +24,6 @@ func all() -> Array[Dictionary]:
 		out.append(_waiting(&"near_miss", 1.0 if reflexes.close_shots().is_empty() else 0.0, 1.0))
 	if player.has_upgrade(&"magazine") > 0:
 		out.append(_stored(&"magazine", player.magazine.held, player.magazine.most()))
-	if player.has_upgrade(&"broadside") > 0:
-		out.append(_stored(&"broadside", player.broadside.rows, Broadside.MOST))
 	if player.has_upgrade(&"crossfire") > 0:
 		out.append(_stored(&"crossfire", player.bay.placed(), player.bay.drones.size()))
 	if player.has_upgrade(&"scrap_armor") > 0:
@@ -36,6 +34,10 @@ func all() -> Array[Dictionary]:
 	if red >= 0.05:
 		out.append(_running(&"red_line", red, Upgrades.RED_LINE_MAX, 0.0, roundi(red * 100.0)))
 		out[-1]["unit"] = "%"
+	var steam := player.energy.boiler()
+	if steam > 0.0:
+		out.append(_running(&"boiler", steam, Upgrades.BOILER_MOST, 0.0, roundi(steam * 100.0)))
+		out[-1]["unit"] = "%"
 	if player.has_upgrade(&"blood_price") > 0:
 		out.append(_waiting(&"blood_price", 0.0 if hull.has_blood_price() else 1.0, 1.0))
 	if player.has_upgrade(&"full_draw") > 0:
@@ -43,6 +45,16 @@ func all() -> Array[Dictionary]:
 		out.append(_waiting(&"full_draw", 0.0 if player.full_draw.is_on_beat() else 1.0 - 0.99 * player.full_draw.closed(), 1.0))
 	if player.crosscut.lines() > 0:
 		out.append(_running(&"crosscut", player.crosscut.time_left(), Crosscut.LIFE, ENDING_SHORT, player.crosscut.lines()))
+	if player.phantom.count() > 0:
+		out.append(_running(&"phantom_dash", player.phantom.time_left(), PhantomDash.DELAY, 0.0, player.phantom.count()))
+	if player.dash_row.is_on():
+		out.append(_running(&"dash_row", player.dash_row.left, DashRow.WINDOW, 0.0, DashRow.MOST - player.dash_row.used))
+	if player.has_upgrade(&"backdraft") > 0:
+		var heat := player.backdraft.heat
+		out.append(_waiting(&"backdraft", 1.0 - float(heat) / Backdraft.NEED, 1.0))
+		out[-1]["count"] = 0 if player.backdraft.is_ready() else heat
+	if player.tripwires.wire_left() > 0.0:
+		out.append(_running(&"tripwire", player.tripwires.wire_left(), TripWire.LIFE, ENDING))
 	if player.breath.count() > 0:
 		out.append(_stored(&"held_breath", player.breath.count(), 0))
 	if player.has_upgrade(&"last_stand") > 0 and not hull.last_stand_used and slow != &"last_stand":
@@ -55,8 +67,6 @@ func all() -> Array[Dictionary]:
 		out.append(_running(&"adrenaline", reflexes.adrenaline_left, Reflexes.ADRENALINE_TIME, ENDING, int(reflexes.adrenaline), int(Reflexes.ADRENALINE_MAX)))
 	if player.has_upgrade(&"nova") > 0 and reflexes.chain > 0.0:
 		out.append(_running(&"nova", reflexes.chain_left, reflexes.chain_timeout, 0.6, int(reflexes.nova_points), int(Reflexes.NOVA_CHAIN)))
-	if player.thrusters.primed_left > 0.0 and not player.is_boosting:
-		out.append(_running(&"running_start", player.thrusters.primed_left, Upgrades.PRIMED_TIME, ENDING_SHORT))
 	if player.thrusters.follow_left > 0.0:
 		out.append(_running(&"follow_up", player.thrusters.follow_left, Upgrades.FOLLOW_TIME, 0.0))
 	if player.weapons.bolt_left > 0.0:

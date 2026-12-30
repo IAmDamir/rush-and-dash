@@ -55,7 +55,6 @@ func _drag_flame() -> void:
 func update() -> void:
 	if _flame != null:
 		_drag_flame()
-	ship.marks.show_brand()
 	var now := ship.current_look()
 	if now != state:
 		state = now

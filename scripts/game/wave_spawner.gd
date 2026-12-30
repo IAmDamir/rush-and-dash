@@ -24,6 +24,7 @@ var _endless: WaveSet = null
 var _alive: int = 0
 var _pending_groups: int = 0
 var _size: int = 0            ## ships in the current wave
+var _round: int = 0           ## a new one calls off the ships that are still on their way
 var _is_over: bool = true     ## the current wave has been dealt with
 
 
@@ -59,8 +60,14 @@ func start_boss(boss: EnemyData, title: String) -> Boss:
 
 
 func reset() -> void:
+	_round += 1
 	_alive = 0
 	Game.is_lull = false
+
+
+## Ships in the arena or on their way.
+func ships_left() -> int:
+	return _alive
 
 
 ## A lull is a moment of a fight with nobody to hit: more ships are on their way.
@@ -102,9 +109,15 @@ func _bring_in_group(group: SpawnGroup, count_mult: float) -> void:
 
 func _bring_in(data: EnemyData, at: Vector3, warning: float) -> Enemy:
 	_alive += 1
+	var now := _round
 	Fx.spawn_marker(get_parent(), at, warning)
 	await get_tree().create_timer(warning, false).timeout
-	return null if _player_is_dead() else _build(data, at)
+	return null if _player_is_dead() or now != _round else _build(data, at)
+
+
+## One more ship for the fight, somewhere away from the player, after a marker.
+func call_in(data: EnemyData, warning: float) -> Enemy:
+	return await _bring_in(data, _free_point(), warning)
 
 
 ## Adds a ship to the fight right away, e.g. drones launched by a boss.
