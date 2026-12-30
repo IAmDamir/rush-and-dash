@@ -258,7 +258,7 @@ func _fill_build(list: VBoxContainer) -> void:
 				continue
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 12)
-			row.add_child(Icon.upgrade(id, 28.0))
+			row.add_child(Emblem.make(id, 40.0))
 			var name_l := UiKit.label(Upgrades.name_of(id, int(player.upgrades[id])), 15, Color.WHITE)
 			name_l.custom_minimum_size.x = 170
 			row.add_child(name_l)

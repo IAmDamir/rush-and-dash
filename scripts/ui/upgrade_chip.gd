@@ -23,7 +23,7 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 7)
-	row.add_child(Icon.upgrade(id, 20.0))
+	row.add_child(Emblem.make(id, 27.0))
 	row.add_child(UiKit.label(Upgrades.name_of(id, int(owned[id])), 15, _color()))
 	add_child(row)
 	mouse_entered.connect(_open)
@@ -34,9 +34,16 @@ func _color() -> Color:
 	return Upgrades.TYPE_COLORS[Upgrades.type_of(id)]
 
 
+## Its frame shows the tier, like the frame of its card.
+func _metal() -> Color:
+	return UiKit.TIERS[Upgrades.tier(id)]
+
+
 func _paint(is_lit: bool) -> void:
-	add_theme_stylebox_override("panel", UiKit.box(Color(0.12, 0.17, 0.28) if is_lit else Color(0.07, 0.1, 0.18),
-		Color(_color(), 1.0 if is_lit else 0.5), 1, 6, 7))
+	var s := UiKit.box(Color(0.12, 0.17, 0.28) if is_lit else Color(0.07, 0.1, 0.18), Color(_metal(), 1.0 if is_lit else 0.6), 1, 6, 3)
+	s.content_margin_left = 5
+	s.content_margin_right = 9
+	add_theme_stylebox_override("panel", s)
 
 
 func _open() -> void:
@@ -46,7 +53,7 @@ func _open() -> void:
 	_note.top_level = true
 	_note.z_index = 10
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_note.add_theme_stylebox_override("panel", UiKit.box(Color(0.04, 0.06, 0.12, 0.98), _color(), 2, 8, 14))
+	_note.add_theme_stylebox_override("panel", UiKit.box(Color(0.04, 0.06, 0.12, 0.98), _metal(), 2, 8, 14))
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.custom_minimum_size.x = NOTE_WIDTH

@@ -61,9 +61,9 @@ class Chip extends Control:
 		size = Vector2(SIDE, SIDE)
 		pivot_offset = size * 0.5
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_icon = Icon.make(what, SIDE * 0.52, tint)
-		_icon.position = size * 0.24
-		_icon.size = size * 0.52
+		_icon = Icon.make(what, SIDE * 0.66, tint)
+		_icon.position = size * 0.17
+		_icon.size = size * 0.66
 		add_child(_icon)
 
 	func show_state(s: Dictionary) -> void:
@@ -79,7 +79,7 @@ class Chip extends Control:
 		scale = Vector2.ONE * (1.0 + 0.55 * _pop * _pop)
 		var hidden := bool(state.ending) and fmod(_age, 0.2) < 0.09
 		modulate.a = 0.3 if hidden else 1.0
-		_icon.modulate.a = 1.0 if state.ready or state.active else 0.4
+		_icon.modulate.a = 1.0 if state.ready or state.active else 0.6
 		queue_redraw()
 
 	func _draw() -> void:

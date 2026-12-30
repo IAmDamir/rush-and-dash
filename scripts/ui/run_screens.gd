@@ -10,7 +10,8 @@ signal ship_picked(id: StringName)
 const TEXT := UiKit.TEXT
 const DIM := UiKit.DIM
 const RARE := UiKit.GOLD
-const CARD := Vector2(246, 364)
+const CARD := Vector2(246, 372)
+const EMBLEM := 88.0
 
 var is_open: bool = false
 var _root: Control
@@ -122,10 +123,15 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 func _upgrade_card(id: StringName, player: Player, price: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
 	var color: Color = Upgrades.TYPE_COLORS[inf.type]
+	var tier := Upgrades.tier(id)
 	var b := _card("", "", "", color, CARD, on_press, enabled)
+	UiKit.style_card(b, tier)
 	var v := b.get_child(0) as VBoxContainer
+	var under := CardFace.make(id, enabled)
+	b.add_child(under)
+	b.move_child(under, 0)
 	v.add_child(_corners(_corner(&"range", Upgrades.text(id, "range", player.upgrades), TEXT, enabled),
-		Icon.upgrade(id, 46.0, enabled), _corner(&"time", Upgrades.text(id, "time", player.upgrades), TEXT, enabled, true)))
+		Emblem.make(id, EMBLEM, enabled), _corner(&"time", Upgrades.text(id, "time", player.upgrades), TEXT, enabled, true)))
 	v.add_child(UiKit.label(Upgrades.TYPE_NAMES[inf.type], 13, color if enabled else DIM, true))
 	var card_name := Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1)
 	var name_l := UiKit.label(card_name, 22 if card_name.length() <= 14 else 19, Color.WHITE if enabled else DIM, true)
@@ -135,9 +141,8 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	v.add_child(_face(_back(id, player, enabled), true))
 	if price != "":
 		v.add_child(UiKit.label(price, 17, RARE if enabled else DIM, true))
-	var is_rare: bool = inf.rarity == "rare"
 	v.add_child(_corners(_corner(&"stacks", Upgrades.text(id, "stacks", player.upgrades), TEXT, enabled),
-		Control.new(), _corner(&"rarity", str(inf.rarity).capitalize(), RARE if is_rare else DIM, enabled, true)))
+		Control.new(), _tier_tag(tier, enabled)))
 	return b
 
 
@@ -212,6 +217,27 @@ func _corner(icon: StringName, text: String, color: Color, enabled: bool, is_rig
 	return row
 
 
+## The tier by name. Common ones are only outlined, the others are solid metal.
+func _tier_tag(tier: StringName, enabled: bool) -> HBoxContainer:
+	var metal: Color = UiKit.TIERS[tier] if enabled else Icon.dull(UiKit.TIERS[tier])
+	var is_solid := tier != &"common"
+	var plate := PanelContainer.new()
+	var s := UiKit.box(metal if is_solid else Color(metal, 0.0), Color(metal, 1.0 if is_solid else 0.6), 1, 4, 1)
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	plate.add_theme_stylebox_override("panel", s)
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var text := UiKit.label(str(tier).to_upper(), 12, Icon.INK if is_solid else metal)
+	text.add_theme_font_override("font", UiKit.TITLE_FONT)
+	text.add_theme_constant_override("outline_size", 0)
+	plate.add_child(text)
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_child(plate)
+	return row
+
+
 ## Two corners of a card with something between them, which stays in the middle of the card.
 func _corners(left: Control, middle: Control, right: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -219,7 +245,7 @@ func _corners(left: Control, middle: Control, right: Control) -> HBoxContainer:
 	row.add_theme_constant_override("separation", 0)
 	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: Control in [left, right]:
-		side.custom_minimum_size.x = 84.0
+		side.custom_minimum_size.x = (CARD.x - 28.0 - middle.custom_minimum_size.x) * 0.5
 		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(left)
@@ -322,7 +348,7 @@ func _ship_card(id: StringName, on_press: Callable) -> Button:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(Icon.upgrade(inf.card, 24.0))
+	row.add_child(Emblem.make(inf.card, 34.0))
 	row.add_child(UiKit.label(Upgrades.name_of(inf.card, 1), 17, Upgrades.TYPE_COLORS[Upgrades.type_of(inf.card)]))
 	v.add_child(row)
 	v.add_child(_paragraph(Upgrades.text(inf.card, "desc", {}), true))
@@ -420,7 +446,7 @@ func _prize_row(id: StringName, how: String, player: Player) -> VBoxContainer:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	row.add_child(UiKit.label(how + ":", 16, DIM))
-	row.add_child(Icon.upgrade(id, 26.0))
+	row.add_child(Emblem.make(id, 36.0))
 	row.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1), 17, Upgrades.TYPE_COLORS[Upgrades.type_of(id)]))
 	column.add_child(row)
 	column.add_child(UiKit.rich(Upgrades.text(id, "desc", player.upgrades), 15, DIM, RARE, true))

@@ -333,6 +333,11 @@ static func source(id: StringName) -> String:
 	return str(CATALOGUE[id].get("from", ""))
 
 
+## How special a card is, which decides its frame: &"common", &"rare" or &"boss".
+static func tier(id: StringName) -> StringName:
+	return &"boss" if source(id) == "boss" else StringName(CATALOGUE[id].rarity)
+
+
 ## Upgrades marked after_boss can only be found once that many bosses of the run are down.
 static func is_unlocked(id: StringName) -> bool:
 	return Game.run == null or Game.run.stops_cleared >= Encounters.STOPS * int(CATALOGUE[id].get("after_boss", 0))

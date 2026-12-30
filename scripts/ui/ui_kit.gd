@@ -9,6 +9,8 @@ const LINE := Color(0.45, 0.75, 1.0)
 const GOLD := Color(1.0, 0.8, 0.4)
 const GOOD := Color(0.55, 1.0, 0.7)
 const BAD := Color(1.0, 0.45, 0.35)
+## The metal of a card's frame, by Upgrades.tier(). The color of its type is only ever inside it.
+const TIERS := {&"common": Color(0.56, 0.64, 0.76), &"rare": Color(1.0, 0.76, 0.28), &"boss": Color(1.0, 0.3, 0.26)}
 
 const FONT: Font = preload("res://fonts/Montserrat-SemiBold.otf")
 const TITLE_FONT: Font = preload("res://fonts/Montserrat-ExtraBold.otf")
@@ -153,6 +155,24 @@ static func style_button(b: Button, accent: Color, margin: int = 14) -> void:
 	b.mouse_entered.connect(func() -> void:
 		if not b.disabled:
 			Sound.play(&"hover"))
+
+
+## A card wears the metal of its tier. Anything above common also shines onto the panel behind it.
+static func style_card(b: Button, tier: StringName) -> void:
+	var metal: Color = TIERS[tier]
+	var is_special := tier != &"common"
+	var looks := {"normal": [Color(0.06, 0.085, 0.155), 0.85 if is_special else 0.55, 0.2],
+		"hover": [Color(0.1, 0.14, 0.24), 1.0, 0.5], "focus": [Color(0.1, 0.14, 0.24, 0.0), 1.0, 0.5],
+		"pressed": [Color(0.15, 0.2, 0.31), 1.0, 0.5], "disabled": [Color(0.045, 0.055, 0.09), 0.3, 0.0]}
+	for state: String in looks:
+		var look: Array = looks[state]
+		var s := box(look[0], Color(metal, look[1]), 3 if is_special else 2, 10, 14)
+		if is_special and look[2] > 0.0:
+			s.shadow_color = Color(metal, look[2] * 0.6)
+			s.shadow_size = 12
+		if state == "focus":
+			s.draw_center = false
+		b.add_theme_stylebox_override(state, s)
 
 
 ## A keyboard key or mouse button as a small cap.
