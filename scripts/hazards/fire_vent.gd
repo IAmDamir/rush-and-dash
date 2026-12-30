@@ -74,7 +74,7 @@ func on_dash(player: Player, dir: Vector3) -> void:
 	_left = EMPTY_TIME + randf_range(0.3, 1.5)
 	player.count("fire_waves")
 	Sound.play(&"fire")
-	FireWave.roll(self, global_position, dir, FireWave.DAMAGE * Game.hazard_power)
+	FireWave.roll(self, global_position, dir, FireWave.DAMAGE)
 	Fx.burst(self, global_position, Color(1.0, 0.6, 0.2), 20, 13.0, 0.24)
 	Fx.ring(self, global_position, Color(1.0, 0.6, 0.25), RADIUS + 1.5, 0.3)
 	Fx.flash(self, global_position, Color(1.0, 0.5, 0.2), 7.0, 11.0, 0.4)
@@ -175,8 +175,8 @@ func _burn() -> void:
 			continue
 		_hit[e.get_instance_id()] = true
 		var off := Geo.to(global_position, e.global_position)
-		Fx.number(self, e.global_position, e.shown_damage(SHIP_DAMAGE * Game.hazard_power), Color(1.0, 0.65, 0.3))
-		e.take_ram(SHIP_DAMAGE * Game.hazard_power, off.normalized() * 7.0, &"vent")
+		Fx.number(self, e.global_position, e.shown_damage(SHIP_DAMAGE), Color(1.0, 0.65, 0.3))
+		e.take_ram(SHIP_DAMAGE, off.normalized() * 7.0, &"vent")
 
 
 func _covers(p: Vector3, extra: float) -> bool:

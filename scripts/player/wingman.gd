@@ -8,13 +8,11 @@ enum Mode { RIDING, PLACED, STRIKING }
 
 const HIT_RADIUS := 0.9
 const SPACING := 3.3      ## from the player's center line to the first drone
-const NEXT := 1.7         ## and to the one outside it
 const TINT := Color(0.6, 0.92, 1.0)
 const BLAST_SHARE := 0.5
 
 var player: Player
 var side: float = 1.0
-var rank: int = 0
 var placed_at: float = 0.0        ## player.clock
 
 var _mode: Mode = Mode.RIDING
@@ -89,7 +87,7 @@ func _physics_process(delta: float) -> void:
 		return
 	match _mode:
 		Mode.RIDING:
-			var slot := player.global_position + player.global_basis.x * side * (SPACING + NEXT * rank) - player.get_forward() * (0.9 + 0.8 * rank)
+			var slot := player.global_position + player.global_basis.x * side * SPACING - player.get_forward() * 0.9
 			global_position = global_position.lerp(slot, minf(delta * 9.0, 1.0))
 			rotation.y = lerp_angle(rotation.y, player.rotation.y, minf(delta * 16.0, 1.0))
 		Mode.PLACED:

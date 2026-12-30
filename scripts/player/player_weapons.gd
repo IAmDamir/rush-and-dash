@@ -6,7 +6,6 @@ extends PlayerPart
 const NOVA_COLOR := Color(0.85, 0.6, 1.0)
 const NOVA_REACH := 6.0       ## of the blast; the pull before it reaches further
 const NOVA_PULL := 9.0
-const NOVA_PULL_II := 12.0
 const WAVE_COLOR := Color(0.6, 0.9, 1.0)
 const BOLT_TIME := 5.0        ## seconds a stolen bolt lasts
 const BOLT_DAMAGE := 45.0
@@ -67,14 +66,11 @@ func dash_blast() -> void:
 
 ## Chain Nova: ships are pulled together at a point, then a blast hits all of them.
 func nova(at: Vector3) -> void:
-	var level := player.has_upgrade(&"nova")
 	player.count("novas")
-	GravityWell.collapse.call_deferred(player, at, NOVA_PULL_II if level >= 2 else NOVA_PULL, func() -> void:
+	GravityWell.collapse.call_deferred(player, at, NOVA_PULL, func() -> void:
 		Fx.warp(at, NOVA_REACH + 2.0, 2.4, 0.45)
 		Game.hitstop(0.05)
 		blast(at, NOVA_REACH, player.power(&"nova"), NOVA_COLOR, null, &"nova"))
-	if level >= 2:
-		player.hull.heal(3.0)
 
 
 ## A ship set to explode by Chain Reaction went off.

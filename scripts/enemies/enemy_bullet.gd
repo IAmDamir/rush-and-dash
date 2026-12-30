@@ -9,7 +9,7 @@ var velocity: Vector3 = Vector3.ZERO
 var damage: float = 10.0
 var lifetime: float = 3.5
 var was_dodged: bool = false   ## it has paid for a Near Miss
-var shooter: Enemy = null      ## who fired it (Turncoat)
+var shooter: Enemy = null      ## who fired it (Turncoat, Grudge)
 var mine: Mine = null   ## a gunboat aimed this shot at a mine: it sets it off
 
 static var _mesh: ArrayMesh = null
@@ -45,7 +45,7 @@ func _physics_process(delta: float) -> void:
 	lifetime -= delta
 	var player := Game.player as Player
 	if is_instance_valid(player) and player.core.is_met(from, global_position, RADIUS):
-		player.hull.take_shot(damage, global_position, velocity)
+		player.hull.take_shot(damage, global_position, velocity, shooter if is_instance_valid(shooter) else null)
 		queue_free()
 		return
 	if is_instance_valid(mine) and not mine.exploded and global_position.distance_to(mine.global_position) < 0.9:

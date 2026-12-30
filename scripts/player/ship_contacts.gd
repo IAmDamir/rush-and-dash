@@ -3,7 +3,6 @@ extends PlayerPart
 ## Touching a ship outside of a dash: the prow rams it, the sides and the rear get hurt.
 
 const AGAIN := 0.25            ## seconds before the same ship counts again
-const RAMJET_AGAIN := 0.6
 
 @export var ram_damage: float = 14.0
 @export var ram_knockback: float = 9.0
@@ -58,8 +57,6 @@ func _resolve(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed: float) -
 		shield_bounce(enemy, to_enemy, contact)
 	elif enemy.is_crippled():
 		_finish(enemy, to_enemy, contact)
-	elif player.is_boosting and player.has_upgrade(&"ramjet") > 0:
-		_burn(enemy, to_enemy, contact)
 	elif is_prow:
 		_ram(enemy, to_enemy, contact, clampf(speed / player.flight.max_speed, 0.0, 1.0))
 	else:
@@ -74,20 +71,6 @@ func _finish(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	player.count("finishers")
 	Sound.play(&"hit", contact)
 	enemy.take_ram(enemy.health / enemy.cover_factor() + 1.0, to_enemy * ram_knockback)
-
-
-## A ship touched while thrusting with a Ramjet, by any side of the hull.
-func _burn(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
-	_wait[enemy.get_instance_id()] = RAMJET_AGAIN   # one touch, one hit
-	var damage := player.power(&"ramjet")
-	Fx.number(player, contact, enemy.shown_damage(damage), Color(1.0, 0.75, 0.35))
-	Fx.burst(player, contact, Color(1.0, 0.7, 0.3), 14, 12.0, 0.14)
-	Fx.flash(player, contact, Color(1.0, 0.65, 0.3), 3.5, 7.0, 0.2)
-	enemy.take_ram(damage, (to_enemy * 0.7 + player.thrusters.direction * 0.5).normalized() * 18.0)
-	player.count("ram_touches")
-	Sound.play(&"hit", contact)
-	Game.hitstop(0.03)
-	Game.shake(0.2)
 
 
 func _ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed_factor: float) -> void:
@@ -113,14 +96,13 @@ func _get_hurt(enemy: Enemy, to_enemy: Vector3, contact: Vector3, rel_speed: flo
 	var by: Dictionary = player.stats.get_or_add("side_by", {})
 	var key: String = str(enemy.data.id) if enemy.data != null else str(enemy.name)
 	by[key] = int(by.get(key, 0)) + 1
-	var is_plated := player.has_upgrade(&"momentum_plating") > 0
-	if is_plated and rel_speed > max_speed * 0.7:
+	if player.has_upgrade(&"momentum_plating") > 0 and rel_speed > max_speed * 0.7:
 		var plating := player.power(&"momentum_plating")
 		Fx.number(player, contact, enemy.shown_damage(plating), Color(0.7, 0.95, 1.0))
 		enemy.take_ram(plating, to_enemy * 10.0)
 		Fx.burst(player, contact, Color(0.7, 0.95, 1.0), 10, 10.0, 0.12)
 	else:
-		player.hull.take_damage(damage * (0.5 if is_plated else 1.0), contact, "side")
+		player.hull.take_damage(damage, contact, "side", enemy)
 	enemy.take_ram(4.0, to_enemy * 6.0)
 	player.velocity = -to_enemy * 8.0
 	player.thrusters.is_active = false

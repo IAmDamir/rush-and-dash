@@ -2,6 +2,7 @@ class_name ShipGauge
 extends Node3D
 ## Hull and energy drawn around the player's ship, so nobody has to look at a corner of the screen:
 ## hull on the left arc, one segment per pip on the right arc, in groups of three: one group, one dash.
+## With Chain Nova, dots above the ship count the kills up to the next one.
 ## Stays level and does not turn with the ship.
 
 const RADIUS := 3.0
@@ -23,11 +24,16 @@ uniform float filling = 1.0;        // 0 while the refill waits after a use
 uniform float alarm = 0.0;          // dash pressed without the energy
 uniform float radius = 0.75;        // in half quads
 uniform float strength = 1.0;
+uniform float kills = 0.0;          // toward the next Chain Nova
+uniform float kills_need = 0.0;     // 0 without the card
+uniform float kills_glow = 0.0;     // the next kill sets it off
 
 const float SPAN = 0.95;            // half of each arc, in radians
 const float WIDTH = 0.032;
 const float NARROW = 0.007;         // half the gap between two pips, share of the arc
 const float WIDE = 0.024;           // and between two groups of three
+const float DOT = 0.05;
+const float DOT_GAP = 0.19;         // radians
 
 float band(float d, float width, float aa) {
 	return 1.0 - smoothstep(width - aa, width + aa, abs(d));
@@ -69,6 +75,21 @@ void fragment() {
 		color = mix(color, vec3(1.0, 0.2, 0.15), line * (1.0 - on) * alarm);
 		alpha = max(alpha * cut, line * cut * alarm);
 		alpha = max(alpha, line * on * cut * 0.95);
+	}
+	if (kills_need > 0.5) {
+		float way = atan(p.x, p.y) / DOT_GAP + (kills_need - 1.0) * 0.5;   // 0 at the first dot
+		float n = clamp(round(way), 0.0, kills_need - 1.0);
+		float a = (n - (kills_need - 1.0) * 0.5) * DOT_GAP;
+		float d = length(p - vec2(sin(a), cos(a)) * radius);
+		float have = clamp(kills - n, 0.0, 1.0);
+		float last = step(kills_need - 1.5, n) * kills_glow;
+		float edge = 1.0 - smoothstep(DOT + 0.018 - aa, DOT + 0.018 + aa, d);
+		float disc = 1.0 - smoothstep(DOT - aa, DOT + aa, d);
+		float full = 1.0 - smoothstep(DOT * sqrt(have) - aa, DOT * sqrt(have) + aa, d);
+		vec3 dot_color = mix(vec3(0.24, 0.17, 0.36), vec3(0.84, 0.62, 1.0), full * step(0.01, have));
+		dot_color = mix(dot_color, vec3(1.0, 0.95, 0.75), last);
+		color = mix(color, mix(vec3(0.02, 0.04, 0.08), dot_color, disc), edge);
+		alpha = max(alpha, edge * 0.95);
 	}
 	ALBEDO = color;
 	ALPHA = alpha * strength;
@@ -153,5 +174,11 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("filling", 1.0 if player.energy.is_refilling() else 0.0)
 	_mat.set_shader_parameter("max_pips", float(player.energy.max_pips))
 	_mat.set_shader_parameter("charge_color", Vector3(charge_color.r, charge_color.g, charge_color.b))
+	if player.has_upgrade(&"nova") > 0:
+		var kills := player.reflexes.nova_points
+		var need := player.reflexes.nova_chain()
+		_mat.set_shader_parameter("kills", kills)
+		_mat.set_shader_parameter("kills_need", need)
+		_mat.set_shader_parameter("kills_glow", 0.6 + 0.4 * sin(Game.time * 10.0) if kills >= need - 1.0 else 0.0)
 	_number.text = str(ceili(player.hull.health))
 	_number.modulate = Color(1.0, 0.5, 0.45) if low else Color.WHITE

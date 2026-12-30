@@ -16,6 +16,7 @@ extends Node3D
 @export var lifetime: float = 25.0
 ## Kicked by the player's dash: ignores the player from then on, and any enemy sets it off.
 var friendly: bool = false
+var layer: Enemy = null      ## who dropped it (Grudge)
 
 ## Blast counter for automated playtests.
 static var blasts: int = 0
@@ -171,14 +172,14 @@ func explode() -> void:
 		var d := _flat_dist(player.global_position)
 		if d < blast_radius:
 			var away := Geo.to(pos, player.global_position)
-			player.take_damage(player_damage * _falloff(d), player.global_position)
+			player.take_damage(player_damage * _falloff(d), player.global_position, layer if is_instance_valid(layer) else null)
 			player.apply_push(away.normalized() * blast_knockback)
 
 	for e in Enemy.alive(self):
 		var d := maxf(_flat_dist(e.global_position) - e.hit_radius() + 0.8, 0.0)
 		if d < blast_radius:
 			var away := Geo.to(pos, e.global_position)
-			var dmg := enemy_damage * _falloff(d) * Game.hazard_power
+			var dmg := enemy_damage * _falloff(d)
 			Fx.number(self, e.global_position, e.shown_damage(dmg), Color(1.0, 0.7, 0.3))
 			e.take_ram(dmg, away.normalized() * blast_knockback)
 

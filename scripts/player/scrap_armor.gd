@@ -5,7 +5,8 @@ extends PlayerPart
 
 const MOST := 3
 const SHARE := 0.6            ## of a hit that still gets through a plate
-const SHARD_REACH := 4.0
+const THROW_REACH := 5.0      ## on level II a breaking plate throws the ships around it away
+const THROW_SPEED := 26.0
 const COLOR := Color(0.72, 0.95, 0.8)
 ## Where the plates sit, in hull lengths and widths.
 const PLACES: Array[Vector3] = [Vector3(-0.42, 0.25, 0.2), Vector3(0.42, 0.25, 0.2), Vector3(0.0, 0.6, -0.12)]
@@ -36,12 +37,23 @@ func soften(amount: float, at: Vector3) -> float:
 	_update_look()
 	Sound.play(&"barrier")
 	Fx.burst(player, at, COLOR, 16, 13.0, 0.2)
-	Fx.ring(player, player.global_position, COLOR, SHARD_REACH, 0.28)
+	Fx.ring(player, player.global_position, COLOR, THROW_REACH, 0.28)
 	if player.has_upgrade(&"scrap_armor") >= 2:
-		player.weapons.blast.call_deferred(player.global_position, SHARD_REACH, player.power(&"scrap_armor"), COLOR)
+		_throw_back.call_deferred()
 	if player.has_combo(&"reactive_armor"):
 		player.weapons.nova(player.global_position)
 	return amount * SHARE
+
+
+## They fly off like ships hit by a dash, and hurt what they crash into.
+func _throw_back() -> void:
+	for e in Enemy.alive(self):
+		var to := Geo.to(player.global_position, e.global_position)
+		if not e.is_huge() and to.length() < THROW_REACH + e.hit_radius():
+			e.take_ram(0.0, to.normalized() * THROW_SPEED)
+			player.count("plate_throws")
+	Fx.warp(player.global_position, THROW_REACH + 2.0, 1.6, 0.35)
+	Game.shake(0.3)
 
 
 func _update_look() -> void:

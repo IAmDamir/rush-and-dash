@@ -19,7 +19,8 @@ func thrust() -> void:
 
 
 func can_dash() -> bool:
-	return player.energy.can_dash() and not player.is_dashing
+	var pays := player.energy.has(player.energy.dash_cost()) or player.blood.can_pay() and player.hull.health > player.hull.max_health * 0.5
+	return pays and not player.is_dashing
 
 
 ## Lets go of the dash button, unless it is worth holding.

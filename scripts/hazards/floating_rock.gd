@@ -333,7 +333,7 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	var player := Game.player as Player
 	if is_instance_valid(player):
 		player.count("rock_hits")
-	var damage := ship_damage * Game.hazard_power
+	var damage := ship_damage
 	Fx.number(self, e.global_position, e.shown_damage(damage), Color(1.0, 0.85, 0.4), true)
 	Fx.burst(self, at, Color(0.9, 0.85, 0.8), 16, 13.0, 0.18)
 	Fx.ring(self, at, Color(1.0, 0.85, 0.5), 3.4, 0.25)

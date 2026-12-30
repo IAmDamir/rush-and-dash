@@ -12,7 +12,7 @@ extends EnemyPart
 const RICOCHET_RANGE := 12.0
 const RICOCHET_SPEED := 22.0
 const RICOCHET_TIME := 0.8
-const RICOCHET_AIM := 0.34     ## within 70 degrees of the throw counts as aimed at
+const RICOCHET_AIM := 0.34     ## only ships within 70 degrees of the throw
 const SLING_SPEED := 26.0
 const WRECK_TIME := 0.7
 const WRECK_SPEED := 8.0       ## destroyed at this speed or faster, a ship flies on as a wreck
@@ -169,12 +169,10 @@ func ricochet(crashes: int, from: Enemy = null, toward: Vector3 = Vector3.ZERO) 
 	return true
 
 
-## The nearest other ship. One on the side this ship was thrown to comes before any nearer one
-## elsewhere.
+## The nearest other ship on the side this one was thrown to, or on any side without `toward`.
 func _pick_target(from: Enemy, toward: Vector3) -> Enemy:
 	var best: Enemy = null
 	var best_d := RICOCHET_RANGE
-	var best_aimed := false
 	for e in Enemy.alive(self):
 		if e == ship or e == from:
 			continue
@@ -185,13 +183,9 @@ func _pick_target(from: Enemy, toward: Vector3) -> Enemy:
 			if not boss.can_be_hurt() or not boss.covers(boss.global_position, 0.0):
 				continue
 			d = maxf(d - boss.hit_radius(), 0.0)
-		if d >= RICOCHET_RANGE:
-			continue
-		var aimed := toward != Vector3.ZERO and to.normalized().dot(toward) > RICOCHET_AIM
-		if (aimed and not best_aimed) or (aimed == best_aimed and d < best_d):
+		if d < best_d and (toward == Vector3.ZERO or to.normalized().dot(toward) > RICOCHET_AIM):
 			best_d = d
 			best = e
-			best_aimed = aimed
 	return best
 
 
@@ -229,12 +223,12 @@ func _heaviness() -> float:
 	return sqrt(maxf(ship.knockback_resistance, 1.0))
 
 
-## The ship it crashed into flies on.
-func _pass_on(other: Enemy) -> void:
+## The ship it crashed into flies on, the same way.
+func _pass_on(other: Enemy, way: Vector3) -> void:
 	var left := _crashes - 1
 	_drop_target()
 	if left > 0 and is_instance_valid(other):
-		other.throwing.ricochet(left, ship)
+		other.throwing.ricochet(left, ship, Geo.flat(way).normalized())
 
 
 # --- Carried by a Wrecking Ball ---------------------------------------------------------------
@@ -299,7 +293,8 @@ func crash_into(other: Enemy) -> void:
 
 
 func _ship_into(other: Enemy) -> void:
-	var speed := _impact(other).length()
+	var impact := _impact(other)
+	var speed := impact.length()
 	var thrown := _crashes > 0
 	if speed < CRASH_SPEED and not thrown:
 		return
@@ -324,7 +319,7 @@ func _ship_into(other: Enemy) -> void:
 		other.throwing.lock_control(0.15)
 	other.take_damage(damage, &"collision")
 	if thrown:
-		_pass_on(other)
+		_pass_on(other, impact)
 	if _bounces > 0:
 		_bounce_on(other, speed)
 	ship.take_damage(own, &"collision")
@@ -357,7 +352,7 @@ func hit_rock(rock: FloatingRock) -> void:
 	var speed := _impact().length()
 	if not is_launched() or speed < CRASH_SPEED or rock.has_struck(ship):
 		return
-	var damage := speed * crash_damage_per_speed * 1.3 * Game.hazard_power
+	var damage := speed * crash_damage_per_speed * 1.3
 	var contact := ship.global_position.lerp(rock.global_position, 0.5)
 	Fx.burst(ship, contact, Color(0.85, 0.8, 0.9), 12, 9.0, 0.16)
 	Fx.number(ship, contact, ship.shown_damage(damage), Color(1.0, 0.85, 0.4))
@@ -424,7 +419,7 @@ func _wreck_into(other: Enemy) -> void:
 	Game.shake(0.35)
 	Game.hitstop(0.05)
 	other.take_ram(damage, Geo.flat(impact * 0.7), &"collision")
-	_pass_on(other)
+	_pass_on(other, impact)
 	if _bounces > 0:
 		_bounce_on(other, speed)
 		return

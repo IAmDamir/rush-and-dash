@@ -1,6 +1,7 @@
 class_name Wreck
 extends ScalePlate
-## Wreckage: what is left of a ship bigger than a drone, or of a part torn off a boss. It stops
+## Wreckage: what is left of a ship bigger than a swarmer, of a part torn off a boss, or of the player's
+## own plating (TornPlating). It stops
 ## shots, and a dash through it sends it flying.
 
 const SCENE_PATH := "res://scenes/hazards/wreck.tscn"
@@ -17,7 +18,7 @@ var _pieces: Array[Dictionary] = []    ## {mesh, at}: the hull it is made of, ar
 
 
 ## Leaves a wreck of everything solid in `nodes` at `at`, if the player has the upgrade.
-static func leave(from: Node, nodes: Array, middle: Vector3, at: Vector3, size: float, life: float) -> void:
+static func leave(nodes: Array, middle: Vector3, at: Vector3, size: float, life: float) -> void:
 	var player := Game.player as Player
 	if not is_instance_valid(player) or player.is_dead or player.has_upgrade(&"wreckage") == 0:
 		return
@@ -36,19 +37,24 @@ static func leave(from: Node, nodes: Array, middle: Vector3, at: Vector3, size: 
 				pieces.append({"mesh": mi.mesh, "at": Transform3D(Basis.IDENTITY, -middle) * mi.global_transform})
 	if pieces.is_empty() or Geo.flat(at).length() > Game.ARENA_RADIUS - 1.0:
 		return
-	_put_down.call_deferred(from.get_tree().current_scene, pieces, Geo.flat(at), clampf(size, SMALLEST, BIGGEST), life)
+	put(player, pieces, Geo.flat(at), clampf(size, SMALLEST, BIGGEST), life, player.power(&"wreckage"))
+
+
+## A wreck made of `pieces`, and what the player earns for it.
+static func put(player: Player, pieces: Array[Dictionary], at: Vector3, size: float, life: float, power: float) -> void:
+	_put_down.call_deferred(player.get_tree().current_scene, pieces, at, size, life, power)
 	player.count("wrecks")
 	if player.has_upgrade(&"spare_parts") > 0:
 		player.energy.earn(Upgrades.PIP, &"spare_parts")
 
 
-static func _put_down(scene: Node, pieces: Array[Dictionary], at: Vector3, size: float, life: float) -> void:
+static func _put_down(scene: Node, pieces: Array[Dictionary], at: Vector3, size: float, life: float, power: float) -> void:
 	if not is_instance_valid(scene) or not is_instance_valid(Game.player):
 		return
 	var others := scene.get_tree().get_nodes_in_group("wrecks")
 	if others.size() >= MOST:
 		(others[0] as Wreck).remove()
-	var w := _make(pieces, size, (Game.player as Player).power(&"wreckage"))
+	var w := _make(pieces, size, power)
 	w._life = life
 	w.position = at
 	scene.add_child(w)

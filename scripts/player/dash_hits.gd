@@ -4,7 +4,7 @@ extends PlayerPart
 ## on its weak points. How hard is up to DashStrength.
 
 const BASE_DAMAGE := 60.0
-const LIMPETS_II := 4
+const LIMPETS_II := 3
 const HELD_BONUS := 1.5            ## Held Breath
 
 @export var damage: float = BASE_DAMAGE       ## one dash kills a basic ship; armored ships lose a plate
@@ -28,8 +28,13 @@ func begin() -> void:
 	_limpets = 0
 	_pierced = 0
 	for n in get_tree().get_nodes_in_group("enemies"):
-		if (n as Enemy).is_flying():
+		if _shines(n as Enemy):
 			_sure[n.get_instance_id()] = true
+
+
+## A ship that shows the blue light: any dash at it is a perfect one.
+func _shines(e: Enemy) -> bool:
+	return e.is_flying() or player.grudge.is_on(e)
 
 
 func is_empty() -> bool:
@@ -125,6 +130,9 @@ func _hit_points(boss: Boss) -> void:
 		_flash_over(boss)
 		_plant_limpet(boss)
 		_landed(pos, dealt, _is_full(strength), bonus, broke)
+		_fire_magazine(boss, _is_full(strength))
+		if broke:
+			player.blood.win_back()
 		if _is_full(strength):
 			_perfect(boss)
 			if was_open:
@@ -143,10 +151,12 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 			out *= Upgrades.ADRENALINE_BONUS
 		if player.has_upgrade(&"open_wound") > 0:
 			out *= 1.0 + Upgrades.WOUND_BONUS * struck.marks.wounds
-		if player.hull.has_blood_price():
-			out *= Upgrades.BLOOD_BONUS
 		if struck.marks.is_melting():
 			out *= Upgrades.MELT_BONUS
+	if player.blood.is_on:
+		out *= BloodPrice.BONUS
+	if player.run_up.is_on:
+		out *= RunUp.BONUS
 	if player.dash.is_drawn:
 		out *= Upgrades.DRAW_DAMAGE
 	if player.has_upgrade(&"rubber_hull") > 0:
@@ -158,7 +168,7 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 
 ## The dash meets a ship.
 func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
-	if enemy.blocks_ram(to_enemy):
+	if enemy.blocks_ram(to_enemy) and not player.run_up.is_on:
 		player.contacts.shield_bounce(enemy, to_enemy, contact)
 		return
 	var bonus := enemy.ram_damage_multiplier(to_enemy)
@@ -178,14 +188,12 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	var push_dir := (side.normalized() * 0.75 + dir * 0.5).normalized()
 	_plant_limpet(enemy)
 	var force := knockback * lerpf(0.6, 1.0, strength)
-	if full and player.has_upgrade(&"heavy_prow") > 0:
-		force *= Upgrades.HEAVY_PERFECT
 	if player.has_upgrade(&"rubber_hull") > 0:
 		force *= Upgrades.RUBBER_THROW
 	_pierced += 1
 	if player.has_upgrade(&"skewer") > 0:
 		player.dash.extend(Upgrades.SKEWER_REACH)
-	var aimed := push_dir if is_aimed else Vector3.ZERO
+	var aimed := push_dir if is_aimed else dir   # a ship hit dead center goes on ahead
 	if player.breath.is_on():
 		player.breath.keep(enemy, dealt * HELD_BONUS, push_dir * force, full, bonus, aimed)
 	else:
@@ -208,6 +216,7 @@ func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, a
 	_wound(enemy, full)
 	_flash_over(enemy)
 	_landed(contact if contact != Vector3.INF else at, shown, full, bonus, killed, at)
+	_fire_magazine(enemy, full)
 	if full:
 		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
 			enemy.throwing.stagger(1.5)
@@ -218,8 +227,8 @@ func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, a
 func _strength_on(enemy: Enemy) -> float:
 	var lateral := Geo.lateral(Geo.to(player.global_position, enemy.global_position), player.dash.direction)
 	var strength := player.strength.along(player.dash.progress_at(enemy.global_position)) * player.strength.across(lateral)
-	if enemy.is_flying() or _sure.has(enemy.get_instance_id()):
-		strength = 1.0   # it shows the blue light, so any dash at it is a perfect one
+	if _shines(enemy) or _sure.has(enemy.get_instance_id()):
+		strength = 1.0
 		player.count("juggles")
 	if player.dash.is_slung:
 		strength = 1.0   # a web makes it land perfectly
@@ -248,8 +257,13 @@ func _flash_over(enemy: Enemy) -> void:
 func _perfect(struck: Enemy) -> void:
 	if player.has_upgrade(&"firebrand") > 0:
 		struck.marks.ignite()
-	player.magazine.fire_at(struck)
 	player.backdraft.perfect_hit()
+
+
+## Magazine: a perfect hit fires the shots, on level II any hit.
+func _fire_magazine(struck: Enemy, full: bool) -> void:
+	if full or player.has_upgrade(&"magazine") >= 2:
+		player.magazine.fire_at(struck)
 
 
 ## How many crashes a ship thrown by Ricochet causes in a row.

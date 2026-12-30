@@ -25,15 +25,15 @@ func _ready() -> void:
 
 
 func is_invulnerable() -> bool:
-	return player.is_dashing or (player.is_boosting and not player.thrusters.is_ramming()) or player.clock < _safe_until
+	return player.is_dashing or player.is_boosting or player.clock < _safe_until
 
 
 func make_safe(duration: float) -> void:
 	_safe_until = maxf(_safe_until, player.clock + duration)
 
 
-## `by`: what the damage counts as in the playtest numbers.
-func take_damage(amount: float, at: Vector3, by: String = "other") -> void:
+## `by`: what the damage counts as in the playtest numbers. `from`: the ship that did it, if one did.
+func take_damage(amount: float, at: Vector3, by: String = "other", from: Enemy = null) -> void:
 	if player.is_dead or is_invulnerable():
 		return
 	if is_sparring:
@@ -48,6 +48,8 @@ func take_damage(amount: float, at: Vector3, by: String = "other") -> void:
 	player.stats.damage_taken += amount
 	_safe_until = player.clock + hurt_invulnerability
 	player.reclaim.hull_lost(amount)
+	player.grudge.hurt_by(from)
+	_answer_loss(amount, at)
 	changed.emit()
 	player.look.hurt(at, amount)
 	if health > 0.0:
@@ -60,13 +62,13 @@ func take_damage(amount: float, at: Vector3, by: String = "other") -> void:
 
 
 ## An enemy shot. Iron Prow takes most of it if it flies at the front of the ship.
-func take_shot(amount: float, at: Vector3, way: Vector3) -> void:
+func take_shot(amount: float, at: Vector3, way: Vector3, from: Enemy = null) -> void:
 	if player.has_upgrade(&"iron_prow") > 0 and not is_invulnerable() \
 			and player.get_forward().dot(-Geo.flat(way).normalized()) >= cos(deg_to_rad(PROW_ANGLE)):
 		amount *= Upgrades.IRON_PROW_SHARE
 		player.count("prow_blocks")
 		player.look.prow_blocked()
-	take_damage(amount, at)
+	take_damage(amount, at, "other", from)
 
 
 # --- Last Stand -----------------------------------------------------------------------------
@@ -96,12 +98,14 @@ func grow(amount: float) -> void:
 	heal(amount)
 
 
-## Hull loss from events (not combat): ignores invulnerability and never kills.
+## Hull given up on purpose (Blood Price): ignores invulnerability and never kills. Reclaim cannot win
+## it back.
 func lose(amount: float) -> void:
 	if player.is_dead:
 		return
 	health = maxf(health - amount, 1.0)
 	player.stats.damage_taken += amount
+	_answer_loss(amount, player.global_position)
 	changed.emit()
 
 
@@ -112,6 +116,7 @@ func shrink(amount: float) -> void:
 	changed.emit()
 
 
-## Blood Price: a badly damaged ship hits harder.
-func has_blood_price() -> bool:
-	return player.has_upgrade(&"blood_price") > 0 and health < max_health * Upgrades.BLOOD_AT
+## What cards make of hull that is gone, however it was lost.
+func _answer_loss(amount: float, at: Vector3) -> void:
+	player.leak.hull_lost()
+	player.plating.hull_lost(amount, at)

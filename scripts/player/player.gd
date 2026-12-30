@@ -3,15 +3,15 @@ extends CharacterBody3D
 ## The player's wedge warship: a body that reads the buttons and drives its parts, one node each.
 ##  Aim          where the player points
 ##  Flight       cruising, turning, staying inside the arena
-##  DashEnergy   the charges, and every way to win some back
+##  DashEnergy   the pips, and every way to win some back
 ##  Dash         the dash itself; DashStrength says how hard it lands, DashHits what it hits,
 ##               DashThings what it does to shots, mines and rocks
-##  Thrusters    the sidestep, with Follow-Up and Ramjet
+##  Thrusters    the sidestep, with Follow-Up; RunUp the dash right after it
 ##  Tether       being hooked by a tether ship
 ##  Core         what can be hit: a small circle that does not turn with the prow
 ##  Contacts     touching a ship outside of a dash
 ##  Hull         health, Iron Prow, Last Stand; ScrapArmor holds the plates, Reclaim what can be
-##               won back
+##               won back, BloodPrice pays for dashes; Grudge, FuelLeak and TornPlating answer a hit
 ##  WreckingBall the ship carried on the prow
 ##  Reflexes     what a kill or a close call sets off
 ##  Weapons      blasts, fire and the stolen bolt
@@ -77,6 +77,11 @@ var _normal_mask: int = 0
 @onready var backdraft: Backdraft = $Backdraft
 @onready var long_body: LongBody = $LongBody
 @onready var tripwires: Tripwires = $Tripwires
+@onready var run_up: RunUp = $RunUp
+@onready var blood: BloodPrice = $BloodPrice
+@onready var grudge: Grudge = $Grudge
+@onready var leak: FuelLeak = $FuelLeak
+@onready var plating: TornPlating = $TornPlating
 @onready var look: PlayerLook = $Look
 @onready var passes: PassWatch = $PassWatch
 @onready var abilities: AbilityStates = $AbilityStates
@@ -136,6 +141,7 @@ func _physics_process(delta: float) -> void:
 	if is_dashing or is_boosting:
 		magazine.catch_shots()
 		turncoat.turn_shots()
+		leak.sweep()
 	contacts.handle(pre_velocity)
 	look.update()
 	gear.tick(delta)
@@ -146,6 +152,8 @@ func _physics_process(delta: float) -> void:
 	phantom.tick(delta)
 	dash_row.tick(delta)
 	tripwires.tick(delta)
+	run_up.tick(delta)
+	leak.tick(delta)
 
 
 func _read_buttons() -> void:
@@ -187,8 +195,9 @@ func is_tethered() -> bool:
 	return tether.is_held()
 
 
-func take_damage(amount: float, at: Vector3) -> void:
-	hull.take_damage(amount, at)
+## `from`: the ship that did it, if one did.
+func take_damage(amount: float, at: Vector3, from: Enemy = null) -> void:
+	hull.take_damage(amount, at, "other", from)
 
 
 ## External shove, e.g. a mine blast. Ignored mid-dash so dashes stay reliable.

@@ -506,7 +506,7 @@ func _tear(i: int) -> void:
 	var lies := pos + way * 4.0
 	while covers(lies, 1.5) and lies.length() < Game.ARENA_RADIUS:
 		lies += way
-	Wreck.leave(self, parts.list[i].nodes, pos, lies.limit_length(Game.ARENA_RADIUS - 2.0), 1.4, Wreck.BOSS_LIFE)
+	Wreck.leave(parts.list[i].nodes, pos, lies.limit_length(Game.ARENA_RADIUS - 2.0), 1.4, Wreck.BOSS_LIFE)
 	if phase < stages().size() - 1 or parts_left(stages()[phase]) > 0:
 		armor.break_off(parts.list[i].nodes)
 	Sound.play(&"tear", pos)

@@ -222,6 +222,8 @@ func current_look() -> StringName:
 		return &"thrown"
 	if is_flying():
 		return &"dash_now"
+	if _is_begrudged():
+		return &"dash_ready"
 	if limpet.is_planted():
 		return &"armed"
 	if marks.is_doomed():
@@ -241,6 +243,12 @@ func current_look() -> StringName:
 	if Game.is_focused():
 		return &"slowed"
 	return &"" if traits.is_spent() else veteran
+
+
+## Grudge: it hurt the player last, and any dash hit on it is perfect.
+func _is_begrudged() -> bool:
+	var player := Game.player as Player
+	return is_instance_valid(player) and player.grudge.is_on(self)
 
 
 # --- State ------------------------------------------------------------------------------------
@@ -349,7 +357,7 @@ func explode() -> void:
 	Fx.shockwave(self, global_position, 5.0, 6.0, self)
 	traits.exploded()
 	if max_health > TINY_HULL and not is_huge():
-		Wreck.leave(self, [visual], global_position, global_position, hit_radius(), Wreck.SHIP_LIFE)
+		Wreck.leave([visual], global_position, global_position, hit_radius(), Wreck.SHIP_LIFE)
 	limpet.go_off()
 	var player := Game.player as Player
 	if blast_on_explode > 0.0 and is_instance_valid(player):

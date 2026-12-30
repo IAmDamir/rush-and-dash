@@ -202,13 +202,6 @@ func thrust_started() -> void:
 	Fx.burst(player, player.global_position - player.thrusters.direction * 1.2, Color(0.7, 0.9, 1.0), 10, 8.0, 0.12)
 
 
-## Ramjet: this moment counts as another thrust.
-func ramjet_pulse() -> void:
-	Sound.play(&"thrust", null, -5.0, 1.25)
-	Fx.ring(player, player.global_position, StateLook.tint(&"ramming"), 3.0, 0.2)
-	Fx.warp(player.global_position, 3.0, 0.8, 0.25)
-
-
 func thrust_afterimage(delta: float) -> void:
 	_ghost_wait -= delta
 	if _ghost_wait <= 0.0:
@@ -270,12 +263,12 @@ func _current_state() -> StringName:
 		return &"hooked"
 	if player.weapons.bolt_left > 0.0:
 		return _blink(&"charged", player.weapons.bolt_left, AbilityStates.ENDING)
-	if player.thrusters.is_ramming():
-		return &"ramming"
 	if player.is_dashing and player.dash.is_drawn:
 		return &"drawn"
 	if player.full_draw.is_braking() and not player.full_draw.is_spent():
 		return &"drawn" if player.full_draw.is_on_beat() else &"drawing"
+	if player.run_up.is_ready():
+		return &"run_up"
 	if player.dash_row.is_on():
 		return &"dash_row"
 	if player.backdraft.is_ready():
@@ -284,7 +277,9 @@ func _current_state() -> StringName:
 		return _blink(&"timeless", Game.focus_left(), AbilityStates.ENDING_SHORT)
 	if player.hull.health <= player.hull.max_health * 0.25:
 		return &"failing"
-	if player.hull.has_blood_price():
+	if player.leak.left > 0.0:
+		return _blink(&"burning", player.leak.left, AbilityStates.ENDING)
+	if player.blood.is_next():
 		return &"bloodied"
 	if player.reflexes.adrenaline >= 3.0:
 		return _blink(&"haste", player.reflexes.adrenaline_left, AbilityStates.ENDING)

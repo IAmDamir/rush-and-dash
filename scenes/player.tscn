@@ -1,4 +1,4 @@
-[gd_scene load_steps=30 format=3]
+[gd_scene load_steps=39 format=3]
 
 [ext_resource type="Script" path="res://scripts/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scripts/player/player_aim.gd" id="2_player_aim"]
@@ -33,6 +33,11 @@
 [ext_resource type="Script" path="res://scripts/player/backdraft.gd" id="32_backdraft"]
 [ext_resource type="Script" path="res://scripts/player/long_body.gd" id="33_long_body"]
 [ext_resource type="Script" path="res://scripts/player/tripwires.gd" id="34_tripwires"]
+[ext_resource type="Script" path="res://scripts/player/run_up.gd" id="35_run_up"]
+[ext_resource type="Script" path="res://scripts/player/blood_price.gd" id="36_blood_price"]
+[ext_resource type="Script" path="res://scripts/player/grudge.gd" id="37_grudge"]
+[ext_resource type="Script" path="res://scripts/player/fuel_leak.gd" id="38_fuel_leak"]
+[ext_resource type="Script" path="res://scripts/player/torn_plating.gd" id="39_torn_plating"]
 
 [node name="Player" type="CharacterBody3D"]
 collision_layer = 2
@@ -139,3 +144,18 @@ script = ExtResource("33_long_body")
 
 [node name="Tripwires" type="Node" parent="."]
 script = ExtResource("34_tripwires")
+
+[node name="RunUp" type="Node" parent="."]
+script = ExtResource("35_run_up")
+
+[node name="BloodPrice" type="Node" parent="."]
+script = ExtResource("36_blood_price")
+
+[node name="Grudge" type="Node" parent="."]
+script = ExtResource("37_grudge")
+
+[node name="FuelLeak" type="Node" parent="."]
+script = ExtResource("38_fuel_leak")
+
+[node name="TornPlating" type="Node" parent="."]
+script = ExtResource("39_torn_plating")

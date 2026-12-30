@@ -54,7 +54,7 @@ const LOOKS := {
 	&"drawing": {"tint": Color(0.88, 0.96, 1.0), "base": 0.1, "rim": 0.7, "pulse": 0.0, "bands": 0.4, "floor": 0.2},
 	&"drawn": {"tint": Color(0.95, 1.0, 1.0), "base": 0.7, "rim": 1.2, "pulse": 0.0, "bands": 0.0, "floor": 0.7},
 	&"bloodied": {"tint": Color(1.0, 0.2, 0.3), "base": 0.16, "rim": 0.9, "pulse": 5.0, "bands": 0.5, "floor": 0.3},
-	&"ramming": {"tint": Color(1.0, 0.5, 0.12), "base": 0.4, "rim": 1.0, "pulse": 22.0, "bands": 0.6, "floor": 0.5},
+	&"run_up": {"tint": Color(1.0, 0.5, 0.12), "base": 0.4, "rim": 1.0, "pulse": 22.0, "bands": 0.6, "floor": 0.5},
 	&"dash_row": {"tint": Color(1.0, 0.68, 0.9), "base": 0.4, "rim": 1.0, "pulse": 0.0, "bands": 0.6, "floor": 0.4},
 	&"backdraft": {"tint": Color(1.0, 0.5, 0.16), "base": 0.3, "rim": 0.9, "pulse": 6.0, "bands": 0.8, "floor": 0.42},
 	&"haste": {"tint": Color(1.0, 0.4, 0.85), "base": 0.2, "rim": 0.6, "pulse": 8.0, "bands": 0.3, "floor": 0.16},

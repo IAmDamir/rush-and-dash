@@ -233,11 +233,23 @@ func _draw() -> void:
 		&"flashover":         # a flame bursts
 			_fill(_around(0.5, 0.5, 0.5, 8, UP, 0.32), soft)
 			_shape([0.5, 0.16, 0.66, 0.42, 0.7, 0.6, 0.6, 0.76, 0.4, 0.76, 0.3, 0.6, 0.38, 0.44, 0.46, 0.48])
-		&"ramjet":            # a ship on fire all around
-			_ship(0.5, 0.34, 0.3)
-			_shape([0.3, 0.62, 0.5, 0.56, 0.7, 0.62, 0.6, 0.82, 0.5, 1.0, 0.4, 0.82])
-			_line([0.2, 0.06, 0.04, 0.6], soft)
-			_line([0.8, 0.06, 0.96, 0.6], soft)
+		&"run_up":            # a sidestep, then straight through a wall
+			_line([0.04, 0.92, 0.46, 0.92, 0.46, 0.66], soft)
+			_ship(0.46, 0.42, 0.26)
+			_line([0.06, 0.2, 0.28, 0.12], tint, 0.1)
+			_line([0.94, 0.2, 0.68, 0.12], tint, 0.1)
+		&"grudge":            # an eye on one ship
+			_arc(0.5, 0.86, 0.62, -140.0, -40.0)
+			_arc(0.5, 0.14, 0.62, 40.0, 140.0)
+			_fill(_around(0.5, 0.5, 0.19, 6))
+		&"torn_plating":      # a plate breaks off the ship
+			_ship(0.32, 0.56, 0.34)
+			_line([0.6, 0.12, 0.52, 0.34, 0.66, 0.5, 0.56, 0.72], soft, 0.06)
+			_shape([0.74, 0.24, 0.98, 0.34, 0.9, 0.74, 0.7, 0.6])
+		&"fuel_leak":         # a burning drop falls from the ship
+			_ship(0.5, 0.24, 0.24)
+			_shape([0.5, 0.44, 0.7, 0.72, 0.66, 0.9, 0.5, 0.99, 0.34, 0.9, 0.3, 0.72])
+			_shape([0.5, 0.68, 0.58, 0.84, 0.5, 0.91, 0.42, 0.84], HOLE)
 		&"long_nozzles":      # a nozzle and a long flame
 			_shape([0.32, 0.02, 0.68, 0.02, 0.82, 0.34, 0.18, 0.34])
 			_shape([0.32, 0.42, 0.68, 0.42, 0.5, 1.0], soft)
@@ -350,6 +362,21 @@ func _draw() -> void:
 				heart.append(_at(0.5 + 0.029 * 16.0 * pow(sin(a), 3.0),
 					0.46 - 0.029 * (13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a))))
 			_fill(heart)
+		# The corners and numbers of a card
+		&"range":             # from here to there
+			_line([0.06, 0.5, 0.94, 0.5], tint, 0.1)
+			_line([0.28, 0.26, 0.06, 0.5, 0.28, 0.74], tint, 0.1)
+			_line([0.72, 0.26, 0.94, 0.5, 0.72, 0.74], tint, 0.1)
+		&"time":
+			_arc(0.5, 0.5, 0.42, 0.0, 360.0, tint, 0.1)
+			_line([0.5, 0.24, 0.5, 0.5, 0.7, 0.6], tint, 0.1)
+		&"stacks":
+			for y: float in [0.72, 0.5, 0.28]:
+				_line([0.08, y, 0.5, y + 0.2, 0.92, y], tint, 0.1)
+		&"rarity":
+			_shape([0.5, 0.06, 0.88, 0.5, 0.5, 0.94, 0.12, 0.5])
+		&"pip":               # a piece of the energy arc
+			_shape([0.34, 0.1, 0.62, 0.04, 0.72, 0.5, 0.62, 0.96, 0.34, 0.9, 0.42, 0.5])
 		# States that are not an upgrade
 		&"charged":           # a stolen bolt
 			_shape([0.62, 0.0, 0.2, 0.56, 0.46, 0.56, 0.36, 1.0, 0.8, 0.4, 0.53, 0.4])

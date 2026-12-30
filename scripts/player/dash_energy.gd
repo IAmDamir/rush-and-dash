@@ -39,11 +39,12 @@ func has(amount: float) -> bool:
 
 ## What a dash started now costs.
 func dash_cost() -> float:
-	return maxf(player.dash_row.cost(), LEAST)
+	return maxf(player.dash_row.cost() - (RunUp.DISCOUNT if player.run_up.is_ready() else 0.0), LEAST)
 
 
+## With Blood Price, hull pays when the energy does not.
 func can_dash() -> bool:
-	return has(dash_cost())
+	return has(dash_cost()) or player.blood.can_pay()
 
 
 func is_refilling() -> bool:

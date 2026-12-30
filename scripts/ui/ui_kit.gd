@@ -22,13 +22,13 @@ const HULL := Color(0.5, 1.0, 0.62)
 const ENEMY := Color(1.0, 0.52, 0.42)
 const KEYWORDS := [
 	["perfect(?: dash)?(?: hits?)?", PERFECT, true],
-	["dash charges?|charges refill|refills?|dash(?:es|ed|ing)?", DASH, false],
+	["energy|refills?|dash(?:es|ed|ing)?", DASH, false],
 	["thrust(?:s|ing|ers?)?", THRUST, false],
 	["kills?|chain|(?:half|your own) speed|slow(?:s|ed)? time|time slows|slows time", CHAIN, false],
 	["crash(?:es|ed)?|thrown|throw|hull|repairs?|stuns?", HULL, false],
-	["enemy shots?|shots?|burns|on fire|(?:trail of|the) fire", ENEMY, false],
+	["enemy shots?|shots?|burns|on fire|ablaze|(?:trail of|the) fire", ENEMY, false],
 ]
-const NUMBERS := "(?<![A-Za-z])[+-]?\\d+(?:[./]\\d+)?(?:%|th\\b| of (?:a|its) charge| more charge| s\\b| m\\b| hull\\b| damage\\b| scrap\\b)?"
+const NUMBERS := "(?<![A-Za-z])[+-]?\\d+(?:[./]\\d+)?(?:%|th\\b|rd\\b| pips?\\b| s\\b| m\\b| hull\\b| damage\\b| scrap\\b)?"
 
 static var _numbers: RegEx
 static var _words: RegEx

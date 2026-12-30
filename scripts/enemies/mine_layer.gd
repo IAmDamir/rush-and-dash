@@ -70,4 +70,5 @@ func _drop_mine() -> void:
 	get_tree().current_scene.add_child(mine)
 	mine.global_position = global_position + global_basis.z * (hull_radius * 1.6)
 	mine.global_position.y = 0.0
+	mine.layer = self
 	_mines.append(mine)

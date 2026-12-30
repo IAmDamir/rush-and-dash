@@ -20,7 +20,6 @@ var is_slung: bool = false        ## it went through a sling web
 var is_blink: bool = false        ## through a part of an open boss
 var is_drawn: bool = false        ## Full Draw: let go at the right moment
 
-var _paid: float = DashEnergy.DASH   ## pips
 var _left: float = 0.0
 var _speed_now: float = 44.0
 var _start_tip: Vector3 = Vector3.ZERO
@@ -30,14 +29,19 @@ var _haste: float = 1.0
 
 
 func try_start(drawn: bool = false) -> void:
-	if player.energy.can_dash():
-		_paid = player.energy.dash_cost()
-		player.dash_row.dash_started()
-		player.energy.spend_dash(_paid)
-		is_drawn = drawn
-		_start()
-	else:
+	if not player.energy.can_dash():
 		player.energy.deny()
+		return
+	var in_hull := player.blood.is_next()
+	# What hull pays for has no energy to give back.
+	player.energy.spend_dash(0.0 if in_hull else player.energy.dash_cost())
+	if in_hull:
+		player.blood.pay()
+	player.blood.dash_started(in_hull)
+	player.dash_row.dash_started()
+	player.run_up.dash_started()
+	is_drawn = drawn
+	_start()
 
 
 func _start() -> void:

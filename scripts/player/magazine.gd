@@ -1,13 +1,11 @@
 class_name Magazine
 extends PlayerPart
 ## Magazine upgrade: enemy shots the ship thrusts or dashes through are caught and circle it. The
-## next perfect hit fires them into the ship that was hit, and what that ship does not need flies
+## next perfect hit (on level II any hit) fires them into the ship that was hit, and what that ship does not need flies
 ## on to the nearest others.
 
 const MOST := 8
-const MOST_II := 12
 const REACH := 0.9            ## caught this far outside of the hull
-const REACH_II := 1.6
 const RANGE := 22.0           ## how far spare shots look for another ship
 const SPEED := 60.0
 const ORBIT := 2.5
@@ -18,18 +16,13 @@ var held: int = 0
 var _orbs: Array[MeshInstance3D] = []
 
 
-func most() -> int:
-	return MOST_II if player.has_upgrade(&"magazine") >= 2 else MOST
-
-
 ## Called while the ship thrusts or dashes.
 func catch_shots() -> void:
-	var level := player.has_upgrade(&"magazine")
-	if level == 0:
+	if player.has_upgrade(&"magazine") == 0:
 		return
-	var reach := player.hull_width * 0.5 + (REACH_II if level >= 2 else REACH)
+	var reach := player.hull_width * 0.5 + REACH
 	for n in get_tree().get_nodes_in_group("enemy_bullets"):
-		if held >= most():
+		if held >= MOST:
 			return
 		var b := n as EnemyBullet
 		if b != null and not b.is_queued_for_deletion() and Geo.to(player.global_position, b.global_position).length() < reach:
@@ -47,7 +40,7 @@ func _catch(b: EnemyBullet) -> void:
 	Fx.warp(at, 2.4, 0.8, 0.25)
 
 
-## A perfect hit on `struck`.
+## A dash hit `struck`.
 func fire_at(struck: Enemy) -> void:
 	if held == 0:
 		return

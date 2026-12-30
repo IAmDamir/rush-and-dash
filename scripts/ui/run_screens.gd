@@ -9,12 +9,13 @@ signal closed
 const TEXT := UiKit.TEXT
 const DIM := UiKit.DIM
 const RARE := UiKit.GOLD
-const CARD := Vector2(246, 332)
+const CARD := Vector2(246, 364)
 
 var is_open: bool = false
 var _root: Control
 var _auto: Callable = Callable()
 var _restart: Callable = Callable()
+var _details: bool = false          ## the cards show their fine print
 
 
 func _ready() -> void:
@@ -27,6 +28,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_open and _restart.is_valid() and event.is_action_pressed("restart"):
 		get_viewport().set_input_as_handled()
 		_restart.call()
+	elif is_open and event is InputEventKey and event.is_pressed() and not event.is_echo() \
+			and (event as InputEventKey).physical_keycode == KEY_F and not _faces(true).is_empty():
+		get_viewport().set_input_as_handled()
+		_flip()
 
 
 # --- Shared ---------------------------------------------------------------------
@@ -110,45 +115,137 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 	return b
 
 
-## An upgrade in full: type, name, the main number, everything it does, and what it changes
-## about this ship. Nothing is hidden behind pointing at it.
+## An upgrade. Every kind of fact has its own place: range, time, stacks and rarity in the corners,
+## what it does in the middle, its numbers below. The fine print and what it changes about this ship
+## take the middle's place in the details view.
 func _upgrade_card(id: StringName, player: Player, price: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
 	var color: Color = Upgrades.TYPE_COLORS[inf.type]
 	var b := _card("", "", "", color, CARD, on_press, enabled)
 	var v := b.get_child(0) as VBoxContainer
-	var top := HBoxContainer.new()
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_theme_constant_override("separation", 8)
-	top.add_child(Icon.upgrade(id, 42.0, enabled))
-	top.add_child(UiKit.label(Upgrades.TYPE_NAMES[inf.type], 14, color if enabled else DIM))
-	var origin := Encounters.trophy_from(id) if Upgrades.source(id) == "boss" else Upgrades.source(id).to_upper()
-	var tag := UiKit.label(origin if origin != "" else "RARE" if inf.rarity == "rare" else "", 14, RARE if enabled else DIM)
-	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	top.add_child(tag)
-	v.add_child(top)
+	v.add_child(_corners(_corner(&"range", Upgrades.text(id, "range", player.upgrades), TEXT, enabled),
+		Icon.upgrade(id, 46.0, enabled), _corner(&"time", Upgrades.text(id, "time", player.upgrades), TEXT, enabled, true)))
+	v.add_child(UiKit.label(Upgrades.TYPE_NAMES[inf.type], 13, color if enabled else DIM, true))
 	var card_name := Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1)
-	var name_l := UiKit.label(card_name, 22 if card_name.length() <= 14 else 19, Color.WHITE if enabled else DIM)
+	var name_l := UiKit.label(card_name, 22 if card_name.length() <= 14 else 19, Color.WHITE if enabled else DIM, true)
 	name_l.add_theme_font_override("font", UiKit.TITLE_FONT)
 	v.add_child(name_l)
-	v.add_child(UiKit.label(Upgrades.stat(id, player.upgrades), 18, color if enabled else DIM))
-	var text := UiKit.card_text(Upgrades.describe(id, player.upgrades), 15, enabled)
-	text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(text)
+	v.add_child(_face(_front(id, player, color, enabled), false))
+	v.add_child(_face(_back(id, player, enabled), true))
+	var is_rare: bool = inf.rarity == "rare"
+	v.add_child(_corners(_corner(&"stacks", Upgrades.text(id, "stacks", player.upgrades), TEXT, enabled),
+		UiKit.label(price, 17, RARE if enabled else DIM), _corner(&"rarity", str(inf.rarity).capitalize(), RARE if is_rare else DIM, enabled, true)))
+	return b
+
+
+## One side of a card's middle: what it does, or its fine print.
+func _face(face: VBoxContainer, is_back: bool) -> VBoxContainer:
+	face.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.add_theme_constant_override("separation", 8)
+	face.add_to_group("card_backs" if is_back else "card_fronts")
+	face.visible = is_back == _details
+	return face
+
+
+func _front(id: StringName, player: Player, color: Color, enabled: bool) -> VBoxContainer:
+	var face := VBoxContainer.new()
+	face.add_child(_paragraph(Upgrades.text(id, "desc", player.upgrades), enabled))
+	var stat := Upgrades.text(id, "stat", player.upgrades)
+	if stat == "":
+		return face
+	var label := UiKit.label(stat, 16, color if enabled else DIM, true)
+	if not "pip" in stat:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		face.add_child(label)
+		return face
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(Icon.make(&"pip", 18.0, UiKit.DASH if enabled else DIM))
+	row.add_child(label)
+	face.add_child(row)
+	return face
+
+
+func _back(id: StringName, player: Player, enabled: bool) -> VBoxContainer:
+	var face := VBoxContainer.new()
+	var more := Upgrades.text(id, "more", player.upgrades)
 	var change := Upgrades.change(id, player)
+	if more != "":
+		face.add_child(_paragraph(more, enabled))
 	if not change.is_empty():
+		face.add_child(UiKit.label(change[0], 14, DIM, true))
 		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_theme_constant_override("separation", 6)
-		row.add_child(UiKit.label(change[0], 14, DIM))
-		row.add_child(UiKit.label(change[1], 15, TEXT if enabled else DIM))
-		row.add_child(UiKit.label(">", 15, DIM))
-		row.add_child(UiKit.label(change[2], 15, UiKit.GOOD if enabled else DIM))
-		v.add_child(row)
-	if price != "":
-		v.add_child(UiKit.label(price, 17, RARE if enabled else DIM))
-	return b
+		row.add_child(UiKit.label(change[1], 16, TEXT if enabled else DIM))
+		row.add_child(UiKit.label(">", 16, DIM))
+		row.add_child(UiKit.label(change[2], 16, UiKit.GOOD if enabled else DIM))
+		face.add_child(row)
+	if face.get_child_count() == 0:
+		face.add_child(UiKit.label("No more details", 15, DIM, true))
+	return face
+
+
+func _paragraph(text: String, enabled: bool) -> RichTextLabel:
+	var l := UiKit.card_text(text, 16, enabled)
+	l.text = "[center]%s[/center]" % l.text
+	return l
+
+
+## A small icon and a short fact, or nothing at all.
+func _corner(icon: StringName, text: String, color: Color, enabled: bool, is_right: bool = false) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 4)
+	if text == "":
+		return row
+	row.add_child(Icon.make(icon, 15.0, color if enabled else DIM))
+	row.add_child(UiKit.label(text, 14, color if enabled else DIM))
+	row.alignment = BoxContainer.ALIGNMENT_END if is_right else BoxContainer.ALIGNMENT_BEGIN
+	return row
+
+
+## Two corners of a card with something between them, which stays in the middle of the card.
+func _corners(left: Control, middle: Control, right: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 0)
+	for side: Control in [left, right]:
+		side.custom_minimum_size.x = 80.0
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(left)
+	row.add_child(middle)
+	row.add_child(right)
+	return row
+
+
+func _faces(backs: bool) -> Array[Node]:
+	return get_tree().get_nodes_in_group("card_backs" if backs else "card_fronts") if is_inside_tree() else []
+
+
+## Turns all cards over, and back.
+func _flip() -> void:
+	_details = not _details
+	Sound.play(&"click")
+	for is_back: bool in [false, true]:
+		for face in _faces(is_back):
+			(face as Control).visible = is_back == _details
+
+
+## The buttons under a row of cards: the fine print, then the screen's own.
+func _buttons(own: Array[Button]) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	var details := UiKit.button("Details  (F)", _flip, DIM, 16)
+	row.add_child(details)
+	for b in own:
+		row.add_child(b)
+	return row
 
 
 ## Every upgrade owned, as small named chips. Pointing at one says what it does.
@@ -268,7 +365,7 @@ func _prize_row(id: StringName, how: String, player: Player) -> VBoxContainer:
 	row.add_child(Icon.upgrade(id, 26.0))
 	row.add_child(UiKit.label(Upgrades.name_of(id, int(player.upgrades.get(id, 0)) + 1), 17, Upgrades.TYPE_COLORS[Upgrades.type_of(id)]))
 	column.add_child(row)
-	column.add_child(UiKit.rich(Upgrades.describe(id, player.upgrades), 15, DIM, RARE, true))
+	column.add_child(UiKit.rich(Upgrades.text(id, "desc", player.upgrades), 15, DIM, RARE, true))
 	return column
 
 
@@ -352,9 +449,9 @@ func show_reward(title: String, subtitle: String, choices: Array[StringName], pl
 		if first == null:
 			first = b
 	box.add_child(_build_chips(player))
-	box.add_child(_centered(UiKit.button("Skip  (+%d scrap)" % skip_scrap, func() -> void:
+	box.add_child(_buttons([UiKit.button("Skip  (+%d scrap)" % skip_scrap, func() -> void:
 		close()
-		on_done.call(&""), DIM, 16)))
+		on_done.call(&""), DIM, 16)]))
 	if first != null:
 		first.grab_focus.call_deferred()
 	_auto = func() -> void:
@@ -403,7 +500,7 @@ func show_shop(state: RunState, player: Player, offers: Array[StringName], on_do
 	var leave := UiKit.button("Leave", func() -> void:
 		close()
 		on_done.call())
-	box.add_child(_centered(leave))
+	box.add_child(_buttons([leave]))
 	leave.grab_focus.call_deferred()
 	_auto = func() -> void:
 		for id in offers:
@@ -486,7 +583,7 @@ func _show_overhaul(player: Player, cards: Array[StringName], on_done: Callable)
 			close()
 			on_done.call()))
 	var back := UiKit.button("Back", func() -> void: _show_dock(player, cards, on_done))
-	box.add_child(_centered(back))
+	box.add_child(_buttons([back]))
 	(row.get_child(0) as Button).grab_focus.call_deferred()
 
 
@@ -502,7 +599,7 @@ func show_prize(title: String, id: StringName, player: Player, on_done: Callable
 	var card := _upgrade_card(id, player, "", take)
 	box.add_child(_centered(card))
 	box.add_child(_build_chips(player))
-	box.add_child(_centered(UiKit.button("Install", take)))
+	box.add_child(_buttons([UiKit.button("Install", take)]))
 	card.grab_focus.call_deferred()
 	_auto = take
 

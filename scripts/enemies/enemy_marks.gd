@@ -32,12 +32,12 @@ func is_haunted() -> bool:
 
 # --- Fire -----------------------------------------------------------------------------------
 
-## Sets the ship on fire, or keeps the fire going.
-func ignite() -> void:
+## Sets the ship on fire, or keeps the fire going. A boss burns longer, unless `duration` says how long.
+func ignite(duration: float = 0.0) -> void:
 	if ship.is_dead:
 		return
 	var was_burning := _fire_left > 0.0
-	_fire_left = BOSS_FIRE_TIME if ship.is_huge() else FIRE_TIME
+	_fire_left = maxf(_fire_left, duration if duration > 0.0 else BOSS_FIRE_TIME if ship.is_huge() else FIRE_TIME)
 	if was_burning:
 		return
 	_fire_wait = 0.0

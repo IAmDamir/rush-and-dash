@@ -122,6 +122,8 @@ func dash_ended() -> void:
 ## The dash itself destroyed `enemy`. `thrown`: its wreck flies on into another ship.
 func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 	player.stats.dash_kills += 1
+	if not enemy is Drone:
+		player.blood.win_back()
 	_bullet_time = _bullet_time or (perfect and not enemy is Drone)
 	if player.has_upgrade(&"chain_reaction") > 0:
 		if thrown:
