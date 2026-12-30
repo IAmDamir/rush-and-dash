@@ -16,6 +16,8 @@ const BOSS_PATHS := {
 	Encounters.Kind.WYRM: "res://data/enemies/wyrm.tres",
 	Encounters.Kind.LODESTONE: "res://data/enemies/lodestone.tres",
 }
+const BOSS_HULL := 20.0        ## the ship grows with every sector boss
+const BOSS_SCRAP := 30
 const TEST_WAVES := "res://data/waves/test_arena.tres"
 
 @export var sector_heal: float = 0.5  ## share of max hull repaired after a sector boss
@@ -92,6 +94,8 @@ func _start_run(options: RunOptions) -> void:
 	for id in options.upgrades:
 		if Upgrades.CATALOGUE.has(StringName(id)):
 			Upgrades.apply(_player, StringName(id))
+	for sector in options.start_sector - 1:
+		_grow_ship(Encounters.BOSSES[sector][0])
 	_hud.set_run_info(Game.run)
 	_choose_next.call_deferred()
 
@@ -324,20 +328,44 @@ func _give_prize(title: String, prize: StringName, levels: int, flawless: bool) 
 
 # --- The end of a sector, the end of a run ----------------------------------------------
 
-## A sector boss is down: repairs, a rare upgrade, then the jump to the next sector.
+## A sector boss is down: repairs, a bigger ship, the boss's own card and a rare one, then the jump to
+## the next sector. A ship that has the boss's card already gets a second rare one.
 func _sector_cleared() -> void:
 	var run := Game.run
 	var repaired := roundi(minf(_player.hull.max_health * sector_heal, _player.hull.max_health - _player.hull.health))
 	_player.hull.heal(_player.hull.max_health * sector_heal)
-	run.add_scrap(30)
-	_screens.show_reward("%s CLEARED" % Sectors.info(run.sector()).name,
-		"+30 scrap  ·  +%d hull  ·  Pick an upgrade before %s" % [repaired, Sectors.info(run.sector() + 1).name],
-		Upgrades.roll_boss_reward(Encounters.trophy(_encounter.kind), _player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
+	run.add_scrap(BOSS_SCRAP)
+	_grow_ship(_encounter.kind)
+	_hud.show_message("Your ship grows: +%d max hull" % int(BOSS_HULL))
+	await get_tree().create_timer(1.6, false).timeout
+	if _player.is_dead:
+		return
+	var loot := "+%d max hull  ·  %d hull repaired  ·  +%d scrap" % [int(BOSS_HULL), repaired, BOSS_SCRAP]
+	var piece := Encounters.trophy(_encounter.kind)
+	if _player.has_upgrade(piece) > 0:
+		_pick_rare(2, 2, loot)
+	else:
+		_screens.show_prize("%s DESTROYED" % Encounters.INFO[_encounter.kind].name, piece, _player, _pick_rare.bind(1, 1, ""), loot)
+
+
+func _pick_rare(left: int, total: int, loot: String) -> void:
+	var run := Game.run
+	var ask := "Pick a rare card" + (" (%d of %d)" % [total - left + 1, total] if total > 1 else "")
+	_screens.show_reward("%s CLEARED" % Sectors.info(run.sector()).name, ask if loot == "" else loot + "  ·  " + ask,
+		Upgrades.roll_boss_reward(_player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(25)
 			else:
 				run.last_path = Upgrades.type_of(id)
-			_jump_to_next_sector())
+			if left > 1:
+				_pick_rare(left - 1, total, "")
+			else:
+				_jump_to_next_sector())
+
+
+func _grow_ship(boss_kind: int) -> void:
+	_player.hull.grow(BOSS_HULL)
+	_player.gear.add_wings(Encounters.INFO[boss_kind].color)
 
 
 func _jump_to_next_sector() -> void:

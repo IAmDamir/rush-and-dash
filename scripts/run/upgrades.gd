@@ -349,12 +349,32 @@ static func fits(id: StringName, owned: Dictionary) -> bool:
 	return needs.is_empty() or needs.any(func(n: StringName) -> bool: return int(owned.get(n, 0)) > 0)
 
 
-## The cards for beating a sector boss: the one it leaves behind, and two rare ones.
-static func roll_boss_reward(trophy: StringName, owned: Dictionary, rng: RandomNumberGenerator) -> Array[StringName]:
+## The pick after a sector boss: rare cards, at least two of them from the two paths the ship has
+## most cards of.
+static func roll_boss_reward(owned: Dictionary, rng: RandomNumberGenerator) -> Array[StringName]:
+	var weight := {}
+	for t: int in TYPES:
+		weight[t] = count_of_type(owned, t) + 0.5 * rng.randf()   # chance decides between equal paths
+	var paths := TYPES.duplicate()
+	paths.sort_custom(func(a: int, b: int) -> bool: return weight[a] > weight[b])
 	var out: Array[StringName] = []
-	if trophy != &"" and int(owned.get(trophy, 0)) < int(CATALOGUE[trophy].max):
-		out.append(trophy)
-	out.append_array(roll(3 - out.size(), owned, 1.0, rng, -1, out))
+	for t: int in [paths[0], paths[1], paths[0], paths[1]]:   # one of each, or two if the other has none
+		var pool := _open_cards(owned, t, out, "rare")
+		if out.size() < 2 and not pool.is_empty():
+			out.append(pool[rng.randi() % pool.size()])
+	for id in roll(3 - out.size(), owned, 1.0, rng, -1, out):
+		out.insert(rng.randi() % (out.size() + 1), id)
+	return out
+
+
+## Everything of one rarity that can be offered to this ship.
+static func _open_cards(owned: Dictionary, type: int, exclude: Array[StringName], rarity: String) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for id: StringName in CATALOGUE:
+		var inf: Dictionary = CATALOGUE[id]
+		if inf.rarity == rarity and (type < 0 or inf.type == type) and int(owned.get(id, 0)) < int(inf.max) \
+				and not exclude.has(id) and source(id) == "" and is_unlocked(id) and fits(id, owned):
+			out.append(id)
 	return out
 
 
@@ -379,17 +399,8 @@ static func count_of_type(owned: Dictionary, type: int) -> int:
 ## chance each pick comes from the rare pool. With a `type`, picks come from that type
 ## first and only fall back to others when it runs out.
 static func roll(count: int, owned: Dictionary, rare_chance: float, rng: RandomNumberGenerator, type: int = -1, exclude: Array[StringName] = []) -> Array[StringName]:
-	var commons: Array[StringName] = []
-	var rares: Array[StringName] = []
-	for id: StringName in CATALOGUE:
-		if int(owned.get(id, 0)) >= int(CATALOGUE[id].max) or exclude.has(id) or source(id) != "" or not is_unlocked(id) or not fits(id, owned):
-			continue
-		if type >= 0 and CATALOGUE[id].type != type:
-			continue
-		if CATALOGUE[id].rarity == "rare":
-			rares.append(id)
-		else:
-			commons.append(id)
+	var commons := _open_cards(owned, type, exclude, "common")
+	var rares := _open_cards(owned, type, exclude, "rare")
 	var out: Array[StringName] = []
 	for i in count:
 		var pool := rares if (rng.randf() < rare_chance and not rares.is_empty()) or commons.is_empty() else commons

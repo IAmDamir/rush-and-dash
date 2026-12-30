@@ -341,7 +341,12 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		_choice_info.add_child(_prize_row(id, "Pass", player))
 		_choice_info.add_child(UiKit.label("Flawless, %s:  %s" % [Trials.ALL[offer.trial].flawless, Trials.flawless_prize(id, player.upgrades)], 15, RARE, true))
 	elif trophy != &"":
-		_choice_info.add_child(_prize_row(trophy, "The boss leaves behind", player))
+		if player.has_upgrade(trophy) > 0:
+			_choice_info.add_child(UiKit.label("%s:  2 RARE CARDS" % inf.name, 20, RARE, true))
+			_choice_info.add_child(UiKit.label("Your ship also grows: +%d max hull" % int(Arena.BOSS_HULL), 16, TEXT, true))
+		else:
+			_choice_info.add_child(_prize_row(trophy, "The boss leaves behind", player))
+			_choice_info.add_child(UiKit.label("Also a rare card to pick, and +%d max hull" % int(Arena.BOSS_HULL), 16, RARE, true))
 		_choice_info.add_child(UiKit.label("Perfect hits on an open boss count as kills. Fire, blasts, crashes and thrown wrecks strain it until it buckles.", 15, DIM, true))
 	elif Encounters.is_fight(offer.kind):
 		_choice_info.add_child(UiKit.label("YOUR FIRST CARD", 22, Color.WHITE, true))
@@ -580,10 +585,10 @@ func _show_overhaul(player: Player, cards: Array[StringName], on_done: Callable)
 	(row.get_child(0) as Button).grab_focus.call_deferred()
 
 
-# --- The prize of a trial ----------------------------------------------------------
+# --- The prize of a trial or a boss ----------------------------------------------------------
 
-func show_prize(title: String, id: StringName, player: Player, on_done: Callable) -> void:
-	var box := _open(title, "Your prize")
+func show_prize(title: String, id: StringName, player: Player, on_done: Callable, also: String = "") -> void:
+	var box := _open(title, "Your prize" if also == "" else also)
 	var take := func() -> void:
 		Sound.play(&"upgrade")
 		Upgrades.apply(player, id)

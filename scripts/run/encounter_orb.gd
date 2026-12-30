@@ -27,17 +27,26 @@ var _outside: bool = false    ## the player was clear of the orb before this das
 var _prev_player: Vector3
 
 
+## The card a boss leaves behind, or nothing if the ship has it already.
+func _piece() -> StringName:
+	var trophy := Encounters.trophy(offer.kind)
+	return &"" if trophy == &"" or (Game.player as Player).has_upgrade(trophy) > 0 else trophy
+
+
 func _ready() -> void:
 	add_to_group("encounter_orbs")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var inf: Dictionary = Encounters.INFO[offer.kind]
 	var reward: int = offer.reward
-	var trophy := Encounters.trophy(offer.kind)
+	var trophy := _piece()
+	var pays_rares := trophy == &"" and Encounters.trophy(offer.kind) != &""
 	_color = inf.color
 	if reward >= 0:
 		_color = Upgrades.TYPE_COLORS[reward]
 	elif trophy != &"":
 		_color = Upgrades.TYPE_COLORS[Upgrades.type_of(trophy)]
+	elif pays_rares:
+		_color = UiKit.GOLD
 	elif Encounters.is_fight(offer.kind):
 		_color = Color(0.8, 0.9, 1.0)
 	var color := _color
@@ -81,7 +90,7 @@ func _ready() -> void:
 		title = Trials.task(offer.trial, Encounters.sector_of(Game.run.stop + 1))
 		sub = "TRIAL"
 	elif Encounters.is_boss(offer.kind):
-		title = Upgrades.info(trophy).name.to_upper() if trophy != &"" else title
+		title = Upgrades.info(trophy).name.to_upper() if trophy != &"" else "2 RARE CARDS" if pays_rares else title
 		sub = "BOSS"
 	else:
 		sub = "NO FIGHT"
@@ -123,12 +132,15 @@ func _label(text: String, size: int, color: Color, lift: float) -> Label3D:
 
 
 func _build_model(color: Color) -> void:
-	var trophy := Encounters.trophy(offer.kind)
+	var trophy := _piece()
 	if int(offer.reward) >= 0:
 		_put_up_sign(TypeBadge.make(offer.reward, SIGN_PIXELS))
 		return
 	if trophy != &"":
 		_put_up_sign(Icon.upgrade(trophy, SIGN_PIXELS))
+		return
+	if Encounters.trophy(offer.kind) != &"":
+		_put_up_sign(Icon.make(&"rarity", SIGN_PIXELS, UiKit.GOLD))
 		return
 	match int(offer.kind):
 		Encounters.Kind.WEAVER:

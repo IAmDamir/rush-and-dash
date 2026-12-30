@@ -6,9 +6,13 @@ extends PlayerPart
 ##  HULL     heavy plates with cracks that glow hotter the more hull is missing
 ##  FIRE     burners on the wings
 ##  WRECK    claws and scrap at the tail
+## Beaten sector bosses add a pair of wings each, with a light in the color of the boss.
 
 const MOST := 3                ## sizes of each part: 1, 2, and 3 or more cards
 const LONG_CHAIN := 10.0
+
+## The colors of the bosses this ship has a part of.
+var wings: Array[Color] = []
 
 var _seen: int = 0             ## hash of the upgrades shown right now
 var _parts: Node3D = null
@@ -32,6 +36,17 @@ func tick(delta: float) -> void:
 		_cracks.albedo_color = Color(0.25, 0.32, 0.26).lerp(Color(2.4, 0.75, 0.2), smoothstep(0.05, 0.8, hurt))
 
 
+func add_wings(color: Color) -> void:
+	wings.append(color)
+	_build()
+	var at := player.global_position
+	Sound.play(&"upgrade")
+	Fx.ring(player, at, color, 5.5, 0.5)
+	Fx.flash(player, at, color, 5.0, 10.0, 0.5)
+	Fx.burst(player, at, color, 20, 11.0, 0.18)
+	player.look.flash_hull(color)
+
+
 func _build() -> void:
 	if _parts != null:
 		_parts.queue_free()
@@ -44,6 +59,8 @@ func _build() -> void:
 	_build_plates(_size_of(Upgrades.Type.HULL))
 	_build_pods(_size_of(Upgrades.Type.FIRE))
 	_build_claws(_size_of(Upgrades.Type.WRECK))
+	for i in wings.size():
+		_build_wings(i, wings[i])
 	StateLook.apply(player.visual, player.look.state)
 
 
@@ -61,6 +78,23 @@ func _along_edge(side: float, from: float, to: float, width: float, height: floa
 	var b := _edge(side, to)
 	var box := MeshKit.box(_parts, Vector3(width, height, a.distance_to(b)), (a + b) * 0.5, mat)
 	box.rotation.y = Geo.yaw(a - b)
+
+
+## The first pair sweeps back from the rear corners, the second sits further forward.
+func _build_wings(row: int, color: Color) -> void:
+	var steel := MeshKit.solid(Color(0.6, 0.64, 0.7))
+	var dark := MeshKit.solid(Color(0.24, 0.27, 0.32))
+	var bright := MeshKit.glow(color, 2.2)
+	for side: float in [-1.0, 1.0]:
+		var root := _edge(side, 0.88 - 0.36 * row)
+		var wing := Node3D.new()
+		wing.position = root
+		wing.rotation.y = -side * 0.55
+		_parts.add_child(wing)
+		var span := 1.25 - 0.25 * row
+		MeshKit.box(wing, Vector3(span, 0.16, 0.6), Vector3(side * span * 0.42, 0.0, 0.0), steel)
+		MeshKit.box(wing, Vector3(span * 0.7, 0.2, 0.2), Vector3(side * span * 0.3, 0.02, 0.22), dark)
+		MeshKit.box(wing, Vector3(0.16, 0.24, 0.95), Vector3(side * span * 0.94, 0.02, 0.05), bright)
 
 
 func _build_blade(size: int) -> void:
