@@ -2,6 +2,7 @@ class_name Bullseye
 extends Trial
 ## Perfect hits in a row on gunboats that shoot back.
 
+const NEEDS := [5, 5, 6]       ## by sector
 const TARGET := "res://data/enemies/gunboat.tres"
 
 var _targets: ShipFeed
@@ -10,7 +11,7 @@ var _full: int = 0             ## the player's counter when the dash began
 
 
 func _set_up() -> void:
-	need = by_sector([5, 5, 6])
+	need = by_sector(NEEDS)
 	time = by_sector([25.0, 25.0, 28.0])
 
 

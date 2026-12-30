@@ -11,6 +11,7 @@ var rng := RandomNumberGenerator.new()
 var stop: int = -1                       ## current stop through all sectors, 0-based (-1 = not launched yet)
 var met: Dictionary = {}                 ## kinds of veteran ships already introduced
 var history: Array[Dictionary] = []      ## encounters picked so far, in order
+var last_path: int = -1                  ## the card path just taken, not offered at the next stop
 var scrap: int = 0:
 	set(value):
 		scrap = value
@@ -41,7 +42,7 @@ func is_last_sector() -> bool:
 
 ## Encounters to choose from for the next stop. `owned`: the upgrades of the ship.
 func next_offers(owned: Dictionary) -> Array[Dictionary]:
-	var out := Encounters.offers(stop + 1, history, rng)
+	var out := Encounters.offers(stop + 1, history, rng, last_path)
 	for o: Dictionary in out:
 		if o.kind == Encounters.Kind.TRIAL:
 			var seen := history.map(func(h: Dictionary) -> StringName: return h.get("trial", &""))
@@ -53,6 +54,8 @@ func next_offers(owned: Dictionary) -> Array[Dictionary]:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--trial="):   # and --trial=storm_run: the stop offers this trial
 			var id := StringName(arg.get_slice("=", 1))
+			if out.size() == 1:
+				out.append({})   # the first stop has a single orb
 			out[-1].merge({"kind": Encounters.Kind.TRIAL, "elite": false, "reward": -1, "trial": id, "prize": Trials.ALL[id].prizes[0]}, true)
 		if arg.begins_with("--force="):
 			for o: Dictionary in out:
@@ -65,6 +68,7 @@ func enter(encounter: Dictionary) -> void:
 	stop += 1
 	encounter["stop"] = stop
 	history.append(encounter)
+	last_path = encounter.reward
 
 
 func add_scrap(amount: int) -> void:

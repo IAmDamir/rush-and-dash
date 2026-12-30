@@ -1,7 +1,8 @@
 class_name LongShot
 extends Trial
-## Drones cross the arena one after the other. They do not attack, they just want to get away.
+## Swarmers cross the arena one after the other. They do not attack, they just want to get away.
 
+const NEEDS := [6, 7, 8]       ## by sector
 const RUNNER := "res://data/enemies/drone.tres"
 const PASS_BY := Vector2(5.0, 12.0)     ## how far from the player their way leads by, m
 
@@ -14,7 +15,7 @@ var _runners: Array[Enemy] = []
 
 
 func _set_up() -> void:
-	need = by_sector([6, 7, 8])
+	need = by_sector(NEEDS)
 	_spare = 2
 	_to_come = need + _spare
 	_gap = by_sector([2.0, 1.8, 1.6])

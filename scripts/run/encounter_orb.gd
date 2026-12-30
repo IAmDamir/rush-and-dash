@@ -1,16 +1,18 @@
 class_name EncounterOrb
 extends Node3D
-## A floating orb in the arena that stands for one possible next stop. A small model
-## inside shows the kind; the ring under it has the color of the upgrade it pays out.
+## A floating orb in the arena that stands for one possible next stop. It shows what the stop pays:
+## the sign of a card path, the card a boss leaves behind, or the kind of a stop without a fight.
 ## The player picks it by dashing through it.
 
 const SHADER: Shader = preload("res://shaders/orb_shell.gdshader")
 const RADIUS := 1.25
 const HIT_REACH := 1.5   ## how far off the dash line still counts
+const SIGN_PIXELS := 128.0
 
 
 var offer: Dictionary
 var delay: float = 0.0        ## seconds before it pops in
+var is_below: bool = false    ## of the ship on screen
 var focused: bool = false
 var _age: float = 0.0
 var _gone: bool = false
@@ -19,7 +21,8 @@ var _model: Node3D
 var _shell_mat: ShaderMaterial
 var _title: Label3D
 var _sub: Label3D
-var _elite_ring: Node3D
+var _sign: Sprite3D            ## a flat drawing, instead of a model
+var _color: Color
 var _outside: bool = false    ## the player was clear of the orb before this dash
 var _prev_player: Vector3
 
@@ -28,7 +31,16 @@ func _ready() -> void:
 	add_to_group("encounter_orbs")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var inf: Dictionary = Encounters.INFO[offer.kind]
-	var color: Color = inf.color
+	var reward: int = offer.reward
+	var trophy := Encounters.trophy(offer.kind)
+	_color = inf.color
+	if reward >= 0:
+		_color = Upgrades.TYPE_COLORS[reward]
+	elif trophy != &"":
+		_color = Upgrades.TYPE_COLORS[Upgrades.type_of(trophy)]
+	elif Encounters.is_fight(offer.kind):
+		_color = Color(0.8, 0.9, 1.0)
+	var color := _color
 	_body = Node3D.new()
 	_body.scale = Vector3.ONE * 0.01
 	add_child(_body)
@@ -49,13 +61,7 @@ func _ready() -> void:
 	_body.add_child(_model)
 	_build_model(color)
 
-	# The ring on the ground: upgrade type color (or the kind's own color without one).
-	var reward: int = offer.reward
-	var ring_color: Color = Upgrades.TYPE_COLORS[reward] if reward >= 0 else color
-	_body.add_child(_ring(RADIUS * 1.55, 0.12, ring_color, -0.9))
-	if offer.elite:
-		_elite_ring = _ring(RADIUS * 1.25, 0.09, Color(1.0, 0.2, 0.15), 0.0)
-		_body.add_child(_elite_ring)
+	_body.add_child(_ring(RADIUS * 1.55, 0.12, color, -0.9))
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.omni_range = 5.0
@@ -63,16 +69,25 @@ func _ready() -> void:
 	light.position.y = 1.5
 	_body.add_child(light)
 
-	var title: String = Trials.ALL[offer.trial].name if offer.has("trial") else inf.name
-	_title = _label(("ELITE " if offer.elite else "") + title, 60, color.lerp(Color.WHITE, 0.25), 72.0)
+	var title: String = inf.name
+	var sub := ""
 	if reward >= 0:
-		_sub = _label("%s UPGRADE" % Upgrades.TYPE_NAMES[reward], 42, ring_color, 12.0)
-	elif Encounters.is_boss(offer.kind):
-		_sub = _label("BOSS", 42, Color(1.0, 0.75, 0.7), 12.0)
+		title = "%s CARD" % Upgrades.TYPE_NAMES[reward]
+		sub = "rare ones more likely" if offer.elite else ""
+	elif Encounters.is_fight(offer.kind):
+		title = "FIRST CARD"
+		sub = "of 3 paths"
 	elif offer.has("trial"):
-		_sub = _label("TRIAL", 42, Color(0.92, 0.84, 1.0), 12.0)
-	elif Encounters.is_service(offer.kind):
-		_sub = _label("NO FIGHT", 42, Color(0.8, 0.86, 0.95), 12.0)
+		title = Trials.task(offer.trial, Encounters.sector_of(Game.run.stop + 1))
+		sub = "TRIAL"
+	elif Encounters.is_boss(offer.kind):
+		title = Upgrades.info(trophy).name.to_upper() if trophy != &"" else title
+		sub = "BOSS"
+	else:
+		sub = "NO FIGHT"
+	_title = _label(title, 60, color.lerp(Color.WHITE, 0.25), 72.0)
+	if sub != "":
+		_sub = _label(sub, 42, color.lerp(Color.WHITE, 0.55), 12.0)
 	_prev_player = Vector3.INF
 
 
@@ -89,8 +104,8 @@ func _ring(radius: float, thickness: float, color: Color, y: float) -> MeshInsta
 	return mi
 
 
-## Text that floats above the orb on screen (toward the top of the screen = -Z), raised
-## by `lift` pixels.
+## Text that floats above the orb on screen (toward the top of the screen = -Z), raised by `lift`
+## pixels. An orb below the ship has it underneath, so that it never covers the ship.
 func _label(text: String, size: int, color: Color, lift: float) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
@@ -101,33 +116,21 @@ func _label(text: String, size: int, color: Color, lift: float) -> Label3D:
 	l.pixel_size = 0.0125
 	l.modulate = Color(color, 0.0)
 	l.outline_modulate = Color(0, 0, 0, 0.0)
-	l.position = Vector3(0.0, 0.4, -2.5)
+	l.position = Vector3(0.0, 0.4, 4.3 if is_below else -2.5)
 	l.offset.y = lift   # in the label's own plane, so the two lines never collide
 	add_child(l)
 	return l
 
 
 func _build_model(color: Color) -> void:
+	var trophy := Encounters.trophy(offer.kind)
+	if int(offer.reward) >= 0:
+		_put_up_sign(TypeBadge.make(offer.reward, SIGN_PIXELS))
+		return
+	if trophy != &"":
+		_put_up_sign(Icon.upgrade(trophy, SIGN_PIXELS))
+		return
 	match int(offer.kind):
-		Encounters.Kind.SWARM:
-			for p: Vector3 in [Vector3(0, 0, -0.5), Vector3(-0.5, 0, 0.35), Vector3(0.5, 0, 0.35)]:
-				var holder := Node3D.new()
-				holder.position = p
-				_model.add_child(holder)
-				ShipMeshes.build_drone(holder, 0.6)
-		Encounters.Kind.ROCKS:
-			ShipMeshes.build_rock(_model, 0.7)
-		Encounters.Kind.MINES:
-			ShipMeshes.build_mine(_model, 0.5)
-		Encounters.Kind.HUNTERS:
-			ShipMeshes.build_tether_ship(_model, 0.7, 0.4)
-		Encounters.Kind.ARMOR:
-			ShipMeshes.build_frigate(_model, 1.5, 0.9, 0.35, 0.95, 60.0)
-		Encounters.Kind.BOSS:
-			BossMeshes.build_dreadnought(_model, 13.5, 8.0, 1.6)
-			_model.scale = Vector3.ONE * 0.1
-		Encounters.Kind.MIRROR:
-			ShipMeshes.build_player_ship(_model, 1.9, 1.2, 0.3, Color(0.42, 0.18, 0.4), Color(0.16, 0.08, 0.18), Mirror.TINT)
 		Encounters.Kind.WEAVER:
 			for i in 3:
 				var turn := TAU * float(i) / 3.0
@@ -137,9 +140,6 @@ func _build_model(color: Color) -> void:
 				_model.add_child(holder)
 				BossMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
 				_bar(Vector3(1.24, 0.07, 0.07), Vector3(sin(turn + PI / 3.0), 0.0, cos(turn + PI / 3.0)) * 0.36, rad_to_deg(turn + PI / 3.0), color)
-		Encounters.Kind.FURNACE:
-			BossMeshes.build_furnace(_model, Furnace.RING, Furnace.PLATES, Furnace.PLATE_HALF)
-			_model.scale = Vector3.ONE * 0.27
 		Encounters.Kind.LODESTONE:
 			BossMeshes.build_lodestone(_model, Lodestone.CORE_RADIUS)
 			for i in 5:
@@ -149,43 +149,49 @@ func _build_model(color: Color) -> void:
 				_model.add_child(holder)
 				ShipMeshes.build_rock(holder, 0.85)
 			_model.scale = Vector3.ONE * 0.26
-		Encounters.Kind.WYRM:
-			for i in 5:
-				var part := Node3D.new()
-				var t := 0.95 * float(i)
-				part.position = Vector3(1.5 * cos(t) - 0.2, 0.0, 1.5 * sin(t) - 0.6) * 1.9
-				part.rotation.y = -t
-				_model.add_child(part)
-				if i == 0:
-					BossMeshes.build_wyrm_head(part)
-				else:
-					BossMeshes.build_wyrm_car(part, i == 4)
-			_model.scale = Vector3.ONE * 0.26
-		Encounters.Kind.STORM:
-			# A lightning bolt lying in the view plane.
-			_bar(Vector3(0.2, 0.2, 0.9), Vector3(0.1, 0, -0.38), -34.0, color)
-			_bar(Vector3(0.62, 0.2, 0.18), Vector3(0.02, 0, 0.0), 0.0, color)
-			_bar(Vector3(0.2, 0.2, 0.94), Vector3(-0.05, 0, 0.4), -32.0, color)
 		Encounters.Kind.REPAIR:
 			_bar(Vector3(0.35, 0.3, 1.2), Vector3.ZERO, 0.0, color)
 			_bar(Vector3(1.2, 0.3, 0.35), Vector3.ZERO, 0.0, color)
 		Encounters.Kind.SHOP:
 			for i in 3:
 				MeshKit.cylinder(_model, 0.48, 0.48, 0.16, Vector3(-0.28 + 0.28 * i, 0.22 * i - 0.2, 0.22 - 0.22 * i), MeshKit.glow(color, 0.9 + 0.3 * i), 16)
-		_:   # a trial: a ring and the bolt of a race through it
+		Encounters.Kind.TRIAL:   # a ring to fly through
 			var hoop := MeshKit.ring(0.95, 0.16, MeshKit.glow(color, 1.5), 32)
 			_model.add_child(hoop)
 			ShipMeshes.build_player_ship(_model, 1.0, 0.64, 0.2)
+		_:   # the first fight: a hand of three cards
+			for i in 3:
+				_bar(Vector3(0.62, 0.08, 0.95), Vector3(-0.5 + 0.5 * i, 0.1 * i, 0.12 * absf(i - 1.0)), 18.0 - 18.0 * i,
+					Upgrades.TYPE_COLORS[[Upgrades.Type.HULL, Upgrades.Type.DASH, Upgrades.Type.FIRE][i]], 0.7)
 
 
-func _bar(size: Vector3, pos: Vector3, yaw_deg: float, color: Color) -> void:
+## A drawing of the UI, painted once and stood up in the orb.
+func _put_up_sign(drawing: Control) -> void:
+	var paper := SubViewport.new()
+	paper.size = Vector2i(roundi(SIGN_PIXELS), roundi(SIGN_PIXELS)) + Vector2i(16, 16)
+	paper.transparent_bg = true
+	paper.disable_3d = true
+	paper.render_target_update_mode = SubViewport.UPDATE_ONCE
+	drawing.position = Vector2(8.0, 8.0)
+	paper.add_child(drawing)
+	add_child(paper)
+	_sign = Sprite3D.new()
+	_sign.texture = paper.get_texture()
+	_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_sign.pixel_size = 1.75 / SIGN_PIXELS
+	_sign.no_depth_test = true
+	_sign.render_priority = 5
+	_model.add_child(_sign)
+
+
+func _bar(size: Vector3, pos: Vector3, yaw_deg: float, color: Color, power: float = 1.6) -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
 	mi.mesh = bm
 	mi.position = pos
 	mi.rotation_degrees.y = yaw_deg
-	mi.material_override = MeshKit.glow(color, 1.6)
+	mi.material_override = MeshKit.glow(color, power)
 	_model.add_child(mi)
 
 
@@ -204,12 +210,10 @@ func _process(delta: float) -> void:
 	_body.scale = Vector3.ONE * maxf(lerpf(_body.scale.x, want, minf(delta * 14.0, 1.0)), 0.01)
 	_body.position.y = 0.3 + sin(_age * 2.2) * 0.12
 	var kind: int = offer.kind
-	if kind in [Encounters.Kind.STORM, Encounters.Kind.REPAIR, Encounters.Kind.SHOP, Encounters.Kind.TRIAL]:
+	if kind in Encounters.FIGHTS or kind in [Encounters.Kind.REPAIR, Encounters.Kind.SHOP, Encounters.Kind.TRIAL]:
 		_model.rotation.y = sin(_age * 1.6) * 0.35   # symbols sway so they stay readable
 	else:
 		_model.rotation.y = _age * 0.9
-	if _elite_ring != null:
-		_elite_ring.rotation = Vector3(_age * 1.9, 0.0, _age * 1.3)
 	_shell_mat.set_shader_parameter("power", 1.7 if focused else 0.9 + 0.15 * sin(_age * 3.0))
 	for l: Label3D in [_title, _sub]:
 		if l != null:
@@ -235,7 +239,7 @@ func dashed_through(player: Player) -> bool:
 func pop_chosen() -> void:
 	Sound.play(&"orb")
 	_gone = true
-	var color: Color = Encounters.INFO[offer.kind].color
+	var color := _color
 	Fx.ring(self, global_position, color, 9.0, 0.5)
 	Fx.ring(self, global_position, Color.WHITE, 4.5, 0.3)
 	Fx.burst(self, global_position, color, 44, 20.0, 0.26)

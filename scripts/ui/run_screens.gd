@@ -132,9 +132,11 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	v.add_child(name_l)
 	v.add_child(_face(_front(id, player, color, enabled), false))
 	v.add_child(_face(_back(id, player, enabled), true))
+	if price != "":
+		v.add_child(UiKit.label(price, 17, RARE if enabled else DIM, true))
 	var is_rare: bool = inf.rarity == "rare"
 	v.add_child(_corners(_corner(&"stacks", Upgrades.text(id, "stacks", player.upgrades), TEXT, enabled),
-		UiKit.label(price, 17, RARE if enabled else DIM), _corner(&"rarity", str(inf.rarity).capitalize(), RARE if is_rare else DIM, enabled, true)))
+		Control.new(), _corner(&"rarity", str(inf.rarity).capitalize(), RARE if is_rare else DIM, enabled, true)))
 	return b
 
 
@@ -182,7 +184,8 @@ func _back(id: StringName, player: Player, enabled: bool) -> VBoxContainer:
 		row.add_theme_constant_override("separation", 6)
 		row.add_child(UiKit.label(change[1], 16, TEXT if enabled else DIM))
 		row.add_child(UiKit.label(">", 16, DIM))
-		row.add_child(UiKit.label(change[2], 16, UiKit.GOOD if enabled else DIM))
+		var is_loss := str(change[2]).to_float() < str(change[1]).to_float()
+		row.add_child(UiKit.label(change[2], 16, DIM if not enabled else UiKit.BAD if is_loss else UiKit.GOOD))
 		face.add_child(row)
 	if face.get_child_count() == 0:
 		face.add_child(UiKit.label("No more details", 15, DIM, true))
@@ -213,8 +216,9 @@ func _corners(left: Control, middle: Control, right: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 0)
+	middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: Control in [left, right]:
-		side.custom_minimum_size.x = 80.0
+		side.custom_minimum_size.x = 84.0
 		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		side.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	row.add_child(left)
@@ -290,7 +294,7 @@ func show_choice(state: RunState) -> void:
 	top.offset_top = 14
 	top.add_theme_constant_override("separation", 4)
 	_choice.add_child(top)
-	top.add_child(UiKit.label("DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
+	top.add_child(UiKit.label("DASH THROUGH THE ORB TO START" if state.stop < 0 else "DASH THROUGH AN ORB TO CHOOSE", 20, Color.WHITE, true))
 	var sector := Encounters.sector_of(state.stop + 1)
 	var place := Sectors.info(sector)
 	top.add_child(UiKit.label("SECTOR %d / %d  ·  %s" % [sector + 1, Encounters.SECTORS, place.name], 16, place.color, true))
@@ -318,40 +322,33 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		_choice_info.remove_child(c)
 		c.queue_free()
 	var inf: Dictionary = Encounters.INFO[offer.kind]
-	var stop := Game.run.stop + 1
-	var title := HBoxContainer.new()
-	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	title.add_theme_constant_override("separation", 14)
-	title.add_child(UiKit.label(("ELITE " if offer.elite else "") + (str(Trials.ALL[offer.trial].name) if offer.has("trial") else str(inf.name)), 22, inf.color))
-	if Encounters.has_sector_hazard(offer.kind, stop):
-		var place := Sectors.info(Encounters.sector_of(stop))
-		title.add_child(UiKit.label("+ " + str(place.hazard_name), 17, place.color))
-	if Encounters.is_fight(offer.kind):
-		title.add_child(UiKit.label("Threat " + str(Encounters.THREAT[Encounters.threat_level(stop)].name), 17, DIM))
-	_choice_info.add_child(title)
-	_choice_info.add_child(UiKit.rich(Trials.ALL[offer.trial].goal if offer.has("trial") else inf.desc, 16, TEXT, RARE, true))
-	if offer.has("trial"):
+	var reward: int = offer.reward
+	var trophy := Encounters.trophy(offer.kind)
+	if reward >= 0:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 14)
+		row.add_child(TypeBadge.make(reward, 24.0))
+		row.add_child(UiKit.label("%s CARD" % Upgrades.TYPE_NAMES[reward], 22, Upgrades.TYPE_COLORS[reward]))
+		_choice_info.add_child(row)
+		_choice_info.add_child(UiKit.label(_sentence(Upgrades.TYPE_PILLARS[reward]), 16, TEXT, true))
+		if offer.elite:
+			_choice_info.add_child(UiKit.label("Rare cards are more likely", 15, RARE, true))
+	elif offer.has("trial"):
 		var id: StringName = offer.prize
+		_choice_info.add_child(UiKit.label(str(Trials.ALL[offer.trial].name), 22, inf.color, true))
+		_choice_info.add_child(UiKit.rich(Trials.ALL[offer.trial].goal, 16, TEXT, RARE, true))
 		_choice_info.add_child(_prize_row(id, "Pass", player))
 		_choice_info.add_child(UiKit.label("Flawless, %s:  %s" % [Trials.ALL[offer.trial].flawless, Trials.flawless_prize(id, player.upgrades)], 15, RARE, true))
-	elif Encounters.trophy(offer.kind) != &"":
-		_choice_info.add_child(_prize_row(Encounters.trophy(offer.kind), "Leaves behind", player))
+	elif trophy != &"":
+		_choice_info.add_child(_prize_row(trophy, "The boss leaves behind", player))
 		_choice_info.add_child(UiKit.label("Perfect hits on an open boss count as kills. Fire, blasts, crashes and thrown wrecks strain it until it buckles.", 15, DIM, true))
-	var reward: int = offer.reward
-	if reward < 0:
-		return
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 14)
-	row.add_child(TypeBadge.make(reward, 18.0))
-	var win := "Win a%s %s upgrade" % [" rare" if offer.elite else "", Upgrades.TYPE_NAMES[reward]]
-	row.add_child(UiKit.label(win, 16, Upgrades.TYPE_COLORS[reward]))
-	row.add_child(UiKit.label(Upgrades.TYPE_PILLARS[reward], 15, DIM))
-	_choice_info.add_child(row)
-	_choice_info.add_child(_ship_icons(offer.kind))
-	var team := Encounters.teamwork(offer.kind, stop)
-	if team != "":
-		_choice_info.add_child(UiKit.label("They team up: " + team, 15, Color(1.0, 0.72, 0.6), true))
+	elif Encounters.is_fight(offer.kind):
+		_choice_info.add_child(UiKit.label("YOUR FIRST CARD", 22, Color.WHITE, true))
+		_choice_info.add_child(UiKit.label("Win the fight, then pick one of three cards. Each is from another path.", 16, TEXT, true))
+	else:
+		_choice_info.add_child(UiKit.label(str(inf.name), 22, inf.color, true))
+		_choice_info.add_child(UiKit.rich(inf.desc, 16, TEXT, RARE, true))
 
 
 ## What a trial or a boss pays out: the card by name and what it does.
@@ -369,14 +366,8 @@ func _prize_row(id: StringName, how: String, player: Player) -> VBoxContainer:
 	return column
 
 
-## The kinds of ships that can wait at the stop being chosen.
-func _ship_icons(kind: int) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 18)
-	for ship in Encounters.ships_of(kind, Game.run.stop + 1):
-		row.add_child(Icon.make(ship, 38.0))
-	return row
+static func _sentence(text: String) -> String:
+	return text.left(1).to_upper() + text.substr(1)
 
 
 func hide_choice() -> void:
@@ -416,9 +407,11 @@ func _route_track(state: RunState) -> HBoxContainer:
 		elif past:
 			text = "DONE"
 			if i >= skipped:
-				var kind: int = state.history[i - skipped].kind
-				text = str(Encounters.INFO[kind].name).get_slice(" ", 0)
-				col = Encounters.INFO[kind].color
+				var was: Dictionary = state.history[i - skipped]
+				var is_path: bool = was.reward >= 0
+				if is_path or not Encounters.is_fight(was.kind):   # the first fight has neither
+					text = Upgrades.TYPE_NAMES[was.reward] if is_path else str(Encounters.INFO[was.kind].name).get_slice(" ", 0)
+					col = Upgrades.TYPE_COLORS[was.reward] if is_path else Encounters.INFO[was.kind].color
 		elif next:
 			text = "NEXT"
 			col = Color.WHITE

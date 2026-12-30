@@ -2,6 +2,7 @@ class_name HoldOut
 extends Trial
 ## A fight that does not end by winning it: ships keep coming until the time is up.
 
+const SECONDS := [22, 24, 26]  ## by sector
 const HITS := 3
 const SHIPS := [
 	["res://data/enemies/gunboat.tres", "res://data/enemies/drone.tres", "res://data/enemies/drone.tres"],
@@ -15,7 +16,7 @@ var _ships: ShipFeed
 func _set_up() -> void:
 	need = HITS
 	count_name = "HITS"
-	time = by_sector([22.0, 24.0, 26.0])
+	time = float(by_sector(SECONDS))
 
 
 func _begin() -> void:

@@ -2,7 +2,7 @@ class_name Encounters
 extends RefCounted
 ## The kinds of stops a run is made of. Before each stop the player dashes through one of a
 ## few orbs; each fight orb has a kind (what they will face) and an upgrade type (what they
-## will win). This file holds the kinds, the rules for what is offered, and the wave
+## will win). Only the second one is shown. This file holds the kinds, the rules for what is offered, and the wave
 ## recipes of each kind.
 
 enum Kind { SWARM, ROCKS, MINES, HUNTERS, ARMOR, STORM, SHOP, REPAIR, TRIAL, BOSS, MIRROR, WEAVER, FURNACE, WYRM, LODESTONE }
@@ -256,9 +256,10 @@ static func is_service(kind: int) -> bool:
 	return kind in [Kind.SHOP, Kind.REPAIR]
 
 
-## The choices for a stop (0-based). `history` holds the stops already visited.
+## The choices for a stop (0-based). `history` holds the stops already visited, `last_path` is the path
+## just taken, which is left out this time (-1 for none).
 ## A choice is {kind, elite, reward}; reward is an Upgrades.Type or -1.
-static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGenerator) -> Array[Dictionary]:
+static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGenerator, last_path: int = -1) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if is_boss_stop(stop):
 		for b: int in BOSSES[sector_of(stop)]:
@@ -272,7 +273,11 @@ static func offers(stop: int, history: Array[Dictionary], rng: RandomNumberGener
 		if k != last_kind and int(INFO[k].min_stop) <= stop:
 			kinds.append(k)
 	_shuffle(kinds, rng)
-	var rewards: Array = Upgrades.TYPES.duplicate()
+	if stop == 0:
+		# Every first fight pays the same (Upgrades.roll_starters), so there is nothing to choose yet.
+		out.append({"kind": kinds[0], "elite": false, "reward": -1})
+		return out
+	var rewards: Array = Upgrades.TYPES.filter(func(t: int) -> bool: return t != last_path)
 	_shuffle(rewards, rng)
 	var fights := 2 if last_stop else 3
 	for i in mini(fights, kinds.size()):

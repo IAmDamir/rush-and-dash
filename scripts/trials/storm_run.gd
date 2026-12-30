@@ -2,6 +2,7 @@ class_name StormRun
 extends Trial
 ## Rings to dash through against the clock without any refill: only a ring gives energy back.
 
+const NEEDS := [8, 9, 10]      ## by sector
 const RADIUS := 1.8
 const PER_RING := 2.1          ## seconds
 const FAR := Vector2(1.0, 1.75)        ## to the next ring, in dash lengths: some have to be flown to
@@ -19,7 +20,7 @@ var _stranded: float = 0.0     ## seconds without the energy for another dash
 
 
 func _set_up() -> void:
-	need = by_sector([8, 9, 10])
+	need = by_sector(NEEDS)
 	time = need * PER_RING + 1.0
 	_drift_speed = by_sector([0.0, 2.5, 4.0])
 

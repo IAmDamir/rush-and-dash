@@ -23,6 +23,7 @@ func _ready() -> void:
 		orb.offer = offers[i]
 		orb.delay = 0.1 + 0.12 * i
 		orb.position = spots[i]
+		orb.is_below = spots[i].z > center.z + RADIUS * 0.3
 		add_child(orb)
 		_orbs.append(orb)
 	# Near the edge all orbs are on one side: shift the view that way so none is cut off.

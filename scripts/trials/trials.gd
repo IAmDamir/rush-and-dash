@@ -8,18 +8,33 @@ const BONUS_SCRAP := 30        ## for a flawless try whose prize cannot rise any
 
 const ALL := {
 	&"storm_run": {"name": "STORM RUN", "prizes": [&"fast_recharge"],
-		"goal": "Your charges do not refill. Dash through the blue rings: each one gives a charge back. Lightning takes 1/2 a charge.",
+		"task": "Dash through %d rings",
+		"goal": "Your energy does not refill. Each blue ring you dash through pays for the next dash. Lightning takes 1 pip.",
 		"flawless": "never dash past a ring"},
 	&"bullseye": {"name": "BULLSEYE", "prizes": [&"overcharge", &"focus_lens"],
+		"task": "Land %d perfect hits in a row",
 		"goal": "Land perfect hits in a row. A miss, a weak hit or a hit on you starts the row over.",
 		"flawless": "never start over"},
 	&"long_shot": {"name": "LONG SHOT", "prizes": [&"afterburners", &"long_nozzles"],
-		"goal": "Drones race across the arena. Destroy them before they get away.",
+		"task": "Destroy %d swarmers",
+		"goal": "Swarmers race across the arena. Destroy them before they get away.",
 		"flawless": "let none get away"},
 	&"hold_out": {"name": "HOLD OUT", "prizes": [&"reinforced_hull", &"capacitor"],
+		"task": "Survive %d seconds",
 		"goal": "Ships keep coming. Last until the time is up. The third hit on you ends it.",
 		"flawless": "do not get hit"},
 }
+
+
+## What to do, in a few words and with the numbers of a sector.
+static func task(id: StringName, sector: int) -> String:
+	var needs: Array
+	match id:
+		&"storm_run": needs = StormRun.NEEDS
+		&"bullseye": needs = Bullseye.NEEDS
+		&"long_shot": needs = LongShot.NEEDS
+		_: needs = HoldOut.SECONDS
+	return str(ALL[id].task) % needs[clampi(sector, 0, needs.size() - 1)]
 
 
 ## A trial with something left to win, one the run has not seen yet if there is any.

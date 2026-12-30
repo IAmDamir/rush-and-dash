@@ -261,12 +261,15 @@ func _offer_reward(earned: int) -> void:
 	var run := Game.run
 	var elite: bool = _encounter.elite
 	var type: int = _encounter.reward
-	var choices := Upgrades.roll(3, _player.upgrades, 0.5 if elite else 0.2, run.rng, type)
-	var kind_name := "%s UPGRADE" % Upgrades.TYPE_NAMES[type] if type >= 0 else "UPGRADE"
+	var choices := Upgrades.roll_starters(3, _player.upgrades, run.rng) if type < 0 \
+		else Upgrades.roll(3, _player.upgrades, 0.5 if elite else 0.2, run.rng, type)
+	var kind_name := "%s card" % Upgrades.TYPE_NAMES[type] if type >= 0 else "first card"
 	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Pick your %s" % [earned, kind_name],
 		choices, _player, 10, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(10)
+			else:
+				run.last_path = Upgrades.type_of(id)
 			_stop_done())
 
 
@@ -332,6 +335,8 @@ func _sector_cleared() -> void:
 		Upgrades.roll_boss_reward(Encounters.trophy(_encounter.kind), _player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(25)
+			else:
+				run.last_path = Upgrades.type_of(id)
 			_jump_to_next_sector())
 
 

@@ -130,7 +130,7 @@ func _answer_screen(delta: float) -> void:
 	if takes_shots and not _screen_shot_taken and _screen_wait > 0.3:
 		_screen_shot_taken = true
 		log.screenshot("screen_%02d" % log.screens_used)
-		_press.call_deferred(KEY_RIGHT)   # point at a card, so its details show
+		_press.call_deferred(KEY_F)   # turn the cards over
 	if _screen_wait <= (0.8 if takes_shots else 0.35):
 		return
 	_screen_wait = 0.0   # before the await, or the next frame picks a second time
