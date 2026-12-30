@@ -43,6 +43,11 @@ static func leave(nodes: Array, middle: Vector3, at: Vector3, size: float, life:
 ## A wreck made of `pieces`, and what the player earns for it.
 static func put(player: Player, pieces: Array[Dictionary], at: Vector3, size: float, life: float, power: float) -> void:
 	_put_down.call_deferred(player.get_tree().current_scene, pieces, at, size, life, power)
+	appeared(player)
+
+
+## Every wreck that appears, and every plate that breaks off the ship (ScrapArmor), pays Spare Parts.
+static func appeared(player: Player) -> void:
 	player.count("wrecks")
 	if player.has_upgrade(&"spare_parts") > 0:
 		player.energy.earn(Upgrades.PIP, &"spare_parts")

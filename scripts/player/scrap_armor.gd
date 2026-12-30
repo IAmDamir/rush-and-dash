@@ -38,6 +38,7 @@ func soften(amount: float, at: Vector3) -> float:
 	Sound.play(&"barrier")
 	Fx.burst(player, at, COLOR, 16, 13.0, 0.2)
 	Fx.ring(player, player.global_position, COLOR, THROW_REACH, 0.28)
+	Wreck.appeared(player)   # it is too broken to throw, so it can never earn a new plate
 	if player.has_upgrade(&"scrap_armor") >= 2:
 		_throw_back.call_deferred()
 	if player.has_combo(&"reactive_armor"):

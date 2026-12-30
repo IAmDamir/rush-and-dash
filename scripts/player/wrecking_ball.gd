@@ -59,6 +59,8 @@ func _ram(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	Game.count("crashes")
 	Game.ships_crashed.emit()
 	carried.limpet.crashed()
+	e.limpet.crashed()
+	carried.marks.share_fire(e)
 	e.take_ram(damage, (side.normalized() * 0.6 + dir * 0.7).normalized() * 24.0, &"collision")
 
 

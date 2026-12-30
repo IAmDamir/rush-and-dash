@@ -128,7 +128,7 @@ func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 	if player.has_upgrade(&"chain_reaction") > 0:
 		if thrown:
 			player.weapons.arm_wreck(enemy)   # it goes off where it crashes
-		else:
+		elif enemy.blast_on_explode <= 0.0:   # one that burned is set to explode already
 			player.weapons.chain_blast(enemy.global_position, 4.0, player.power(&"chain_reaction"))
 	if player.has_upgrade(&"singularity") > 0:
 		GravityWell.open(player, enemy.global_position)
@@ -142,7 +142,9 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 	if ship.marks.is_burning():
 		player.weapons.spread_fire(ship.global_position)
 	var reaction := player.has_upgrade(&"chain_reaction")
-	if (reaction > 0 and cause == &"collision") or (reaction >= 2 and cause == &"blast"):
+	# On level I a blast never sets off the next one, also not in a ship that burns.
+	var goes_off := cause == &"collision" or (ship.marks.is_burning() and not cause in [&"blast", &"fall"])
+	if (reaction > 0 and goes_off and not ship.is_huge()) or (reaction >= 2 and cause == &"blast"):
 		player.weapons.arm_wreck(ship)
 	if Game.is_focused() and not ship is Drone and player.has_upgrade(&"bullet_time") > 0:
 		Game.extend_focus(0.4)
