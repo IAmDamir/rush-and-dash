@@ -22,7 +22,7 @@ extends CharacterBody3D
 ##  DashRow      what bosses leave behind: cheaper dashes in a row, Backdraft the fire after perfect
 ##               hits, LongBody the wall of plates
 ##  Look         lights, engine, the state shown on the hull; Gear shows what the ship is built from
-## What a part offers to others is called on the part: player.energy.refund(1.0).
+## What a part offers to others is called on the part: player.energy.refund(DashEnergy.DASH).
 
 const ENEMY_LAYER := 1 << 2
 const CHARGE_LAYER := 1 << 4   ## the boss while it charges

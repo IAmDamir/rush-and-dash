@@ -1,17 +1,18 @@
 class_name Reflexes
 extends PlayerPart
 ## Rewards for quick play: the kill chain and what every kill sets off (Adrenaline, Siphon, Chain
-## Nova, Bullet Time), Near Miss, and the slow motion they start. A kill counts by size: a drone
-## half, a frigate or a cruiser two (Enemy.chain_worth).
+## Nova, Bullet Time), Near Miss, and the slow motion they start. A kill counts by size: a frigate or a
+## cruiser two, a swarmer half (Enemy.chain_worth), and all swarmers together at most one point a dash.
 
 signal chain_changed(chain: int)
 
 const NEAR_MISS_REACH := 2.0      ## from the middle of the ship to the edge of the shot
 const NEAR_MISS_TIME := 0.5
-const NEAR_MISS_REFUND := 0.25
 const ADRENALINE_TIME := 4.0
 const ADRENALINE_MAX := 5.0
 const NOVA_CHAIN := 5.0
+const NOVA_CHAIN_II := 3.0
+const SWARM_MOST := 1.0           ## kill points all swarmers together add per dash
 
 @export var chain_timeout: float = 2.0
 
@@ -22,7 +23,8 @@ var adrenaline_left: float = 0.0
 var nova_points: float = 0.0          ## kills of this chain toward the next Chain Nova
 var slowed_by: StringName = &""       ## the upgrade that slows time right now
 
-var _bullet_time: bool = false        ## this dash destroyed something bigger than a drone with a perfect hit
+var _swarm_left: float = SWARM_MOST    ## kill points swarmers can still add before the next dash
+var _bullet_time: bool = false        ## this dash destroyed something bigger than a swarmer with a perfect hit
 
 
 func _ready() -> void:
@@ -98,7 +100,7 @@ func check_near_miss() -> void:
 		return
 	for b in close:
 		b.was_dodged = true
-	player.energy.refund(NEAR_MISS_REFUND)
+	player.energy.earn(Upgrades.PIP, &"near_miss")
 	slow_time(NEAR_MISS_TIME, &"near_miss")
 	player.count("near_misses")
 
@@ -106,6 +108,7 @@ func check_near_miss() -> void:
 # --- The dash -------------------------------------------------------------------------------
 
 func dash_started() -> void:
+	_swarm_left = SWARM_MOST
 	check_near_miss()
 	_bullet_time = false
 
@@ -139,15 +142,23 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 	var reaction := player.has_upgrade(&"chain_reaction")
 	if (reaction > 0 and cause == &"collision") or (reaction >= 2 and cause == &"blast"):
 		player.weapons.arm_wreck(ship)
-	if Game.is_focused() and player.has_upgrade(&"bullet_time") >= 2:
+	if Game.is_focused() and not ship is Drone and player.has_upgrade(&"bullet_time") > 0:
 		Game.extend_focus(0.4)
-	_go_on(ship.chain_worth(), ship.dash_refund(), ship.global_position, cause != &"nova")
+	var worth := ship.chain_worth()
+	if ship is Drone:
+		player.energy.earn(ship.dash_refund(), &"swarmers")
+		worth = minf(worth, _swarm_left)
+		_swarm_left -= worth
+	else:
+		_siphon()
+	_go_on(worth, ship.global_position, cause != &"nova")
 
 
 ## A boss has few ships to destroy, so every perfect hit on an open one counts as a kill. A part torn
-## off counts as a ship bigger than a drone.
+## off counts as a ship bigger than a swarmer.
 func boss_hit(at: Vector3, tore: bool) -> void:
-	_go_on(1.0, 0.0, at, true)
+	_siphon()
+	_go_on(1.0, at, true)
 	if not tore:
 		return
 	_bullet_time = true
@@ -156,7 +167,7 @@ func boss_hit(at: Vector3, tore: bool) -> void:
 
 
 ## The chain grows, and everything that feeds on it.
-func _go_on(worth: float, refund: float, at: Vector3, feeds_nova: bool) -> void:
+func _go_on(worth: float, at: Vector3, feeds_nova: bool) -> void:
 	var before := int(chain)
 	chain += worth
 	chain_left = chain_timeout
@@ -166,17 +177,21 @@ func _go_on(worth: float, refund: float, at: Vector3, feeds_nova: bool) -> void:
 		if now >= 2:
 			Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(now, 12))   # a chain climbs in pitch
 		chain_changed.emit(now)
-	player.energy.earn(refund + _siphoned())
 	if player.has_upgrade(&"adrenaline") > 0:
 		adrenaline = minf(adrenaline + worth, ADRENALINE_MAX)
 		adrenaline_left = ADRENALINE_TIME
 	if player.has_upgrade(&"nova") > 0 and feeds_nova:   # its own kills do not feed the next one
 		nova_points += worth
-		if nova_points >= NOVA_CHAIN:
-			nova_points -= NOVA_CHAIN
+		if nova_points >= nova_chain():
+			nova_points -= nova_chain()
 			player.weapons.nova(at)
 
 
-## Siphon: every kill in a chain pays more than the one before.
-func _siphoned() -> float:
-	return minf(Upgrades.SIPHON_STEP * chain, Upgrades.SIPHON_MOST) if player.has_upgrade(&"siphon") > 0 else 0.0
+## Kill points that set off a Chain Nova.
+func nova_chain() -> float:
+	return NOVA_CHAIN_II if player.has_upgrade(&"nova") >= 2 else NOVA_CHAIN
+
+
+func _siphon() -> void:
+	if player.has_upgrade(&"siphon") > 0:
+		player.energy.earn(Upgrades.PIP, &"siphon")

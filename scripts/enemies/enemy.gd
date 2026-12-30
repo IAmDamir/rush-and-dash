@@ -191,7 +191,7 @@ func is_enraged() -> bool:
 	return false
 
 
-## Override: dash charge the player gets back when this ship dies.
+## Override: pips of energy the player gets back when this ship dies.
 func dash_refund() -> float:
 	return 0.0
 

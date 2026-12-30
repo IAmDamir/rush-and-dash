@@ -1,6 +1,6 @@
 class_name Thrusters
 extends PlayerPart
-## The sidestep: a third of a charge moves the ship in the direction held, whatever way it faces,
+## The sidestep: one pip moves the ship in the direction held, whatever way it faces,
 ## and leaves it faster for a moment.
 ##  Follow-Up      after a dash that hit, one thrust is free and time slows while it glides
 ##  Ramjet         holding the button keeps them burning: the ship can be steered, and be hit. Every
@@ -8,13 +8,14 @@ extends PlayerPart
 
 @export var speed: float = 34.0
 @export var duration: float = 0.18
-@export var cost: float = 0.333              ## in dash charges
+@export var cost: float = 1.0                ## in pips
 @export var exit_speed: float = 18.0
 @export var slip_time: float = 1.0           ## seconds of extra speed afterwards
 @export var slip_bonus: float = 0.4          ## extra cruise speed at the start, fading out
 
 var is_active: bool = false
 var direction: Vector3 = Vector3.BACK
+var paid: float = 0.0              ## pips the last thrust cost
 var follow_left: float = 0.0       ## Follow-Up: seconds in which a thrust is free
 
 var _left: float = 0.0
@@ -53,6 +54,7 @@ func _start(free: bool = false) -> void:
 	_follow_pressed = false
 	follow_left = 0.0
 	_pulse_left = Upgrades.RAMJET_PULSE
+	paid = 0.0 if free else cost
 	_set_up(false)
 	player.velocity = direction * _speed_now()
 	if free:
@@ -66,7 +68,7 @@ func _start(free: bool = false) -> void:
 
 ## Everything a thrust prepares for the next dash.
 func _set_up(goes_on: bool) -> void:
-	player.passes.watch(direction, goes_on)
+	player.passes.watch(direction)
 	player.bay.thrust_started()
 	player.tripwires.thrust_started()
 	player.reflexes.check_near_miss()
@@ -79,7 +81,7 @@ func burn(delta: float) -> void:
 	player.look.thrust_afterimage(delta)
 	if _left > 0.0:
 		return
-	if player.has_upgrade(&"ramjet") > 0 and player.energy.charge > 0.0 and Input.is_action_pressed("boost"):
+	if player.has_upgrade(&"ramjet") > 0 and player.energy.pips > 0.0 and Input.is_action_pressed("boost"):
 		_burn_on(delta)
 		return
 	is_active = false

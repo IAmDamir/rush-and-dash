@@ -1,7 +1,7 @@
 class_name ShipGauge
 extends Node3D
-## Hull and dash charges drawn around the player's ship, so nobody has to look at a corner
-## of the screen: hull on the left arc, one segment per dash charge on the right arc.
+## Hull and energy drawn around the player's ship, so nobody has to look at a corner of the screen:
+## hull on the left arc, one segment per pip on the right arc, in groups of three: one group, one dash.
 ## Stays level and does not turn with the ship.
 
 const RADIUS := 3.0
@@ -15,17 +15,19 @@ render_mode unshaded, depth_test_disabled, depth_draw_never, cull_disabled, shad
 uniform float hull = 1.0;
 uniform float hull_before = 1.0;    // where the hull was before the last hit
 uniform float reclaim = 0.0;        // share of the hull a dash hit can still win back
-uniform float charges = 2.0;
-uniform float max_charges = 2.0;
+uniform float pips = 6.0;
+uniform float max_pips = 6.0;
 uniform vec3 hull_color = vec3(0.35, 0.9, 1.0);
 uniform vec3 charge_color = vec3(0.45, 0.95, 1.0);
 uniform float filling = 1.0;        // 0 while the refill waits after a use
-uniform float alarm = 0.0;          // dash pressed without a charge
+uniform float alarm = 0.0;          // dash pressed without the energy
 uniform float radius = 0.75;        // in half quads
 uniform float strength = 1.0;
 
 const float SPAN = 0.95;            // half of each arc, in radians
 const float WIDTH = 0.032;
+const float NARROW = 0.007;         // half the gap between two pips, share of the arc
+const float WIDE = 0.024;           // and between two groups of three
 
 float band(float d, float width, float aa) {
 	return 1.0 - smoothstep(width - aa, width + aa, abs(d));
@@ -53,12 +55,14 @@ void fragment() {
 		color = mix(color, hull_color, line * on);
 		alpha = max(alpha, line * max(on, max(lost, back_part)) * 0.95);
 	} else {
-		float seg = t * max_charges;
-		float i = clamp(floor(seg), 0.0, max_charges - 1.0);
+		float seg = t * max_pips;
+		float i = clamp(floor(seg), 0.0, max_pips - 1.0);
 		float f = seg - i;
-		float gap = 0.035 * max_charges;
-		float cut = smoothstep(gap * 0.5, gap * 0.5 + at * max_charges, min(f, 1.0 - f));
-		float fill = clamp(charges - i, 0.0, 1.0);
+		// A narrow gap between two pips, a wide one between two dashes.
+		float below = mod(i, 3.0) < 0.5 ? WIDE : NARROW;
+		float above = mod(i, 3.0) > 1.5 ? WIDE : NARROW;
+		float cut = smoothstep(0.0, at * max_pips, min(f - below * max_pips, 1.0 - f - above * max_pips));
+		float fill = clamp(pips - i, 0.0, 1.0);
 		float full = step(0.999, fill);
 		float on = max(full, 1.0 - smoothstep(fill - 0.01, fill + 0.01, f));
 		color = mix(color, mix(mix(vec3(0.42, 0.45, 0.52), charge_color * 0.62, filling), charge_color, full), line * on * cut);
@@ -118,7 +122,7 @@ func _ready() -> void:
 	_before = player.hull.health / player.hull.max_health
 
 
-## Tints the charges for a moment: red when out of charges, white on a refund.
+## Tints the pips for a moment: red when there are too few, white on a refund.
 func _flash(color: Color, denied: bool) -> void:
 	_denied = denied
 	_pulse = 1.0
@@ -145,9 +149,9 @@ func _process(delta: float) -> void:
 	_mat.set_shader_parameter("hull_before", _before)
 	_mat.set_shader_parameter("reclaim", player.reclaim.amount / player.hull.max_health)
 	_mat.set_shader_parameter("hull_color", Vector3(hull_color.r, hull_color.g, hull_color.b))
-	_mat.set_shader_parameter("charges", player.energy.charge)
+	_mat.set_shader_parameter("pips", player.energy.pips)
 	_mat.set_shader_parameter("filling", 1.0 if player.energy.is_refilling() else 0.0)
-	_mat.set_shader_parameter("max_charges", float(player.energy.max_charges))
+	_mat.set_shader_parameter("max_pips", float(player.energy.max_pips))
 	_mat.set_shader_parameter("charge_color", Vector3(charge_color.r, charge_color.g, charge_color.b))
 	_number.text = str(ceili(player.hull.health))
 	_number.modulate = Color(1.0, 0.5, 0.45) if low else Color.WHITE

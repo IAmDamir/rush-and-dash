@@ -1,6 +1,6 @@
 class_name PassWatch
 extends PlayerPart
-## Watches the thrusters for ships the player slips past: that pays charge back (Slipstream).
+## Watches the thrusters for ships the player slips past: that pays the thrust back (Slipstream).
 
 const REACH := 4.6       ## how close past a ship's hull counts
 const AGAIN := 2.0       ## seconds before the same ship counts again
@@ -13,12 +13,10 @@ var _passed: Dictionary = {}   ## instance id -> Game.time when it counts again
 var _paid: bool = false
 
 
-## `goes_on`: the same thrust burns on with a Ramjet, and counts as another one.
-func watch(dir: Vector3, goes_on: bool = false) -> void:
+func watch(dir: Vector3) -> void:
 	_dir = dir
 	_left = 0.0
-	if not goes_on:
-		_paid = false
+	_paid = false
 	_ahead.clear()
 	if player.has_upgrade(&"slipstream") == 0:
 		return
@@ -47,9 +45,8 @@ func _slip_past(e: Enemy) -> void:
 	player.count("passes")
 	Fx.beam(player, player.global_position, e.global_position, Color(1.0, 0.7, 0.3), 0.18)
 	Fx.warp(player.global_position.lerp(e.global_position, 0.5), 2.8, 0.7, 0.3)
-	if (not _paid or player.has_upgrade(&"ramjet") > 0):
-		# One refund for each thrust. With a Ramjet every further ship pays a little too.
-		player.energy.refund(Upgrades.PASS_MORE if _paid else player.thrusters.cost + Upgrades.PASS_BONUS)
+	if not _paid:
+		player.energy.refund(player.thrusters.paid)
 		_paid = true
 		player.hull.make_safe(Upgrades.PASS_SAFE)
 

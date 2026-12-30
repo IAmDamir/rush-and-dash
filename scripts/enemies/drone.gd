@@ -1,7 +1,7 @@
 class_name Drone
 extends Enemy
 ## Swarm fodder. Circles the player in a pack, then dives in after a short red glow.
-## One ram kills it, which refunds part of a dash charge: line up several per dash.
+## One ram kills it, and two of them pay a pip of energy back: line up several per dash.
 
 enum State { ORBIT, WINDUP, DIVE, RECOVER }
 
@@ -34,7 +34,7 @@ func _ready() -> void:
 
 
 func dash_refund() -> float:
-	return 0.15
+	return 0.5
 
 
 ## Called in by another ship: shows until its dive is over.

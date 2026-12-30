@@ -39,7 +39,7 @@ static func leave(from: Node, nodes: Array, middle: Vector3, at: Vector3, size: 
 	_put_down.call_deferred(from.get_tree().current_scene, pieces, Geo.flat(at), clampf(size, SMALLEST, BIGGEST), life)
 	player.count("wrecks")
 	if player.has_upgrade(&"spare_parts") > 0:
-		player.energy.earn(Upgrades.SPARE_PARTS)
+		player.energy.earn(Upgrades.PIP, &"spare_parts")
 
 
 static func _put_down(scene: Node, pieces: Array[Dictionary], at: Vector3, size: float, life: float) -> void:

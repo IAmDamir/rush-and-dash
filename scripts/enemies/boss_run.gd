@@ -47,7 +47,7 @@ func score(perfect: bool, player: Player) -> void:
 	Fx.warp(player.global_position, 6.0, 1.4, 0.35)
 	if perfect and _paid_dash != int(player.stats.dashes):
 		_paid_dash = int(player.stats.dashes)
-		player.energy.refund(1.0)
+		player.energy.refund(DashEnergy.DASH)
 
 
 ## Returns false once the run is over.

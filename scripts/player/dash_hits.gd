@@ -278,5 +278,5 @@ func _landed(contact: Vector3, dealt: float, full: bool, bonus: float, killed: b
 		player.count("full_hits")
 	player.look.dash_hit(contact, dealt, full, bonus, killed)
 	if full and player.has_upgrade(&"clean_cut") > 0:
-		player.energy.earn(Upgrades.HIT_REFUND)
+		player.energy.earn(Upgrades.PIP, &"clean_cut")
 	player.weapons.drop_bolt(at)

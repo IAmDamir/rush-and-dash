@@ -667,7 +667,7 @@ func _throw_back(player: Player, at: Vector3, forward: Vector3) -> void:
 	rally += int(rallies)
 	if not far_clash:
 		player.dash.stop(forward * 24.0)
-	player.energy.refund(1.0)
+	player.energy.refund(DashEnergy.DASH)
 	player.hull.make_safe(0.5)
 	Sound.play(&"clash", null, -2.0, 1.1 + 0.12 * rally)
 	Fx.ring(self, at, Color.WHITE, 7.0, 0.3)
@@ -689,7 +689,7 @@ func _break_open(player: Player, at: Vector3, forward: Vector3) -> void:
 	if not far_clash:
 		player.dash.stop(-forward * 12.0)
 	power.out()
-	player.energy.refund(float(player.energy.max_charges))
+	player.energy.refund(float(player.energy.max_pips))
 	player.reflexes.slow_world(1.0)
 	# Everything in the air is blown away: the boss is yours.
 	guns.clear_shots()
@@ -815,7 +815,7 @@ func _start_death() -> void:
 		n.queue_free()
 	var player := Game.player as Player
 	if is_instance_valid(player):
-		player.energy.refund(float(player.energy.max_charges))
+		player.energy.refund(float(player.energy.max_pips))
 	Fx.ring(self, view_point(), Color.WHITE, 12.0, 0.45)
 	Fx.warp(view_point(), 14.0, 2.0, 0.5)
 
@@ -828,7 +828,7 @@ func _finish(player: Player) -> void:
 	if _blows > _blows_paid:   # the first time right after the hit that won
 		_blows_paid = _blows
 		_mode_left = run_gap if _blows > 0 else run_time
-		player.energy.refund(1.0)
+		player.energy.refund(DashEnergy.DASH)
 		player.reflexes.slow_world(0.5, _blows == 0)
 	if _blows >= LAST_BLOWS or _mode_left <= 0.0:
 		_blow_up()

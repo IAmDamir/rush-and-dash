@@ -179,8 +179,8 @@ func show_pause() -> void:
 	left.add_child(UiKit.slider("Screen shake", "shake"))
 	left.add_child(_gap(6))
 	left.add_child(UiKit.keys(["W", "A", "S", "D"], "fly", 13))
-	left.add_child(UiKit.keys(["Space", "or", "Left click"], "dash: 1 charge", 13))
-	left.add_child(UiKit.keys(["Shift", "or", "Right click"], "thrust: 1/3 charge", 13))
+	left.add_child(UiKit.keys(["Space", "or", "Left click"], "dash: 3 pips", 13))
+	left.add_child(UiKit.keys(["Shift", "or", "Right click"], "thrust: 1 pip", 13))
 	left.add_child(UiKit.keys(["Tab", "or", "Esc"], "this screen", 13))
 
 	var right := VBoxContainer.new()
@@ -227,8 +227,8 @@ func _ship_numbers() -> HBoxContainer:
 			["%d / %d" % [ceili(player.hull.health), roundi(player.hull.max_health)], "hull"],
 			[str(roundi(perfect)), "perfect dash damage"],
 			["%.1f m" % (player.dash.speed * player.dash.duration), "dash length"],
-			[str(player.energy.max_charges), "dash charges"],
-			["%.1f s" % player.energy.recharge_time, "refill per charge"],
+			[str(player.energy.max_pips), "pips of energy"],
+			["%.2f s" % player.energy.pip_time, "refill per pip"],
 			["%.1f s" % player.energy.pause, "pause after each use"]]:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 0)

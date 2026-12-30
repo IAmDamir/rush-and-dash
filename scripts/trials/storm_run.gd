@@ -1,11 +1,11 @@
 class_name StormRun
 extends Trial
-## Rings to dash through against the clock while the charges stay empty: only a ring gives one back.
+## Rings to dash through against the clock without any refill: only a ring gives energy back.
 
 const RADIUS := 1.8
 const PER_RING := 2.1          ## seconds
 const FAR := Vector2(1.0, 1.75)        ## to the next ring, in dash lengths: some have to be flown to
-const LIGHTNING := 0.5         ## charge lost to a bolt
+const LIGHTNING := 1.0         ## pips lost to a bolt
 const EDGE := 7.0
 
 var _ring: MeshInstance3D
@@ -15,7 +15,7 @@ var _drift_speed: float = 0.0  ## in later sectors the ring drifts sideways
 var _drift: Vector3 = Vector3.ZERO
 var _was_dashing: bool = false
 var _got: bool = false         ## this dash went through a ring
-var _stranded: float = 0.0     ## seconds without the charge for another dash
+var _stranded: float = 0.0     ## seconds without the energy for another dash
 
 
 func _set_up() -> void:
@@ -89,7 +89,7 @@ func _take_ring() -> void:
 	var at := _ring.global_position
 	Fx.ring(self, at, StateLook.DASH_BLUE, RADIUS + 2.5, 0.3)
 	Fx.burst(self, at, StateLook.DASH_BLUE, 18, 13.0, 0.18)
-	player.energy.refund(1.0)
+	player.energy.refund(DashEnergy.DASH)
 	_ring.global_position = _next.global_position
 	_set_adrift()
 	_next.global_position = _spot(_ring.global_position)
@@ -99,7 +99,7 @@ func _take_ring() -> void:
 
 func _was_hit() -> void:
 	player.energy.spend(LIGHTNING)
-	_say("-1/2 charge", UiKit.BAD)
+	_say("-1 pip", UiKit.BAD)
 
 
 func _clean_up() -> void:

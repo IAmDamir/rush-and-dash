@@ -4,14 +4,14 @@ extends PlayerPart
 
 const WINDOW := 0.6
 const MOST := 3
-const COST := 0.5
+const COST := DashEnergy.DASH * 0.5
 
 var left: float = 0.0          ## seconds in which the next dash is still cheap
 var used: int = 0              ## cheap dashes of this row so far
 
 
 func cost() -> float:
-	return COST if is_on() else 1.0
+	return COST if is_on() else DashEnergy.DASH
 
 
 func is_on() -> bool:

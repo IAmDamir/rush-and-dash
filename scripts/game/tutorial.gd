@@ -40,13 +40,13 @@ func _lesson(i: int) -> Array:
 		1: return ["Dash through the ring", ["Mouse", "Space", "or", "Left click"], "The dash goes where the prow points, %.1f m far. Nothing can hurt you while you dash." % player.strength.reach()]
 		2: return ["Land a perfect dash", ["Space", "or", "Left click"], "Start from the blue band and go straight through the ship. The middle of a dash deals its full %d damage. Too close or too far it drops to %d." % [roundi(player.hits.damage), roundi(player.hits.damage * player.strength.weakest)]]
 		3: return ["Finish it: fly into it", ["W", "A", "S", "D"], "A smoking ship is crippled, and one touch destroys it for free. With healthy ships only the prow is safe: your sides and rear take damage."]
-		4: return ["Thrust twice" if _count == 0 else "Thrust once more", ["W", "A", "S", "D", "Shift", "or", "Right click"], "A dash costs 1 charge, a thrust 1/3. The right arc around your ship shows your %d charges. Every use stops the refill for %.1f s, then a charge takes %.1f s. The left arc is your hull. Nothing can hurt you while you thrust." % [player.energy.max_charges, player.energy.pause, player.energy.recharge_time]]
+		4: return ["Thrust twice" if _count == 0 else "Thrust once more", ["W", "A", "S", "D", "Shift", "or", "Right click"], "The right arc around your ship is your energy: %d pips. A dash costs 3 pips, a thrust 1. Every use stops the refill for %.1f s, then a pip takes %.1f s. The left arc is your hull. Nothing can hurt you while you thrust." % [player.energy.max_pips, player.energy.pause, player.energy.pip_time]]
 		5: return ["Blue light: dash into it", ["Space", "or", "Left click"], "Whatever glows blue takes your dash at full strength from any distance. It turns bright when a dash would reach it. Throw this rock at the ship for %d damage." % roundi(FloatingRock.SHIP_DAMAGE)]
-		6: return ["Destroy all ships", ["Space", "or", "Left click"], "Ships you knock away glow blue too: dash one again before it stops for full damage. Drones die to any hit and give back a little charge."]
+		6: return ["Destroy all ships", ["Space", "or", "Left click"], "Ships you knock away glow blue too: dash one again before it stops for full damage. Swarmers die to any hit, and two of them give back a pip."]
 		_:
 			if _count == 0:
 				return ["Bosses: dash into the blue lane", ["Space", "or", "Left click"], "A shut boss hardly feels your dash. Fly out of its red lanes. When a lane turns blue, dash into it head-on: that cracks the boss open."]
-			return ["Tear it apart", ["Space", "or", "Left click"], "It lies open for a moment. Each of its parts takes one dash, and a perfect hit gives the charge back."]
+			return ["Tear it apart", ["Space", "or", "Left click"], "It lies open for a moment. Each of its parts takes one dash, and a perfect hit gives the energy back."]
 
 
 const LESSONS := 8
@@ -305,7 +305,7 @@ func _spawn_wave() -> void:
 		var a := TAU * i / 5.0
 		_targets.append(arena.spawner.spawn(load(DRONE), center + Vector3(cos(a), 0.0, sin(a)) * 2.4))
 	_targets.append(arena.spawner.spawn(load(DUMMY), _ahead(16.0, 0.9)))
-	player.energy.refund(9.0)
+	player.energy.fill()
 
 
 ## A Dreadnought that does nothing but charge.
@@ -315,7 +315,7 @@ func _spawn_boss() -> void:
 	_boss.far_view = 1.6   # the panel must not hide it
 	_targets.assign([_boss])
 	_was_blue = false
-	player.energy.refund(9.0)
+	player.energy.fill()
 
 
 func _alive() -> Array[Enemy]:
@@ -391,4 +391,4 @@ func _show() -> void:
 func _miss(text: String) -> void:
 	_done_l.text = text
 	_done_l.add_theme_color_override("font_color", UiKit.GOLD)
-	player.energy.refund(1.0)
+	player.energy.refund(DashEnergy.DASH)

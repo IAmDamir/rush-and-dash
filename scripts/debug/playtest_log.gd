@@ -142,7 +142,7 @@ func _film_dash() -> void:
 
 ## What is still around when time runs out: shows why a run got stuck.
 func _still_there() -> Array:
-	var out: Array = ["player %s energy %.2f boosting %s" % [player.global_position.round(), player.energy.charge, player.is_boosting]]
+	var out: Array = ["player %s energy %.2f boosting %s" % [player.global_position.round(), player.energy.pips, player.is_boosting]]
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e != null:

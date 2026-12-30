@@ -1,41 +1,45 @@
 class_name DashEnergy
 extends PlayerPart
-## Dash charges, a fraction at a time. Charges are scarce: every use stops the refill for a moment,
-## so spending in one go and then pausing pays more than spending all the time. Upgrades open other
-## supplies.
+## The energy of the ship, in pips. A dash costs three, a thrust one. Energy is scarce: every use stops
+## the refill for a moment, so a burst and then a pause pays more than spending all the time. Upgrades
+## open other supplies.
 
-## Something was pressed without enough charge.
+## Something was pressed without enough energy.
 signal denied
-## Charge gained from something other than the slow refill.
+## Energy gained from something other than the slow refill.
 signal refunded
 
-## The most charge that hits and kills can give back per dash, so no dash is ever free.
-const REFUND_PER_DASH := 0.5
+const DASH := 3.0
+## What one source (a card, or the swarmers) can give back per dash.
+const PER_SOURCE := 1.0
+## No card makes a dash cheaper than this, counting everything it gives back.
+const LEAST := 1.0
 ## However many upgrades speed up the refill, together they never do more than this.
 const FASTEST := 2.0
 
-@export var max_charges: int = 2
-@export var recharge_time: float = 1.2       ## seconds per charge once it refills
+@export var max_pips: int = 6
+@export var pip_time: float = 0.4            ## seconds per pip once it refills
 @export var pause: float = 0.6               ## seconds without refill after every use
 
 var is_cut_off: bool = false                 ## a trial: no refill at all
-var charge: float                            ## 0..max_charges
+var pips: float                              ## 0..max_pips
 
 var _wait: float = 0.0
-var _budget: float = REFUND_PER_DASH         ## what hits and kills can still give back
+var _budget: float = DASH - LEAST            ## what cards can still give back for the last dash
+var _earned: Dictionary = {}                 ## source -> pips it gave back for the last dash
 
 
 func _ready() -> void:
-	charge = float(max_charges)
+	pips = float(max_pips)
 
 
 func has(amount: float) -> bool:
-	return charge >= amount
+	return pips >= amount
 
 
 ## What a dash started now costs.
 func dash_cost() -> float:
-	return player.dash_row.cost()
+	return maxf(player.dash_row.cost(), LEAST)
 
 
 func can_dash() -> bool:
@@ -46,14 +50,17 @@ func is_refilling() -> bool:
 	return _wait <= 0.0 and not is_cut_off
 
 
-## Every use of charge also stops the refill for a moment.
+## Every use of energy also stops the refill for a moment.
 func spend(amount: float) -> void:
-	charge = maxf(charge - amount, 0.0)
-	hold_refill()
-
-
-func hold_refill() -> void:
+	pips = maxf(pips - amount, 0.0)
 	_wait = pause
+
+
+## Pays for a dash, and starts a new count of what may come back for it.
+func spend_dash(cost: float) -> void:
+	spend(cost)
+	_budget = maxf(cost - LEAST, 0.0)
+	_earned.clear()
 
 
 func deny() -> void:
@@ -62,12 +69,12 @@ func deny() -> void:
 
 
 func fill() -> void:
-	charge = float(max_charges)
+	pips = float(max_pips)
 
 
-## Charge earned by playing well, on top of the slow refill.
+## Energy won outright: from a boss, or at the end of a fight.
 func refund(amount: float) -> void:
-	if amount <= 0.0 or player.is_dead or charge >= float(max_charges):
+	if amount <= 0.0 or player.is_dead or pips >= float(max_pips):
 		return
 	_add(amount)
 	player.stats["refunded"] = snappedf(float(player.stats.get("refunded", 0.0)) + amount, 0.01)
@@ -76,26 +83,27 @@ func refund(amount: float) -> void:
 	refunded.emit()
 
 
-## Refunds from hits and kills share one budget per dash.
-func earn(amount: float) -> void:
-	var paid := minf(amount, _budget)
+## Energy a card gives back. Different sources add up, each up to PER_SOURCE a dash, and together they
+## leave the dash its least cost.
+func earn(amount: float, source: StringName) -> void:
+	var had := float(_earned.get(source, 0.0))
+	var paid := minf(minf(amount, PER_SOURCE - had), minf(_budget, float(max_pips) - pips))
+	if paid <= 0.0 or player.is_dead:
+		return
+	_earned[source] = had + paid
 	_budget -= paid
 	refund(paid)
 
 
-func renew_budget() -> void:
-	_budget = REFUND_PER_DASH
-
-
 func tick(delta: float) -> void:
 	_wait = maxf(_wait - delta, 0.0)
-	if is_cut_off or not is_refilling() or charge >= float(max_charges):
+	if not is_refilling() or pips >= float(max_pips):
 		return
 	# Slow motion makes the ship faster, not its refill.
 	var rate := minf(player.reflexes.haste() * (1.0 + red_line()) * (1.0 + boiler()), FASTEST)
 	if Game.is_focused() and player.has_combo(&"borrowed_time"):
 		rate *= 2.0
-	_add(delta * rate / recharge_time)
+	_add(delta * rate / pip_time)
 
 
 ## Red Line: the more hull is missing, the faster the refill. 0.3 = 30% faster.
@@ -117,7 +125,7 @@ func boiler() -> float:
 
 
 func _add(amount: float) -> void:
-	var full := int(charge)
-	charge = minf(charge + amount, float(max_charges))
-	if int(charge) > full:
-		Sound.play(&"ready")   # one more whole charge
+	var dashes := int(pips / DASH)
+	pips = minf(pips + amount, float(max_pips))
+	if int(pips / DASH) > dashes:
+		Sound.play(&"ready")   # enough for one more dash

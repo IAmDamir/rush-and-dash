@@ -23,7 +23,7 @@ func holds_dash() -> bool:
 	if not player.full_draw.is_drawing or not get_tree().get_nodes_in_group("boss").is_empty():
 		return false
 	var goal := pick_target()
-	if goal == null or player.energy.charge < 1.0:
+	if goal == null or player.energy.pips < DashEnergy.DASH:
 		return false
 	var to := Geo.to(player.global_position, goal.global_position)
 	var is_lined_up := to.length() < player.strength.reach() * 1.4 and player.get_forward().dot(to.normalized()) > 0.97
@@ -36,7 +36,7 @@ func fight(target: Enemy, to: Vector3) -> void:
 	var dir := to / maxf(dist, 0.001)
 	var blocked := target.blocks_ram(dir)
 	if target.is_crippled() and not blocked and dist < 12.0:
-		# One bump with the prow finishes it: save the charge.
+		# One bump with the prow finishes it: save the energy.
 		hands.move((dir + hands.avoid_hazards() * 1.5).normalized())
 		return
 	if _set_up_thrust(target, to, dist, dir, blocked) or _load_up(dist, dir):
@@ -54,7 +54,7 @@ func fight(target: Enemy, to: Vector3) -> void:
 	if blocked:
 		# Circle around a shielded ship to reach its flank.
 		move = (tangent + dir * clampf((dist - 7.0) * 0.2, -1.0, 1.0)).normalized()
-		if dist < 11.0 and player.energy.charge >= 1.5 and randf() < 0.04:
+		if dist < 11.0 and player.energy.pips >= 4.0 and randf() < 0.04:
 			hands.move(tangent)
 			hands.thrust()
 			return
@@ -73,21 +73,15 @@ func fight(target: Enemy, to: Vector3) -> void:
 
 	var facing := player.get_forward().dot(dir)
 	var in_sweet := dist >= sweet_near and dist <= sweet_far
-	# A frantic player dashes anyway when the target is close and they're full on charges.
-	var impatient := dist < sweet_near and player.energy.charge >= float(player.energy.max_charges) - 0.05
+	# A frantic player dashes anyway when the target is close and they're full on energy.
+	var impatient := dist < sweet_near and player.energy.pips >= float(player.energy.max_pips) - 0.15
 	if not blocked and facing > 0.97 and (in_sweet or impatient) and hands.can_dash():
 		hands.dash()
 
 
-## Follow-Up and Ramjet: what a player does with the thrusters around a dash.
+## Follow-Up: what a player does with the thrusters after a dash.
 ## Returns true if it used this frame.
 func use_thrusters() -> bool:
-	if player.is_boosting and player.has_upgrade(&"ramjet") > 0 and player.energy.charge > (1.1 if _plain else 0.35):
-		var goal := pick_target()
-		if goal != null and not goal.is_huge():
-			hands.move((goal.global_position - player.global_position).normalized())
-			hands.thrust()
-			return true
 	if _plain:
 		return false
 	if player.has_upgrade(&"follow_up") > 0 and not player.is_dashing and player.thrusters.follow_left > 0.0 and get_tree().get_nodes_in_group("boss").is_empty():
@@ -100,9 +94,9 @@ func use_thrusters() -> bool:
 	return false
 
 
-## Cards that a thrust loads: sidestep first while there is charge to spare for the dash after it.
+## Cards that a thrust loads: sidestep first while there is energy to spare for the dash after it.
 func _load_up(dist: float, dir: Vector3) -> bool:
-	if player.is_boosting or player.energy.charge < 1.34 or dist > 16.0:
+	if player.is_boosting or player.energy.pips < 4.0 or dist > 16.0:
 		return false
 	if player.bay.placed() >= player.bay.drones.size() or randf() > 0.12:
 		return false
@@ -120,8 +114,8 @@ func _set_up_thrust(target: Enemy, to: Vector3, dist: float, dir: Vector3, block
 	if player.is_boosting:
 		return true   # a dash now would cut the thrust short
 	# A thrust that slips past: beside the ship, not into it, and beyond it.
-	# The pass pays 1/4 charge back, so 0.9 charges still leave a full dash.
-	if player.energy.charge < 0.9 or target is Drone or blocked:
+	# The pass pays the thrust back, so three pips still leave a full dash.
+	if player.energy.pips < 3.0 or target is Drone or blocked:
 		_close_in = 0.0
 		return false
 	_close_in += get_physics_process_delta_time()

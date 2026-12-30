@@ -81,7 +81,7 @@ func _tear_apart(boss: TornBoss) -> bool:
 func _plan_clash(attack: bool, spread: float) -> float:
 	if attack and not _clash_planned:
 		_clash_planned = true
-		_clash_try = not _never and player.energy.charge >= 0.7
+		_clash_try = not _never and player.energy.pips >= 2.1
 		_clash_gap = 0.0 if _sure else randfn(0.0, spread)
 	elif not attack:
 		_clash_planned = false
@@ -115,7 +115,7 @@ func _dreadnought(boss: Dreadnought) -> void:
 	var charging := fights and boss.state != Dreadnought.State.DRIFT
 	if charging and boss.state == Dreadnought.State.AIM and not _clash_planned:
 		_clash_planned = true
-		_clash_try = not _never and player.energy.charge >= 0.7
+		_clash_try = not _never and player.energy.pips >= 2.1
 	elif not charging:
 		_clash_planned = false
 	if charging:
@@ -210,7 +210,7 @@ func _weaver(w: Weaver) -> void:
 		move = -to.normalized() if to.length() < 3.5 else Vector3.ZERO
 		if _clash_try:
 			_dash_on_blue(w)
-		elif w._state_left < 0.45 and player.energy.charge >= player.thrusters.cost and not player.is_boosting:
+		elif w._state_left < 0.45 and player.energy.pips >= player.thrusters.cost and not player.is_boosting:
 			hands.move(to.normalized())
 			hands.thrust()
 			return
@@ -226,7 +226,7 @@ func _weaver(w: Weaver) -> void:
 		for i in Weaver.SHIPS:   # a thrust slips through a thread that sweeps closer
 			var t := w._threads[i]
 			var gap := Geo.to(at, t.closest(at))
-			if t.mode == EnergyBeam.Mode.ON and gap.length() < 2.3 and gap.dot(w._drift[i]) < 0.0 and player.energy.charge >= player.thrusters.cost and not player.is_boosting:
+			if t.mode == EnergyBeam.Mode.ON and gap.length() < 2.3 and gap.dot(w._drift[i]) < 0.0 and player.energy.pips >= player.thrusters.cost and not player.is_boosting:
 				hands.move(gap.normalized())
 				hands.thrust()
 				return
@@ -296,7 +296,7 @@ func _lodestone(b: Lodestone) -> void:
 		red = b._aimed[0].rock
 		dir = b._aimed[0].dir
 	var ball := b._boulder if is_instance_valid(b._boulder) and not b._boulder.returned else null
-	var tries := ball != null and _clash_try and player.energy.charge >= 0.95
+	var tries := ball != null and _clash_try and player.energy.pips >= 2.85
 	if tries:
 		player.aim.override = ball.global_position
 		_dash_on_blue(b)

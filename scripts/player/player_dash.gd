@@ -20,7 +20,7 @@ var is_slung: bool = false        ## it went through a sling web
 var is_blink: bool = false        ## through a part of an open boss
 var is_drawn: bool = false        ## Full Draw: let go at the right moment
 
-var _paid: float = 1.0
+var _paid: float = DashEnergy.DASH   ## pips
 var _left: float = 0.0
 var _speed_now: float = 44.0
 var _start_tip: Vector3 = Vector3.ZERO
@@ -33,7 +33,7 @@ func try_start(drawn: bool = false) -> void:
 	if player.energy.can_dash():
 		_paid = player.energy.dash_cost()
 		player.dash_row.dash_started()
-		player.energy.spend(_paid)
+		player.energy.spend_dash(_paid)
 		is_drawn = drawn
 		_start()
 	else:
@@ -73,7 +73,6 @@ func _start() -> void:
 	player.long_body.dash_started()
 	player.bay.dash_started()
 	player.set_ghost(true)
-	player.energy.renew_budget()
 	player.count("dashes")
 
 
@@ -152,7 +151,7 @@ func end() -> void:
 	is_drawn = false
 	player.set_ghost(false)
 	if player.hits.is_empty() and player.has_upgrade(&"fast_recharge") >= 2:
-		player.energy.refund(_paid * 0.5)
+		player.energy.earn(Upgrades.MISS_REFUND, &"fast_recharge")
 	player.weapons.dash_blast()
 
 

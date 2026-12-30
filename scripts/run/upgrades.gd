@@ -28,18 +28,13 @@ const TYPE_PILLARS := {Type.DASH: "land one perfect strike", Type.REFLEX: "keep 
 	Type.FIRE: "set ships on fire, move on", Type.WRECK: "throw what you destroy"}
 const TYPE_COLORS := {Type.DASH: Color(0.45, 0.88, 1.0), Type.REFLEX: Color(0.82, 0.6, 1.0),
 	Type.HULL: Color(0.5, 1.0, 0.62), Type.FIRE: Color(1.0, 0.56, 0.3), Type.WRECK: Color(0.93, 0.84, 0.66)}
-const HIT_REFUND := 0.25   ## Clean Cut
-## Siphon: charge for the first kill of a chain, and how much more for each one after it.
-const SIPHON_STEP := 0.125
-const SIPHON_MOST := 0.5
+const PIP := 1.0           ## energy that Clean Cut, Near Miss, Spare Parts and Siphon give back
+const MISS_REFUND := 1.0   ## Fast Recharge II: for a dash that hits nothing
 const RED_LINE := 0.01      ## faster refill for each point of hull missing
 const RED_LINE_MAX := 0.6
 const IRON_PROW_SHARE := 0.3
 const HEAVY_PERFECT := 1.5  ## Heavy Prow: a perfect hit throws this much harder
-## Slipstream: what it pays on top of what the thrust cost.
-const PASS_BONUS := 0.1
-const PASS_MORE := 0.15    ## for every further ship passed in one burn of a Ramjet
-const PASS_SAFE := 0.4     ## seconds nothing can hurt the player after slipping past a ship
+const PASS_SAFE := 0.4     ## Slipstream: seconds nothing can hurt the player after slipping past a ship
 ## Damage of one hit of each damaging upgrade. The game code and the cards both read this,
 ## so the numbers shown are always the real ones. {d} in a description is this value.
 ## They are chosen by what they do to a gunboat (72 hull, crippled at 21) and a tether ship (48):
@@ -98,7 +93,6 @@ const BOILER_MOST := 0.6
 const BOILER_BOSS := 4
 const MELT_BONUS := 1.25       ## Meltdown: a perfect hit on something that burns
 const KEG_REACH := 4.0         ## Powder Keg
-const SPARE_PARTS := 0.334     ## charge for every wreck that appears
 
 const CATALOGUE := {
 	# --- Dash
@@ -466,12 +460,12 @@ static func change(id: StringName, player: Player) -> Array[String]:
 			return ["Dash length", "%.1f" % length, "%.1f m" % (length * (1.25 if level == 1 else 1.15))]
 		&"fast_recharge":
 			if level == 1:
-				return ["Refill", "%.1f" % player.energy.recharge_time, "%.1f s" % (player.energy.recharge_time * 0.8)]
+				return ["Refill", "%.2f" % player.energy.pip_time, "%.2f s a pip" % (player.energy.pip_time * 0.8)]
 		&"long_nozzles":
 			var reach := player.thrusters.speed * player.thrusters.duration
 			return ["Thrust length", "%.1f" % reach, "%.1f m" % (reach * 1.4)]
 		&"capacitor", &"glass_reactor":
-			return ["Charges", str(player.energy.max_charges), str(player.energy.max_charges + 1)]
+			return ["Pips", str(player.energy.max_pips), str(player.energy.max_pips + int(DashEnergy.DASH))]
 		&"reinforced_hull":
 			return ["Max hull", str(roundi(player.hull.max_health)), str(roundi(player.hull.max_health + 20.0))]
 	return []
@@ -514,11 +508,11 @@ static func apply(player: Player, id: StringName) -> void:
 			if level == 2:
 				player.strength.fade_start = 0.95
 		&"capacitor":
-			player.energy.max_charges += 1
-			player.energy.charge += 1.0
+			player.energy.max_pips += int(DashEnergy.DASH)
+			player.energy.pips += DashEnergy.DASH
 		&"fast_recharge":
 			if level == 1:
-				player.energy.recharge_time *= 0.8
+				player.energy.pip_time *= 0.8
 				player.energy.pause -= 0.3
 		&"long_nozzles":
 			player.thrusters.duration *= 1.4
@@ -527,8 +521,8 @@ static func apply(player: Player, id: StringName) -> void:
 				player.hits.knockback *= 1.3
 				Game.launch_damage_multiplier += 0.3
 		&"glass_reactor":
-			player.energy.max_charges += 1
-			player.energy.charge += 1.0
+			player.energy.max_pips += int(DashEnergy.DASH)
+			player.energy.pips += DashEnergy.DASH
 			player.hull.shrink(GLASS_COST)
 		&"reinforced_hull":
 			player.hull.grow(20.0)

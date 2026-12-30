@@ -117,7 +117,7 @@ func _open(mode: StringName) -> void:
 		_:
 			await _take_controls()
 			_player.hull.health = _player.hull.max_health
-			_player.energy.charge = float(_player.energy.max_charges)
+			_player.energy.pips = float(_player.energy.max_pips)
 			Game.kills = 0
 			spawner.reset()
 			Game.run = RunState.new()
@@ -242,7 +242,7 @@ func _fight_won() -> void:
 		return
 	run.add_scrap(25 if _encounter.elite else 12)
 	_player.hull.heal(fight_heal + (8.0 if _player.has_upgrade(&"reinforced_hull") >= 2 else 0.0))
-	_player.energy.refund(float(_player.energy.max_charges))   # full tank for the orbs
+	_player.energy.refund(float(_player.energy.max_pips))   # full tank for the orbs
 	var earned := run.scrap_earned - _fight_scrap_start
 	await get_tree().create_timer(1.2, false).timeout
 	if not _player.is_dead:
@@ -338,7 +338,7 @@ func _sector_cleared() -> void:
 func _jump_to_next_sector() -> void:
 	var sector := Game.run.sector() + 1
 	_hud.set_run_info(Game.run)
-	_player.energy.refund(float(_player.energy.max_charges))
+	_player.energy.refund(float(_player.energy.max_pips))
 	world.arrived.connect(_hud.show_sector.bind(sector), CONNECT_ONE_SHOT)
 	await world.jump_to(Sectors.info(sector).look)
 	if not _player.is_dead:
