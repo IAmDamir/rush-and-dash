@@ -3,8 +3,6 @@ extends PlayerPart
 ## How the ship looks and sounds: engine, wake, the cone on the prow while the dash is at full
 ## strength, the gauge around the ship, and the special state it is in.
 
-const ENGINE_COLOR := Color(0.45, 0.85, 1.0)
-const DASH_COLOR := Color(0.4, 0.85, 1.0)
 const FULL_COLOR := Color(0.55, 1.0, 1.0)
 const BOW: Shader = preload("res://shaders/bow_shock.gdshader")
 const STRETCH := Vector3(0.74, 1.0, 1.42)     ## the ship in the first moment of a dash
@@ -12,6 +10,12 @@ const STRETCH := Vector3(0.74, 1.0, 1.42)     ## the ship in the first moment of
 ## The special state shown on the ship and around it, see StateLook.
 var state: StringName = &""
 var gauge: ShipGauge
+
+var _colors: Dictionary = Hangar.SHIPS[Hangar.CORE]   ## engine and dash, see Hangar
+var _model: Node3D                    ## the hull alone, without what upgrades add
+var _cars: Array[Node3D] = []         ## what the Wyrm pulls behind it
+var _core: MeshInstance3D             ## what glows on the Furnace: hotter with every perfect hit
+var _core_mat: StandardMaterial3D
 
 var _hull: MeshInstance3D
 var _hull_material: StandardMaterial3D
@@ -30,8 +34,6 @@ var _seen: Dictionary = {}            ## state -> when it last showed, so a blin
 
 
 func build() -> void:
-	_hull = ShipMeshes.build_player_ship(player.visual, player.hull_length, player.hull_width, player.hull_height)
-	_hull_material = _hull.material_override
 	_build_engine()
 	_trail = DashTrail.new()
 	_trail.ship = player
@@ -46,6 +48,50 @@ func build() -> void:
 	gauge = ShipGauge.new()
 	gauge.player = player
 	player.add_child(gauge)
+	wear(Hangar.CORE)
+
+
+## The hull, the engine and the trace of a dash of another ship.
+func wear(id: StringName) -> void:
+	if _model != null:
+		_model.queue_free()
+	_model = Node3D.new()
+	player.visual.add_child(_model)
+	_hull = PlayerShipMeshes.build(_model, id, player.hull_length, player.hull_width, player.hull_height)
+	_hull_material = _hull.material_override
+	_colors = Hangar.info(id)
+	_engine_light.light_color = _colors.engine
+	_engine.color_ramp = _flame_colors(_colors.engine)
+	_trail.paint(_colors.deep, _colors.hot)
+	_cars.clear()
+	for i in PlayerShipMeshes.TAIL:
+		var car := _model.get_node_or_null("Car%d" % i) as Node3D
+		if car != null:
+			car.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			car.top_level = true
+			car.global_transform = player.global_transform.translated_local(Vector3(0.0, 0.0, PlayerShipMeshes.TAIL_START + PlayerShipMeshes.TAIL_GAP * i))
+			_cars.append(car)
+	_core = null
+	if id == &"furnace":
+		_core_mat = MeshKit.glow(_colors.engine, 1.0)
+		_core = MeshKit.ball(_model, 0.46, Vector3(0.0, player.hull_height * 0.95, player.hull_length * 0.13), _core_mat, 12)
+	StateLook.apply(player.visual, state)
+
+
+## The Wyrm's cars run after the ship like a train.
+func _process(_delta: float) -> void:
+	if _cars.is_empty():
+		return
+	var ship := player.get_global_transform_interpolated()
+	var ahead := ship.translated_local(Vector3(0.0, 0.0, 1.3)).origin
+	for i in _cars.size():
+		var car := _cars[i]
+		var gap := 0.68 if i == 0 else PlayerShipMeshes.TAIL_GAP
+		var back := Geo.to(ahead, car.global_position)
+		back = back.normalized() if back.length() > 0.01 else ship.basis.z
+		var at := ahead + back * gap
+		car.global_transform = Transform3D(Basis(Vector3.UP, Geo.yaw(-back)), at)
+		ahead = at
 
 
 ## The gauge shows itself again as soon as the ship flies.
@@ -57,6 +103,10 @@ func update() -> void:
 	_iron.visible = player.has_upgrade(&"iron_prow") > 0
 	_update_engine()
 	_update_state()
+	if _core != null:
+		var heat := clampf(float(player.backdraft.heat) / Backdraft.NEED, 0.0, 1.0)
+		_core_mat.albedo_color = _colors.engine * (0.7 + 2.0 * heat)
+		_core.scale = Vector3.ONE * (0.85 + 0.35 * heat)
 
 
 # --- The dash -------------------------------------------------------------------------------
@@ -74,13 +124,30 @@ func dash_started(tip: Vector3) -> void:
 	var at := player.global_position
 	var back := -player.dash.direction
 	_dash_from = at
-	Fx.sparks(player, at + back * player.hull_length * 0.4, back, DASH_COLOR, 22, 24.0, 32.0)
-	Fx.flash(player, at, Color(0.4, 0.8, 1.0), 4.5, 9.0, 0.25)
+	Fx.sparks(player, at + back * player.hull_length * 0.4, back, _colors.hot, 22, 24.0, 32.0)
+	Fx.flash(player, at, _colors.hot, 4.5, 9.0, 0.25)
 	Fx.warp(at, 5.0, 1.3, 0.35)
+	_leap_off(at)
 	if player.dash.is_blink:
 		player.visual.visible = false
 	else:
 		_reshape(STRETCH, 0.34)
+
+
+## Every ship leaves in its own way.
+func _leap_off(at: Vector3) -> void:
+	match player.ship:
+		&"mirror":   # its reflections stay behind on both sides
+			for side: float in [-1.0, 1.0]:
+				var ghost := _hull.global_transform
+				ghost.origin += Geo.right_of(player.dash.direction) * side * 1.7
+				leave_ghost(ghost, _colors.hot, 0.4)
+		&"furnace":   # a puff of embers from both stacks
+			for side: float in [-1.0, 1.0]:
+				Fx.burst(player, at + Geo.right_of(player.dash.direction) * side * 0.9, _colors.engine, 12, 8.0, 0.2)
+		&"wyrm":   # scales come off along its back
+			for car in _cars:
+				Fx.burst(player, car.global_position, _colors.hot, 5, 7.0, 0.16)
 
 
 ## Pulls the ship out of shape, then lets it spring back.
@@ -100,7 +167,7 @@ func dash_ended() -> void:
 	if player.dash.is_blink:
 		_arrive()
 	else:
-		Fx.sparks(player, player.dash.tip(), player.dash.direction, DASH_COLOR, 8, 13.0, 40.0, 0.7)
+		Fx.sparks(player, player.dash.tip(), player.dash.direction, _colors.hot, 8, 13.0, 40.0, 0.7)
 
 
 ## Back from a blink: one cut of light along the whole way, and the ship bursts out of its end.
@@ -301,7 +368,7 @@ func _update_state() -> void:
 		return
 	state = now
 	StateLook.apply(player.visual, now)
-	_engine_light.light_color = StateLook.tint(now) if now != &"" else ENGINE_COLOR
+	_engine_light.light_color = StateLook.tint(now) if now != &"" else _colors.engine
 	if now != &"" and is_new:
 		# The world feels the change too: a flash on the floor and a ripple.
 		var is_slow := now == &"timeless"
@@ -322,7 +389,6 @@ func _update_engine() -> void:
 
 func _build_engine() -> void:
 	_engine_light = OmniLight3D.new()
-	_engine_light.light_color = ENGINE_COLOR
 	_engine_light.omni_range = 5.0
 	_engine_light.light_energy = 0.6
 	_engine_light.position = Vector3(0.0, 0.8, player.hull_length * 0.55)
@@ -345,16 +411,19 @@ func _build_engine() -> void:
 	_engine.gravity = Vector3.ZERO
 	_engine.initial_velocity_min = 4.0
 	_engine.initial_velocity_max = 7.0
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.7, 0.95, 1.0, 0.9))
-	grad.set_color(1, Color(0.2, 0.5, 1.0, 0.0))
-	_engine.color_ramp = grad
 	var curve := Curve.new()
 	curve.add_point(Vector2(0.0, 1.0))
 	curve.add_point(Vector2(1.0, 0.2))
 	_engine.scale_amount_curve = curve
 	_engine.position = Vector3(0.0, 0.0, player.hull_length * 0.42)
 	player.visual.add_child(_engine)
+
+
+static func _flame_colors(color: Color) -> Gradient:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(color.lerp(Color.WHITE, 0.5), 0.9))
+	grad.set_color(1, Color(color.darkened(0.3), 0.0))
+	return grad
 
 
 ## Bright in the middle, gone at the edge.

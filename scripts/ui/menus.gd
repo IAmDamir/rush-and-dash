@@ -187,7 +187,7 @@ func show_pause() -> void:
 	right.add_theme_constant_override("separation", 12)
 	right.custom_minimum_size.x = 720
 	columns.add_child(right)
-	right.add_child(UiKit.label("YOUR SHIP", 32, Color.WHITE))
+	right.add_child(UiKit.label("YOUR SHIP" if player.ship == Hangar.CORE else "YOUR SHIP: %s" % str(Hangar.info(player.ship).name).to_upper(), 32, Color.WHITE))
 	right.add_child(_ship_numbers())
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(720, 428)

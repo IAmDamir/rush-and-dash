@@ -88,6 +88,10 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- Title, tutorial, run ---------------------------------------------------------------
 
 func _start_run(options: RunOptions) -> void:
+	if options.ship != &"":
+		Hangar.outfit(_player, options.ship)
+	else:
+		await _pick_ship()
 	Game.run = RunState.new(options.run_seed)
 	options.skip_ahead(Game.run)
 	world.set_look(Sectors.info(options.start_sector - 1).look)
@@ -98,6 +102,23 @@ func _start_run(options: RunOptions) -> void:
 		_grow_ship(Encounters.BOSSES[sector][0])
 	_hud.set_run_info(Game.run)
 	_choose_next.call_deferred()
+
+
+## Asks for the ship, if this player has more than the first one.
+func _pick_ship() -> void:
+	var ships := Hangar.unlocked()
+	if ships.size() < 2:
+		return
+	if not is_node_ready():
+		await ready
+	_player.look.show_gauge(false)
+	_hud.show_run_info(false)
+	_screens.show_ships(ships, Hangar.last())
+	var id: StringName = await _screens.ship_picked
+	Hangar.remember(id)
+	Hangar.outfit(_player, id)
+	_player.look.show_gauge(true)
+	_hud.show_run_info(true)
 
 
 ## Shows the title, or starts the tutorial or a run in the arena that is already there.
@@ -119,6 +140,7 @@ func _open(mode: StringName) -> void:
 			lessons.finished.connect(_open.bind(&"run"))
 			add_child(lessons)
 		_:
+			await _pick_ship()
 			await _take_controls()
 			_player.hull.health = _player.hull.max_health
 			_player.energy.pips = float(_player.energy.max_pips)
@@ -236,6 +258,9 @@ func _fight_won() -> void:
 	if Encounters.is_boss(_encounter.kind):
 		run.stops_cleared += 1
 		run.won = run.is_last_sector()
+		var new_ship := Hangar.beat(_encounter.kind)   # at once: it stays, however this run ends
+		if new_ship != &"":
+			run.new_ships.append(new_ship)
 		await get_tree().create_timer(2.5, false).timeout
 		if _player.is_dead:
 			return
@@ -340,6 +365,9 @@ func _sector_cleared() -> void:
 	await get_tree().create_timer(1.6, false).timeout
 	if _player.is_dead:
 		return
+	if not run.new_ships.is_empty() and int(Hangar.info(run.new_ships[-1]).boss) == int(_encounter.kind):
+		_screens.show_unlock(run.new_ships[-1])
+		await _screens.closed
 	var loot := "+%d max hull  ·  %d hull repaired  ·  +%d scrap" % [int(BOSS_HULL), repaired, BOSS_SCRAP]
 	var piece := Encounters.trophy(_encounter.kind)
 	if _player.has_upgrade(piece) > 0:
@@ -403,5 +431,8 @@ func _end_run(won: bool) -> void:
 	var subtitle := "Sector %d of %d, %s" % [run.sector() + 1, Encounters.SECTORS, Sectors.info(run.sector()).name]
 	if won:
 		subtitle = ("The Lodestone is broken." if _encounter.kind == Encounters.Kind.LODESTONE else "The Weaver is unstrung.") + " All three sectors are clear."
+	if not run.new_ships.is_empty():
+		var names := run.new_ships.map(func(id: StringName) -> String: return Hangar.info(id).name)
+		best_line = "You can now fly: %s\n%s" % [", ".join(names), best_line]
 	Sound.play(&"win" if won else &"lose")
 	_screens.show_end(won, subtitle, tiles, _player, best_line, Game.restart)

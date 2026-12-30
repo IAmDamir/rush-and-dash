@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Each screen also knows how to choose by itself (auto_pick) for automated playtests.
 
 signal closed
+signal ship_picked(id: StringName)
 
 const TEXT := UiKit.TEXT
 const DIM := UiKit.DIM
@@ -271,6 +272,61 @@ func _centered(c: Control) -> CenterContainer:
 	var center := CenterContainer.new()
 	center.add_child(c)
 	return center
+
+
+# --- Ships ------------------------------------------------------------------------
+
+## Before a run. `current`: the ship flown last.
+func show_ships(ships: Array[StringName], current: StringName) -> void:
+	var box := _open("CHOOSE YOUR SHIP")
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	for id in ships:
+		var b := _ship_card(id, _pick_ship.bind(id))
+		row.add_child(b)
+		if id == current:
+			b.grab_focus.call_deferred()
+	_auto = _pick_ship.bind(current)
+
+
+func _pick_ship(id: StringName) -> void:
+	close()
+	ship_picked.emit(id)
+
+
+func show_unlock(id: StringName) -> void:
+	Sound.play(&"win")
+	var box := _open("NEW SHIP UNLOCKED", "You can fly it from your next run on")
+	var b := _ship_card(id, close)
+	box.add_child(_centered(b))
+	box.add_child(_centered(UiKit.button("Continue", close, UiKit.GOOD, 18)))
+	b.grab_focus.call_deferred()
+	_auto = close
+
+
+func _ship_card(id: StringName, on_press: Callable) -> Button:
+	var inf := Hangar.info(id)
+	var b := _card("", "", "", inf.color, Vector2(262, 410), on_press)
+	var v := b.get_child(0) as VBoxContainer
+	v.add_child(ShipPreview.make(id, Vector2(230, 140)))
+	var name_l := UiKit.label(str(inf.name), 24, Color.WHITE, true)
+	name_l.add_theme_font_override("font", UiKit.TITLE_FONT)
+	v.add_child(name_l)
+	v.add_child(UiKit.label("%d hull" % int(inf.hull), 17, UiKit.HULL, true))
+	v.add_child(_paragraph(inf.desc, true))
+	if inf.card == &"":
+		return b
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(Icon.upgrade(inf.card, 24.0))
+	row.add_child(UiKit.label(Upgrades.name_of(inf.card, 1), 17, Upgrades.TYPE_COLORS[Upgrades.type_of(inf.card)]))
+	v.add_child(row)
+	v.add_child(_paragraph(Upgrades.text(inf.card, "desc", {}), true))
+	return b
 
 
 # --- Encounter choice --------------------------------------------------------------

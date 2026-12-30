@@ -34,6 +34,8 @@ const WORLD_LAYER := 1 << 0
 @export var hull_height: float = 0.7
 
 var is_dead: bool = false
+## Which one of the Hangar this is.
+var ship: StringName = Hangar.CORE
 ## Upgrades taken this run: id -> stacks (see Upgrades).
 var upgrades: Dictionary = {}
 ## Counters for automated playtests, balancing and the end screen.

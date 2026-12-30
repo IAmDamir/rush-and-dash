@@ -7,6 +7,10 @@ signal scrap_changed
 
 const SAVE_PATH := "user://progress.cfg"
 
+## Test runs must not count as the player's, so nothing of them is saved.
+static var is_saving: bool = OS.get_cmdline_user_args().is_empty()
+static var save_path: String = SAVE_PATH
+
 var rng := RandomNumberGenerator.new()
 var stop: int = -1                       ## current stop through all sectors, 0-based (-1 = not launched yet)
 var met: Dictionary = {}                 ## kinds of veteran ships already introduced
@@ -18,6 +22,7 @@ var scrap: int = 0:
 		scrap_changed.emit()
 var scrap_earned: int = 0
 var stops_cleared: int = 0
+var new_ships: Array[StringName] = []     ## unlocked during this run, see Hangar
 var start_msec: int = 0
 var won: bool = false
 var _scrap_part: float = 0.0               ## earned but not yet a whole piece
@@ -95,7 +100,7 @@ const SECTION := "three_sectors"   ## best results of the shorter one-sector run
 ## Best results so far: {stops, kills, wins, runs}.
 static func best() -> Dictionary:
 	var cfg := ConfigFile.new()
-	cfg.load(SAVE_PATH)
+	cfg.load(save_path)
 	var out := {}
 	for key: String in ["stops", "kills", "wins", "runs"]:
 		out[key] = int(cfg.get_value(SECTION, key, 0))
@@ -105,7 +110,7 @@ static func best() -> Dictionary:
 ## Saves best results and returns {best_stops, best_kills, wins, runs}.
 func record_result(kills: int) -> Dictionary:
 	var cfg := ConfigFile.new()
-	cfg.load(SAVE_PATH)
+	cfg.load(save_path)
 	var best_stops := maxi(int(cfg.get_value(SECTION, "stops", 0)), stops_cleared)
 	var best_kills := maxi(int(cfg.get_value(SECTION, "kills", 0)), kills)
 	var wins := int(cfg.get_value(SECTION, "wins", 0)) + (1 if won else 0)
@@ -114,6 +119,6 @@ func record_result(kills: int) -> Dictionary:
 	cfg.set_value(SECTION, "kills", best_kills)
 	cfg.set_value(SECTION, "wins", wins)
 	cfg.set_value(SECTION, "runs", runs)
-	if OS.get_cmdline_user_args().is_empty():   # test runs must not count as the player's
-		cfg.save(SAVE_PATH)
+	if is_saving:
+		cfg.save(save_path)
 	return {"best_stops": best_stops, "best_kills": best_kills, "wins": wins, "runs": runs}

@@ -4,6 +4,7 @@ extends RefCounted
 ##  --title / --tutorial        open that instead of a run
 ##  --seed=N                    the same encounters and rewards every time
 ##  --start-sector=N --start-stop=N --upgrades=a,b    start further along the route
+##  --ship=mirror               fly this ship; --ships=mirror,wyrm    these masters were beaten before
 ##  --start-wave=N              every wave of the test set in order, endlessly
 ##  --warm                      draw everything once at the start, as in a normal launch
 ##  --autopilot                 a bot plays, see Autopilot for its own flags
@@ -15,6 +16,7 @@ var start_sector: int = 1
 var start_wave: int = 0            ## 0 = a normal run
 var upgrades: PackedStringArray = []
 var autopilot: bool = false
+var ship: StringName = &""         ## empty = ask, if there is anything to choose
 
 
 func _init() -> void:
@@ -30,6 +32,10 @@ func _init() -> void:
 				start_stop = int(value)
 			"--start-sector":
 				start_sector = clampi(int(value), 1, Encounters.SECTORS)
+			"--ship":
+				ship = StringName(value) if Hangar.SHIPS.has(StringName(value)) else Hangar.CORE
+			"--ships":
+				Hangar.unlock_for_test(value.split(",", false))
 			"--upgrades":
 				upgrades = value.split(",", false)
 
