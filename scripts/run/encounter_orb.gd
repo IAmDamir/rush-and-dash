@@ -1,13 +1,14 @@
 class_name EncounterOrb
 extends Node3D
 ## A floating orb in the arena that stands for one possible next stop. It shows what the stop pays:
-## the sign of a card path, the card a boss leaves behind, or the kind of a stop without a fight.
+## the sign of a card path, the boss itself, or the kind of a stop without a fight.
 ## The player picks it by dashing through it.
 
 const SHADER: Shader = preload("res://shaders/orb_shell.gdshader")
 const RADIUS := 1.25
 const HIT_REACH := 1.5   ## how far off the dash line still counts
 const SIGN_PIXELS := 128.0
+const BOSS_SIDE := 4.6   ## meters across the model of a boss
 
 
 var offer: Dictionary
@@ -27,26 +28,14 @@ var _outside: bool = false    ## the player was clear of the orb before this das
 var _prev_player: Vector3
 
 
-## The card a boss leaves behind, or nothing if the ship has it already.
-func _piece() -> StringName:
-	var trophy := Encounters.trophy(offer.kind)
-	return &"" if trophy == &"" or (Game.player as Player).has_upgrade(trophy) > 0 else trophy
-
-
 func _ready() -> void:
 	add_to_group("encounter_orbs")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var inf: Dictionary = Encounters.INFO[offer.kind]
 	var reward: int = offer.reward
-	var trophy := _piece()
-	var pays_rares := trophy == &"" and Encounters.trophy(offer.kind) != &""
 	_color = inf.color
 	if reward >= 0:
 		_color = Upgrades.TYPE_COLORS[reward]
-	elif trophy != &"":
-		_color = Upgrades.TYPE_COLORS[Upgrades.type_of(trophy)]
-	elif pays_rares:
-		_color = UiKit.GOLD
 	elif Encounters.is_fight(offer.kind):
 		_color = Color(0.8, 0.9, 1.0)
 	var color := _color
@@ -65,12 +54,13 @@ func _ready() -> void:
 	_shell_mat.shader = SHADER
 	_shell_mat.set_shader_parameter("tint", color)
 	shell.material_override = _shell_mat
+	shell.visible = not Encounters.is_boss(offer.kind)   # it would hide the model
 	_body.add_child(shell)
 	_model = Node3D.new()
 	_body.add_child(_model)
 	_build_model(color)
 
-	_body.add_child(_ring(RADIUS * 1.55, 0.12, color, -0.9))
+	_body.add_child(_ring(BOSS_SIDE * 0.56 if Encounters.is_boss(offer.kind) else RADIUS * 1.55, 0.12, color, -0.9))
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.omni_range = 5.0
@@ -90,7 +80,6 @@ func _ready() -> void:
 		title = Trials.task(offer.trial, Encounters.sector_of(Game.run.stop + 1))
 		sub = "TRIAL"
 	elif Encounters.is_boss(offer.kind):
-		title = Upgrades.info(trophy).name.to_upper() if trophy != &"" else "2 RARE CARDS" if pays_rares else title
 		sub = "BOSS"
 	else:
 		sub = "NO FIGHT"
@@ -125,42 +114,20 @@ func _label(text: String, size: int, color: Color, lift: float) -> Label3D:
 	l.pixel_size = 0.0125
 	l.modulate = Color(color, 0.0)
 	l.outline_modulate = Color(0, 0, 0, 0.0)
-	l.position = Vector3(0.0, 0.4, 4.3 if is_below else -2.5)
+	l.position = Vector3(0.0, 0.4, 4.3 if is_below else (-3.2 if Encounters.is_boss(offer.kind) else -2.5))
 	l.offset.y = lift   # in the label's own plane, so the two lines never collide
 	add_child(l)
 	return l
 
 
 func _build_model(color: Color) -> void:
-	var trophy := _piece()
 	if int(offer.reward) >= 0:
 		_put_up_sign(TypeBadge.make(offer.reward, SIGN_PIXELS))
 		return
-	if trophy != &"":
-		_put_up_sign(Icon.upgrade(trophy, SIGN_PIXELS))
-		return
-	if Encounters.trophy(offer.kind) != &"":
-		_put_up_sign(Icon.make(&"rarity", SIGN_PIXELS, UiKit.GOLD))
+	if Encounters.is_boss(offer.kind):
+		BossMeshes.build_small(_model, offer.kind, BOSS_SIDE)
 		return
 	match int(offer.kind):
-		Encounters.Kind.WEAVER:
-			for i in 3:
-				var turn := TAU * float(i) / 3.0
-				var holder := Node3D.new()
-				holder.position = Vector3(sin(turn), 0.0, cos(turn)) * 0.72
-				holder.rotation.y = turn
-				_model.add_child(holder)
-				BossMeshes.build_spindle(holder, 0.95, 0.42, Weaver.HULL_COLOR, Weaver.THREAD)
-				_bar(Vector3(1.24, 0.07, 0.07), Vector3(sin(turn + PI / 3.0), 0.0, cos(turn + PI / 3.0)) * 0.36, rad_to_deg(turn + PI / 3.0), color)
-		Encounters.Kind.LODESTONE:
-			BossMeshes.build_lodestone(_model, Lodestone.CORE_RADIUS)
-			for i in 5:
-				var turn := TAU * float(i) / 5.0
-				var holder := Node3D.new()
-				holder.position = Vector3(cos(turn), 0.0, sin(turn)) * 3.6
-				_model.add_child(holder)
-				ShipMeshes.build_rock(holder, 0.85)
-			_model.scale = Vector3.ONE * 0.26
 		Encounters.Kind.REPAIR:
 			_bar(Vector3(0.35, 0.3, 1.2), Vector3.ZERO, 0.0, color)
 			_bar(Vector3(1.2, 0.3, 0.35), Vector3.ZERO, 0.0, color)

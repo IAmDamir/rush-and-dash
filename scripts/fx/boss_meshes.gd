@@ -7,6 +7,53 @@ extends RefCounted
 ## Dreadnought boss: a long armored wedge with nine parts that can be torn off it.
 ## "parts": one entry each, in the order of Dreadnought.PARTS: {pos, nodes, glow}.
 ## "shells": armor over the second and third set of parts, blown off when a set is gone.
+## A small model of a boss (Encounters.Kind) that is about `side` meters across, for the choice of the
+## next stop. The nose points to -Z.
+static func build_small(parent: Node3D, kind: int, side: float) -> void:
+	var on := Node3D.new()
+	parent.add_child(on)
+	var across := 7.0
+	match kind:
+		Encounters.Kind.BOSS:
+			build_dreadnought(on, 13.5, 8.0, 1.6)
+			across = 13.0
+		Encounters.Kind.MIRROR:
+			ShipMeshes.build_player_ship(on, 6.6, 4.3, 1.05, Color(0.42, 0.18, 0.4), Color(0.16, 0.08, 0.18), Mirror.TINT)
+			build_mirror_parts(on, 6.6, 4.3, 1.05, Mirror.TINT)
+			across = 6.4
+		Encounters.Kind.FURNACE:
+			build_furnace(on, Furnace.RING, Furnace.PLATES, Furnace.PLATE_HALF)
+			across = Furnace.RING * 2.2
+		Encounters.Kind.WYRM:   # a train that bends round
+			for i in 5:
+				var turn := -0.75 + 0.42 * i
+				var car := Node3D.new()
+				car.position = Vector3(cos(turn) * 5.0 - 4.0, 0.0, sin(turn) * 5.0 - 0.4)
+				car.rotation.y = -turn
+				on.add_child(car)
+				if i == 0:
+					build_wyrm_head(car)
+				else:
+					build_wyrm_car(car, i == 4)
+			across = 8.0
+		Encounters.Kind.WEAVER:
+			for i in 3:
+				var turn := TAU * float(i) / 3.0
+				var ship := Node3D.new()
+				ship.position = Vector3(sin(turn), 0.0, cos(turn)) * 3.6
+				ship.rotation.y = turn
+				on.add_child(ship)
+				build_spindle(ship, 5.4, 2.3, Weaver.HULL_COLOR, Weaver.THREAD)
+			across = 10.5
+		Encounters.Kind.LODESTONE:
+			build_lodestone(on, Lodestone.CORE_RADIUS)
+			var frame := Node3D.new()
+			on.add_child(frame)
+			build_lodestone_parts(frame, Lodestone.OUTER, Lodestone.INNER, Lodestone.TINT)
+			across = Lodestone.OUTER * 2.3
+	on.scale = Vector3.ONE * side / across
+
+
 static func build_dreadnought(parent: Node3D, length: float, width: float, height: float) -> Dictionary:
 	var hull_mat := MeshKit.solid(Color(0.36, 0.3, 0.34))
 	var deck_mat := MeshKit.solid(Color(0.24, 0.2, 0.25))

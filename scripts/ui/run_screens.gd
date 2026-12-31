@@ -17,7 +17,6 @@ var is_open: bool = false
 var _root: Control
 var _auto: Callable = Callable()
 var _restart: Callable = Callable()
-var _details: bool = false          ## the cards show their fine print
 
 
 func _ready() -> void:
@@ -30,10 +29,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_open and _restart.is_valid() and event.is_action_pressed("restart"):
 		get_viewport().set_input_as_handled()
 		_restart.call()
-	elif is_open and event is InputEventKey and event.is_pressed() and not event.is_echo() \
-			and (event as InputEventKey).physical_keycode == KEY_F and not _faces(true).is_empty():
-		get_viewport().set_input_as_handled()
-		_flip()
 
 
 # --- Shared ---------------------------------------------------------------------
@@ -118,8 +113,7 @@ func _card(title: String, body: String, footer: String, accent: Color, size: Vec
 
 
 ## An upgrade. Every kind of fact has its own place: range, time, stacks and rarity in the corners,
-## what it does in the middle, its numbers below. The fine print and what it changes about this ship
-## take the middle's place in the details view.
+## what it does in the middle, its numbers below.
 func _upgrade_card(id: StringName, player: Player, price: String, on_press: Callable, enabled: bool = true) -> Button:
 	var inf := Upgrades.info(id)
 	var color: Color = Upgrades.TYPE_COLORS[inf.type]
@@ -137,8 +131,7 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	var name_l := UiKit.label(card_name, 22 if card_name.length() <= 14 else 19, Color.WHITE if enabled else DIM, true)
 	name_l.add_theme_font_override("font", UiKit.TITLE_FONT)
 	v.add_child(name_l)
-	v.add_child(_face(_front(id, player, color, enabled), false))
-	v.add_child(_face(_back(id, player, enabled), true))
+	v.add_child(_middle(id, player, color, enabled))
 	if price != "":
 		v.add_child(UiKit.label(price, 17, RARE if enabled else DIM, true))
 	v.add_child(_corners(_corner(&"stacks", Upgrades.text(id, "stacks", player.upgrades), TEXT, enabled),
@@ -146,18 +139,11 @@ func _upgrade_card(id: StringName, player: Player, price: String, on_press: Call
 	return b
 
 
-## One side of a card's middle: what it does, or its fine print.
-func _face(face: VBoxContainer, is_back: bool) -> VBoxContainer:
+func _middle(id: StringName, player: Player, color: Color, enabled: bool) -> VBoxContainer:
+	var face := VBoxContainer.new()
 	face.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	face.add_theme_constant_override("separation", 8)
-	face.add_to_group("card_backs" if is_back else "card_fronts")
-	face.visible = is_back == _details
-	return face
-
-
-func _front(id: StringName, player: Player, color: Color, enabled: bool) -> VBoxContainer:
-	var face := VBoxContainer.new()
 	face.add_child(_paragraph(Upgrades.text(id, "desc", player.upgrades), enabled))
 	var stat := Upgrades.text(id, "stat", player.upgrades)
 	if stat == "":
@@ -173,28 +159,6 @@ func _front(id: StringName, player: Player, color: Color, enabled: bool) -> VBox
 	row.add_child(Icon.make(&"pip", 18.0, UiKit.DASH if enabled else DIM))
 	row.add_child(label)
 	face.add_child(row)
-	return face
-
-
-func _back(id: StringName, player: Player, enabled: bool) -> VBoxContainer:
-	var face := VBoxContainer.new()
-	var more := Upgrades.text(id, "more", player.upgrades)
-	var change := Upgrades.change(id, player)
-	if more != "":
-		face.add_child(_paragraph(more, enabled))
-	if not change.is_empty():
-		face.add_child(UiKit.label(change[0], 14, DIM, true))
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 6)
-		row.add_child(UiKit.label(change[1], 16, TEXT if enabled else DIM))
-		row.add_child(UiKit.label(">", 16, DIM))
-		var is_loss := str(change[2]).to_float() < str(change[1]).to_float()
-		row.add_child(UiKit.label(change[2], 16, DIM if not enabled else UiKit.BAD if is_loss else UiKit.GOOD))
-		face.add_child(row)
-	if face.get_child_count() == 0:
-		face.add_child(UiKit.label("No more details", 15, DIM, true))
 	return face
 
 
@@ -254,26 +218,11 @@ func _corners(left: Control, middle: Control, right: Control) -> HBoxContainer:
 	return row
 
 
-func _faces(backs: bool) -> Array[Node]:
-	return get_tree().get_nodes_in_group("card_backs" if backs else "card_fronts") if is_inside_tree() else []
-
-
-## Turns all cards over, and back.
-func _flip() -> void:
-	_details = not _details
-	Sound.play(&"click")
-	for is_back: bool in [false, true]:
-		for face in _faces(is_back):
-			(face as Control).visible = is_back == _details
-
-
-## The buttons under a row of cards: the fine print, then the screen's own.
+## The buttons under a row of cards.
 func _buttons(own: Array[Button]) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 14)
-	var details := UiKit.button("Details  (F)", _flip, DIM, 16)
-	row.add_child(details)
 	for b in own:
 		row.add_child(b)
 	return row
@@ -405,7 +354,6 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		c.queue_free()
 	var inf: Dictionary = Encounters.INFO[offer.kind]
 	var reward: int = offer.reward
-	var trophy := Encounters.trophy(offer.kind)
 	if reward >= 0:
 		var row := HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -422,14 +370,6 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		_choice_info.add_child(UiKit.rich(Trials.ALL[offer.trial].goal, 16, TEXT, RARE, true))
 		_choice_info.add_child(_prize_row(id, "Pass", player))
 		_choice_info.add_child(UiKit.label("Flawless, %s:  %s" % [Trials.ALL[offer.trial].flawless, Trials.flawless_prize(id, player.upgrades)], 15, RARE, true))
-	elif trophy != &"":
-		if player.has_upgrade(trophy) > 0:
-			_choice_info.add_child(UiKit.label("%s:  2 RARE CARDS" % inf.name, 20, RARE, true))
-			_choice_info.add_child(UiKit.label("Your ship also grows: +%d max hull" % int(Arena.BOSS_HULL), 16, TEXT, true))
-		else:
-			_choice_info.add_child(_prize_row(trophy, "The boss leaves behind", player))
-			_choice_info.add_child(UiKit.label("Also a rare card to pick, and +%d max hull" % int(Arena.BOSS_HULL), 16, RARE, true))
-		_choice_info.add_child(UiKit.label("Perfect hits on an open boss count as kills. Fire, blasts, crashes and thrown wrecks strain it until it buckles.", 15, DIM, true))
 	elif Encounters.is_fight(offer.kind):
 		_choice_info.add_child(UiKit.label("YOUR FIRST CARD", 22, Color.WHITE, true))
 		_choice_info.add_child(UiKit.label("Win the fight, then pick one of three cards. Each is from another path.", 16, TEXT, true))
@@ -438,7 +378,7 @@ func show_choice_info(offer: Dictionary, player: Player) -> void:
 		_choice_info.add_child(UiKit.rich(inf.desc, 16, TEXT, RARE, true))
 
 
-## What a trial or a boss pays out: the card by name and what it does.
+## What a trial pays out: the card by name and what it does.
 func _prize_row(id: StringName, how: String, player: Player) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 2)
