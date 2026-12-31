@@ -457,7 +457,7 @@ func take_ram(damage: float, _knockback: Vector3, cause: StringName = &"ram") ->
 
 ## Anything other than the dash (rocks, crashing ships, blasts, shots) chips the weakest part.
 func take_damage(amount: float, _cause: StringName = &"damage") -> bool:
-	if amount > 0.0 and not is_shielded() and mode in [Mode.FIGHT, Mode.RUN, Mode.REEL, Mode.STAGGER]:
+	if amount > 0.0 and not is_shielded() and mode in [Mode.FIGHT, Mode.REEL, Mode.STAGGER]:
 		_strain = minf(_strain + amount, STRAIN)
 		status_changed.emit()
 	var idx : int = parts.weakest(_hurtable(false), guard_floor)
@@ -599,6 +599,8 @@ func _back_to_fight() -> void:
 
 
 func _set_mode(next: Mode, duration: float = 0.0) -> void:
+	if is_open():
+		_strain = 0.0   # it shuts, and nothing strains it while it is open
 	mode = next
 	_mode_left = duration
 	status_changed.emit()

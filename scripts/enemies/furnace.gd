@@ -94,14 +94,14 @@ var _burnt_wait: float = 0.0           ## a vent's fire can choke it only now an
 func _init() -> void:
 	color = FIRE
 	rallies = false
-	guard_layers = [1, 1, 1]
+	guard_layers = [1, 2, 2]
 	run_time = 1.8
 	run_gap = 1.25
 
 
 func _ready() -> void:
 	super._ready()
-	wing.waves = [{"drone": 2}, {}, {"drone": 2}]
+	wing.waves = [{"drone": 4}, {"drone": 4, "gunboat": 1}, {"drone": 4, "gunboat": 1}]
 	# Dashes find the parts by distance, so no physics is needed.
 	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	freeze = true
