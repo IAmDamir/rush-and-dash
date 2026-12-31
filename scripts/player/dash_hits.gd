@@ -197,6 +197,7 @@ func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, a
 	var stays := player.phantom.is_on()
 	if player.has_upgrade(&"rubber_hull") > 0:
 		enemy.throwing.make_bouncy(Upgrades.RUBBER_BOUNCES)
+	enemy.throwing.dashed()
 	var killed := enemy.take_ram(dealt, Vector3.ZERO if stays else push)
 	if stays and not killed:
 		player.phantom.keep(enemy, dealt, full)

@@ -131,4 +131,4 @@ func _cut(from: Vector3, way: Vector3) -> void:
 		Fx.ring(self, near, TINT, 2.2, 0.2)
 		Fx.flash(self, near, TINT, 3.0, 6.0, 0.2)
 		Fx.warp(near, 2.8, 0.8, 0.3)
-		e.take_ram(damage, way * 11.0)
+		e.take_ram(damage, way * 11.0, &"drone")

@@ -422,7 +422,7 @@ func _charge(player: Player) -> void:
 		if e == self or _charge_hits.has(e.get_instance_id()) or not _hull_covers(e.global_position, 0.6):
 			continue
 		_charge_hits[e.get_instance_id()] = true
-		e.take_ram(60.0, forward * 24.0)
+		e.take_ram(60.0, forward * 24.0, &"boss")
 	if not _is_blue:
 		_red_left -= linear_velocity.length() * get_physics_process_delta_time()
 		if _red_left <= 0.0:

@@ -28,6 +28,7 @@ const TYPE_PILLARS := {Type.DASH: "land one perfect strike", Type.REFLEX: "keep 
 const TYPE_COLORS := {Type.DASH: Color(0.45, 0.88, 1.0), Type.REFLEX: Color(0.82, 0.6, 1.0),
 	Type.HULL: Color(0.5, 1.0, 0.62), Type.FIRE: Color(1.0, 0.56, 0.3), Type.WRECK: Color(0.93, 0.84, 0.66)}
 const PIP := 1.0           ## energy that Clean Cut and Spare Parts give back
+const SIPHON := 2.0        ## for a ship. A swarmer pays half
 const MISS_REFUND := 1.0   ## Fast Recharge II: for a dash that hits nothing
 const RED_LINE := 0.01      ## faster refill for each point of hull missing
 const RED_LINE_MAX := 0.6
@@ -130,20 +131,20 @@ const CATALOGUE := {
 		"stat": "Half the energy", "desc": "Dash again right after a dash, and it costs less."},
 	&"follow_up": {"name": "Follow-Up", "type": Type.REFLEX, "rarity": "rare", "max": 1, "starter": true, "time": "0.3 s",
 		"stat": "Free thrust", "desc": "After a dash hit, your next thrust is free and slows time. Thrust during the dash to end it early."},
-	&"siphon": {"name": "Siphon", "type": Type.REFLEX, "rarity": "common", "max": 1,
-		"stat": "+1 pip", "desc": "Destroy a ship bigger than a swarmer to get energy back."},
+	&"siphon": {"name": "Siphon", "type": Type.REFLEX, "rarity": "common", "max": 1, "starter": true,
+		"stat": "+2 pips, +1 for a swarmer", "desc": "Destroy ships with your dash or a touch to get energy back, once a dash."},
 	&"bullet_time": {"name": "Bullet Time", "type": Type.REFLEX, "rarity": "rare", "max": 1, "after_boss": 2, "time": "{t} s",
 		"stat": "Half speed, +0.4 s a kill",
 		"desc": "Destroy a ship bigger than a swarmer with a perfect hit to slow time. Your next dash ends it."},
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2, "time": "4 s", "stacks": "5 kills",
-		"stat": "+6% speed and refill a kill", "desc": "Each kill makes you and your energy refill faster. Big ships count double.",
+		"stat": "+6% speed and refill a kill", "desc": "Each ship you destroy with a dash or a touch makes you and your refill faster. Big ships count double.",
 		"ii": {"stat": "+25% perfect damage", "desc": "With all kills counted, your perfect hits deal more damage."}},
 	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "common", "max": 1, "range": "9 m", "time": "1.5 s",
 		"stat": "", "desc": "Every ship your dash destroys leaves a gravity well that pulls ships together."},
 	&"nova": {"name": "Chain Nova", "type": Type.REFLEX, "rarity": "rare", "max": 2, "range": "9 m", "time": "2 s",
 		"stat": "{d} damage",
-		"desc": "Every 5th kill in a chain pulls ships together and blasts them. Your ship shows the count.",
-		"ii": {"desc": "Every 3rd kill in a chain now sets it off."}},
+		"desc": "Chain 5 kills with dashes or touches to pull ships together and blast them. Your ship shows the count.",
+		"ii": {"desc": "Now 3 kills in a chain set it off."}},
 	&"held_breath": {"name": "Held Breath", "type": Type.REFLEX, "rarity": "rare", "max": 1, "needs": [&"follow_up", &"bullet_time"],
 		"stat": "+50% damage", "desc": "Dash hits in slow time all land at its end, and harder. Dashing no longer ends it."},
 	&"magazine": {"name": "Magazine", "type": Type.REFLEX, "rarity": "common", "max": 2, "after_boss": 1, "stacks": "8 shots",

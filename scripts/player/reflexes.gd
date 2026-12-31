@@ -1,11 +1,13 @@
 class_name Reflexes
 extends PlayerPart
-## Rewards for quick play: the kill chain and what every kill sets off (Adrenaline, Siphon, Chain
-## Nova, Bullet Time), Near Miss, and the slow motion they start. A kill counts by size: a frigate or a
+## Rewards for quick play: the kill chain and what it feeds (Adrenaline, Siphon, Chain Nova, Bullet
+## Time), and slow motion. Only direct kills count: a ship destroyed by the dash, its phantom or a touch,
+## or by a crash with the ship that was dashed. A kill counts by size: a frigate or a
 ## cruiser two, a swarmer half (Enemy.chain_worth), and all swarmers together at most one point a dash.
 
 signal chain_changed(chain: int)
 
+const DIRECT := [&"ram", &"phantom", &"thrown"]   ## causes of a kill that count
 const ADRENALINE_TIME := 4.0
 const ADRENALINE_MAX := 5.0
 const NOVA_CHAIN := 5.0
@@ -121,26 +123,29 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 		return
 	var reaction := player.has_upgrade(&"chain_reaction")
 	# On level I a blast never sets off the next one, also not in a ship that burns.
-	var goes_off := cause == &"collision" or (ship.marks.is_burning() and not cause in [&"blast", &"fall"])
+	var goes_off := cause in [&"collision", &"thrown"] or (ship.marks.is_burning() and not cause in [&"blast", &"fall"])
 	if (reaction > 0 and goes_off and not ship.is_huge()) or (reaction >= 2 and cause == &"blast"):
 		player.weapons.arm_wreck(ship)
+	if ship is Drone:
+		player.energy.earn(ship.dash_refund(), &"swarmers")
+	if not cause in DIRECT:
+		return
+	player.count("direct_kills")
 	if Game.is_focused() and not ship is Drone and player.has_upgrade(&"bullet_time") > 0:
 		Game.extend_focus(0.4)
 	var worth := ship.chain_worth()
+	_siphon(minf(worth, 1.0))
 	if ship is Drone:
-		player.energy.earn(ship.dash_refund(), &"swarmers")
 		worth = minf(worth, _swarm_left)
 		_swarm_left -= worth
-	else:
-		_siphon()
-	_go_on(worth, ship.global_position, cause != &"nova")
+	_go_on(worth, ship.global_position)
 
 
 ## A boss has few ships to destroy, so every perfect hit on an open one counts as a kill. A part torn
 ## off counts as a ship bigger than a swarmer.
 func boss_hit(at: Vector3, tore: bool, burns: bool) -> void:
-	_siphon()
-	_go_on(1.0, at, true)
+	_siphon(1.0)
+	_go_on(1.0, at)
 	if not tore:
 		return
 	_bullet_time = true
@@ -149,7 +154,7 @@ func boss_hit(at: Vector3, tore: bool, burns: bool) -> void:
 
 
 ## The chain grows, and everything that feeds on it.
-func _go_on(worth: float, at: Vector3, feeds_nova: bool) -> void:
+func _go_on(worth: float, at: Vector3) -> void:
 	var before := int(chain)
 	chain += worth
 	chain_left = chain_timeout
@@ -162,7 +167,7 @@ func _go_on(worth: float, at: Vector3, feeds_nova: bool) -> void:
 	if player.has_upgrade(&"adrenaline") > 0:
 		adrenaline = minf(adrenaline + worth, ADRENALINE_MAX)
 		adrenaline_left = ADRENALINE_TIME
-	if player.has_upgrade(&"nova") > 0 and feeds_nova:   # its own kills do not feed the next one
+	if player.has_upgrade(&"nova") > 0:
 		nova_points += worth
 		if nova_points >= nova_chain():
 			nova_points -= nova_chain()
@@ -174,6 +179,7 @@ func nova_chain() -> float:
 	return NOVA_CHAIN_II if player.has_upgrade(&"nova") >= 2 else NOVA_CHAIN
 
 
-func _siphon() -> void:
+## Two swarmers pay as much as one bigger ship.
+func _siphon(share: float) -> void:
 	if player.has_upgrade(&"siphon") > 0:
-		player.energy.earn(Upgrades.PIP, &"siphon")
+		player.energy.earn(Upgrades.SIPHON * share, &"siphon", Upgrades.SIPHON)

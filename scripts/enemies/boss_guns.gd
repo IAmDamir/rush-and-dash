@@ -87,4 +87,4 @@ func shell_at(at: Vector3, delay: float, radius: float = 2.6, damage: float = 14
 				fire(from, from - at, SPARK_SPEED, SPARK_DAMAGE)
 	for e in Enemy.alive(self):
 		if e != boss and e.global_position.distance_to(at) < radius:
-			e.take_ram(40.0, (e.global_position - at).normalized() * 10.0)
+			e.take_ram(40.0, (e.global_position - at).normalized() * 10.0, &"boss")

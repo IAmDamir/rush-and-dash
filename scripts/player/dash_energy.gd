@@ -10,7 +10,7 @@ signal denied
 signal refunded
 
 const DASH := 3.0
-## What one source (a card, or the swarmers) can give back per dash.
+## What one source (a card, or the swarmers) can give back per dash. Siphon gives more.
 const PER_SOURCE := 1.0
 ## No card makes a dash cheaper than this, counting everything it gives back.
 const LEAST := 1.0
@@ -84,11 +84,11 @@ func refund(amount: float) -> void:
 	refunded.emit()
 
 
-## Energy a card gives back. Different sources add up, each up to PER_SOURCE a dash, and together they
+## Energy a card gives back. Different sources add up, each up to `most` a dash, and together they
 ## leave the dash its least cost.
-func earn(amount: float, source: StringName) -> void:
+func earn(amount: float, source: StringName, most: float = PER_SOURCE) -> void:
 	var had := float(_earned.get(source, 0.0))
-	var paid := minf(minf(amount, PER_SOURCE - had), minf(_budget, float(max_pips) - pips))
+	var paid := minf(minf(amount, most - had), minf(_budget, float(max_pips) - pips))
 	if paid <= 0.0 or player.is_dead:
 		return
 	_earned[source] = had + paid

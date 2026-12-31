@@ -32,6 +32,7 @@ var _target_left: float = 0.0
 var _carried: bool = false          ## on the prow of a Wrecking Ball
 var _layer_was: int = 0
 var _mask_was: int = 0
+var _by_dash: bool = false          ## the dash threw it: what it destroys counts as a direct kill
 var _bounces: int = 0               ## Rubber Hull: crashes after which it flies on
 var _crashed_with: int = 0          ## the last ship we crashed into, so one crash counts once
 var _crashed_until: float = -1.0    ## Game.time
@@ -40,6 +41,8 @@ var _crashed_until: float = -1.0    ## Game.time
 func tick(delta: float) -> void:
 	_launched_left = maxf(_launched_left - delta, 0.0)
 	_no_control_left = maxf(_no_control_left - delta, 0.0)
+	if not is_launched() and not _carried:
+		_by_dash = false
 	if is_launched() and not _carried and not ship.is_huge():
 		_meet_boss()
 
@@ -120,6 +123,16 @@ func hold_ground(knockback: Vector3) -> void:
 	_knock_speed = 0.0
 	lock_control(0.12)
 	Fx.ring(ship, ship.global_position, StateLook.tint(&"anchored"), ship.hit_radius() + 1.0, 0.2)
+
+
+## Hit by the player's dash.
+func dashed() -> void:
+	_by_dash = true
+
+
+## What a kill by a crash of this ship goes down as.
+func crash_cause() -> StringName:
+	return &"thrown" if _by_dash else &"collision"
 
 
 ## Rubber Hull: it flies on after its next crashes, and they hurt it as much as the other ship.
@@ -317,12 +330,12 @@ func _ship_into(other: Enemy) -> void:
 		other.throwing.lock_control(control_lock)
 	else:
 		other.throwing.lock_control(0.15)
-	other.take_damage(damage, &"collision")
+	other.take_damage(damage, crash_cause())
 	if thrown:
 		_pass_on(other, impact)
 	if _bounces > 0:
 		_bounce_on(other, speed)
-	ship.take_damage(own, &"collision")
+	ship.take_damage(own, crash_cause())
 
 
 ## An anchored ship does not budge: what is thrown at it takes the crash alone.
@@ -418,7 +431,7 @@ func _wreck_into(other: Enemy) -> void:
 	Fx.ring(ship, contact, Color(1.0, 0.7, 0.3), 3.0, 0.25)
 	Game.shake(0.35)
 	Game.hitstop(0.05)
-	other.take_ram(damage, Geo.flat(impact * 0.7), &"collision")
+	other.take_ram(damage, Geo.flat(impact * 0.7), crash_cause())
 	_pass_on(other, impact)
 	if _bounces > 0:
 		_bounce_on(other, speed)

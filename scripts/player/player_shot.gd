@@ -70,7 +70,7 @@ func _hit(e: Enemy, at: Vector3) -> void:
 	Fx.burst(self, at, color, 10, 10.0, 0.14)
 	Fx.flash(self, at, color, 3.0, 6.0, 0.2)
 	Fx.warp(at, 2.6, 0.7, 0.3)
-	e.take_ram(damage, velocity.normalized() * 9.0)
+	e.take_ram(damage, velocity.normalized() * 9.0, &"shot")
 	if ignites:
 		e.marks.ignite()
 	queue_free()
