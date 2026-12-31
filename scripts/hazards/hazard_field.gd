@@ -15,10 +15,13 @@ const WEBS := 3
 const LOOSE_A_WAVE := 2
 const LOOSE_MOST := 6          ## at once
 
-enum Loose { HOT_ROCK, STORM_BUOY }
+enum Loose { HOT_ROCK, STORM_BUOY, WILD_ORB }
 
 ## What each sector adds.
 const LOOSE_FROM := [[Loose.STORM_BUOY], [Loose.HOT_ROCK], []]
+
+const ORB_FROM := 3            ## the fourth stop of a run
+const ORB_EVERY := 3           ## waves, beginning with the second
 
 var _is_fresh: bool = true     ## no wave has begun yet
 
@@ -59,6 +62,8 @@ func bring_loose(stop: int, number: int) -> void:
 	for group: String in ["rocks", "vents", "loose"]:
 		for n in get_tree().get_nodes_in_group(group):
 			placed.append((n as Node3D).global_position)
+	if stop >= ORB_FROM and number % ORB_EVERY == 2 and not get_tree().get_nodes_in_group("loose").any(func(n: Node) -> bool: return n is WildOrb):
+		kinds.push_front(Loose.WILD_ORB)
 	var there := get_tree().get_nodes_in_group("loose").size()
 	for i in mini(LOOSE_A_WAVE, LOOSE_MOST - there):
 		_bring(kinds[i % kinds.size()], placed, number == 1)
@@ -82,6 +87,8 @@ func _bring(kind: Loose, placed: Array[Vector3], in_place: bool) -> void:
 				vent.spit(rock, vent.global_position + way * randf_range(5.0, 7.5))
 		Loose.STORM_BUOY:
 			_float(StormBuoy.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.75), in_place)
+		Loose.WILD_ORB:
+			_float(WildOrb.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.6), in_place)
 
 
 func _float(thing: LooseHazard, at: Vector3, in_place: bool) -> void:
