@@ -82,6 +82,15 @@ func on_dash(player: Player, dir: Vector3) -> void:
 	Game.shake(0.25)
 
 
+## It throws a hot rock out, to `goal`.
+func spit(rock: HotRock, goal: Vector3) -> void:
+	rock.spit(global_position, goal)
+	rock.reset_physics_interpolation()
+	Sound.play(&"fire", global_position, -4.0, 0.8)
+	Fx.burst(self, global_position, HotRock.LAVA, 18, 12.0, 0.22)
+	Fx.flash(self, global_position, HotRock.LAVA, 5.0, 9.0, 0.35)
+
+
 ## The Furnace makes it erupt now. An empty vent stays quiet.
 func stoke() -> void:
 	if phase == Phase.REST and has_fire():

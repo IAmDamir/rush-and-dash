@@ -1,14 +1,24 @@
 class_name HazardField
 extends Node
 ## Puts the traps of a fight in place and takes them away. Rocks and the hazard of the sector stay for
-## the whole fight, storms change with every wave.
+## the whole fight, storms change with every wave. Every wave of a normal fight also brings a few loose
+## things to dash into. They add up from sector to sector.
 
 const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
 const STORM_SCENE: PackedScene = preload("res://scenes/hazards/storm_cell.tscn")
+const HOT_SCENE: PackedScene = preload("res://scenes/hazards/hot_rock.tscn")
 const CLEAR_OF_PLAYER := 8.0
 const VENTS := 5
 const WEBS := 3
 
+
+const LOOSE_A_WAVE := 2
+const LOOSE_MOST := 6          ## at once
+
+enum Loose { HOT_ROCK }
+
+## What each sector adds.
+const LOOSE_FROM := [[], [Loose.HOT_ROCK], []]
 
 var _is_fresh: bool = true     ## no wave has begun yet
 
@@ -19,7 +29,7 @@ func set_up_wave(wave: WaveData) -> void:
 	var placed: Array[Vector3] = []
 	for r in get_tree().get_nodes_in_group("rocks"):
 		placed.append((r as Node3D).global_position)
-	var there := placed.size()
+	var there := get_tree().get_nodes_in_group("rocks").filter(func(r: Node) -> bool: return not r is HotRock).size()
 	for v in get_tree().get_nodes_in_group("vents"):
 		placed.append((v as Node3D).global_position)
 	for i in maxi(wave.rocks - there, 0):
@@ -37,6 +47,41 @@ func set_up_wave(wave: WaveData) -> void:
 		get_parent().add_child(storm)
 		storm.global_position = at
 	_is_fresh = false
+
+
+## The loose things of one wave. `number` counts the waves of a fight from 1.
+func bring_loose(stop: int, number: int) -> void:
+	var kinds: Array[Loose] = []
+	for s in Encounters.sector_of(stop) + 1:
+		kinds.append_array(LOOSE_FROM[s])
+	if kinds.is_empty():
+		return
+	kinds.shuffle()
+	var placed: Array[Vector3] = []
+	for group: String in ["rocks", "vents", "loose"]:
+		for n in get_tree().get_nodes_in_group(group):
+			placed.append((n as Node3D).global_position)
+	var there := get_tree().get_nodes_in_group("loose").size()
+	for i in mini(LOOSE_A_WAVE, LOOSE_MOST - there):
+		_bring(kinds[i % kinds.size()], placed, number == 1)
+
+
+func _bring(kind: Loose, placed: Array[Vector3], in_place: bool) -> void:
+	match kind:
+		Loose.HOT_ROCK:
+			var rock: HotRock = HOT_SCENE.instantiate()
+			rock.radius = randf_range(1.2, 1.6)
+			var vents := get_tree().get_nodes_in_group("vents")
+			get_parent().add_child(rock)
+			if vents.is_empty():
+				rock.come_from_edge(_free_point(placed, 5.0, Game.ARENA_RADIUS * 0.75))
+				rock.reset_physics_interpolation()
+			else:
+				var vent := vents.pick_random() as FireVent
+				var way := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)
+				if vent.global_position.length() > Game.ARENA_RADIUS * 0.5:
+					way = (way - vent.global_position.normalized() * 1.2).normalized()
+				vent.spit(rock, vent.global_position + way * randf_range(5.0, 7.5))
 
 
 func set_up_sector(hazard: Sectors.Hazard) -> void:

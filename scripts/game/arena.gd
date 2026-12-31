@@ -239,6 +239,8 @@ func _set_up_sector_hazard() -> void:
 func _on_wave_started(wave: WaveData, number: int, total: int) -> void:
 	_hud.set_fight_progress(number, total)
 	hazards.set_up_wave(wave)
+	if Game.run != null and _trial == null:
+		hazards.bring_loose(Game.run.stop, number)
 
 
 func _on_enemy_killed(enemy: Enemy, _cause: StringName) -> void:

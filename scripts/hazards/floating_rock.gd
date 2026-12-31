@@ -51,6 +51,7 @@ var parked: bool = false
 var _bruise_wait: float = 0.0
 var _look: StringName = &""
 var _coming_to: Vector3 = Vector3.INF   ## where a new rock drifts to
+var _coming_fast: float = COMING_SPEED
 var _has_bounced: bool = false  ## off the edge, since it was last sent off
 var _lets_by: bool = false      ## the player passes through it
 var _is_half: bool = false      ## of a Break: it does not break again
@@ -100,6 +101,13 @@ func come_from_edge(goal: Vector3) -> void:
 	_coming_to = goal
 
 
+## Spat out at `from`, and comes to rest at `goal`.
+func spit(from: Vector3, goal: Vector3) -> void:
+	global_position = from
+	_coming_to = goal
+	_coming_fast = 13.0
+
+
 ## At rest it stays where it is, unless it is new or too close to the edge.
 func _drift() -> void:
 	if held or hostile or freeze:
@@ -109,7 +117,7 @@ func _drift() -> void:
 		if to.length() < 0.8:
 			_coming_to = Vector3.INF
 		else:
-			linear_velocity = to.normalized() * COMING_SPEED
+			linear_velocity = to.normalized() * _coming_fast
 	elif Geo.flat(global_position).length() > Game.ARENA_RADIUS - RIM:
 		linear_velocity = -Geo.flat(global_position).normalized() * maxf(RIM_SPEED, linear_velocity.length())
 
