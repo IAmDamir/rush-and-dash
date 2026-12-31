@@ -35,6 +35,7 @@ var _mark: GroundMark
 func _ready() -> void:
 	add_to_group("sector_hazards")
 	add_to_group("vents")
+	add_to_group("fires")
 	add_to_group("dashables")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_left = randf_range(1.5, 1.5 + rest_time)
@@ -96,6 +97,11 @@ func stoke() -> void:
 	if phase == Phase.REST and has_fire():
 		phase = Phase.WARN
 		_left = WARN_TIME
+
+
+## See FireHum.
+func fire_heat() -> float:
+	return 2.0 * smoothstep(0.0, 0.25, _left) * Sound.nearness(global_position) if phase == Phase.BURN and not _removing else 0.0
 
 
 func has_fire() -> bool:

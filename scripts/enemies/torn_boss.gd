@@ -667,7 +667,7 @@ func _throw_back(player: Player, at: Vector3, forward: Vector3) -> void:
 		player.dash.stop(forward * 24.0)
 	player.energy.refund(DashEnergy.DASH)
 	player.hull.make_safe(0.5)
-	Sound.play(&"clash", null, -2.0, 1.1 + 0.12 * rally)
+	Sound.climb(&"clash", rally, null, -2.0)
 	Fx.ring(self, at, Color.WHITE, 7.0, 0.3)
 	Fx.ring(self, at, color, 4.5, 0.25)
 	Fx.burst(self, at, Color(1.0, 0.9, 0.7), 40, 22.0, 0.22)

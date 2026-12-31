@@ -42,8 +42,19 @@ var _cam_vel_jump_max: float = 0.0
 
 func _ready() -> void:
 	Game.enemy_killed.connect(_on_kill)
+	_record()
 	if shots_dir != "":
 		DirAccess.make_dir_recursive_absolute(shots_dir)
+
+
+## --record=/abs/file.wav writes down what the game sounds like. With --audio-driver Dummy nobody hears it.
+func _record() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--record="):
+			var tape := AudioEffectRecord.new()
+			AudioServer.add_bus_effect(0, tape)
+			tape.set_recording_active(true)
+			tree_exiting.connect(func() -> void: tape.get_recording().save_to_wav(arg.get_slice("=", 1)))
 
 
 func _on_kill(enemy: Enemy, cause: StringName) -> void:

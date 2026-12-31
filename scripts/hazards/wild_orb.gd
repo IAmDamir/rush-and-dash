@@ -119,7 +119,7 @@ func _bounce(normal: Vector3, from: Node3D) -> void:
 	_way = Geo.flat(_way).normalized()
 	if from != null:
 		_wait[from.get_instance_id()] = _age + AGAIN
-	Sound.play(&"deflect", global_position, -4.0, 1.0 + 0.07 * (BOUNCES - _bounces))
+	Sound.climb(&"deflect", BOUNCES - _bounces, global_position, -4.0)
 	Fx.ring(self, global_position, COLOR, 2.4, 0.2)
 	Fx.burst(self, global_position, COLOR, 7, 9.0, 0.14)
 

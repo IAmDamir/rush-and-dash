@@ -63,7 +63,7 @@ func _meet_boss() -> void:
 			continue
 		var speed := maxf(_impact().length(), CRASH_SPEED)
 		var damage := maxf(speed * crash_damage_per_speed, float(Upgrades.DAMAGE[&"ricochet"]) if _crashes > 0 else 0.0)
-		_count_crash(boss)
+		_count_crash(boss, speed)
 		_crashed_until = Game.time + 1.0
 		var at := ship.global_position
 		Fx.burst(ship, at, Color(1.0, 0.8, 0.4), 16, 12.0, 0.16)
@@ -358,7 +358,7 @@ func _ship_into(other: Enemy) -> void:
 	var thrown := _crashes > 0
 	if speed < CRASH_SPEED and not thrown:
 		return
-	_count_crash(other)
+	_count_crash(other, speed)
 	var damage := speed * crash_damage_per_speed
 	var own := damage * (1.0 if _bounces_on() else 0.5)
 	var contact := _contact(other)
@@ -427,8 +427,8 @@ func _contact(other: Enemy) -> Vector3:
 	return (ship.global_position + other.global_position) * 0.5
 
 
-func _count_crash(other: Enemy) -> void:
-	Sound.play(&"crash", ship.global_position)
+func _count_crash(other: Enemy, speed: float) -> void:
+	Sound.crunch(ship.global_position, inverse_lerp(CRASH_SPEED, RICOCHET_SPEED, clampf(speed, CRASH_SPEED, RICOCHET_SPEED)))
 	ship.marks.share_fire(other)
 	_crashed_with = other.get_instance_id()
 	_crashed_until = Game.time + 0.25
@@ -471,7 +471,7 @@ func _wreck_into(other: Enemy) -> void:
 	_wreck_left = 0.0
 	var impact := _impact(other)
 	var speed := impact.length()
-	_count_crash(other)
+	_count_crash(other, speed)
 	var damage := maxf(speed * crash_damage_per_speed * 1.2, 18.0)
 	if _crashes > 0:
 		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))

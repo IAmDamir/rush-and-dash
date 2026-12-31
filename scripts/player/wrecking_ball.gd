@@ -52,7 +52,7 @@ func _ram(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	Fx.number(player, at, e.shown_damage(damage), COLOR, true)
 	Fx.burst(player, at, COLOR, 16, 14.0, 0.18)
 	Fx.flash(player, at, COLOR, 4.5, 8.0, 0.22)
-	Sound.play(&"crash", at)
+	Sound.crunch(at, 0.8)
 	Game.hitstop(0.04)
 	Game.shake(0.3)
 	player.count("ball_hits")

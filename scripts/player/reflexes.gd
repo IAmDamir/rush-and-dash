@@ -162,7 +162,7 @@ func _go_on(worth: float, at: Vector3) -> void:
 	player.stats["best_chain"] = maxi(int(player.stats.get("best_chain", 0)), now)
 	if now > before:
 		if now >= 2:
-			Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(now, 12))   # a chain climbs in pitch
+			Sound.climb(&"chain", now - 2)
 		chain_changed.emit(now)
 	if player.has_upgrade(&"adrenaline") > 0:
 		adrenaline = minf(adrenaline + worth, ADRENALINE_MAX)

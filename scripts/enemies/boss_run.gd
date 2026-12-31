@@ -43,7 +43,7 @@ func score(perfect: bool, player: Player) -> void:
 	hits += 1
 	player.count("run_hits")
 	player.stats["best_tear"] = maxi(int(player.stats.get("best_tear", 0)), hits)
-	Sound.play(&"chain", null, 0.0, 1.0 + 0.1 * mini(hits, 10))
+	Sound.climb(&"chain", hits - 1)
 	Fx.warp(player.global_position, 6.0, 1.4, 0.35)
 	if perfect and _paid_dash != int(player.stats.dashes):
 		_paid_dash = int(player.stats.dashes)

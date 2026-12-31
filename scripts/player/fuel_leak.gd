@@ -11,12 +11,21 @@ var _last: Vector3 = Vector3.ZERO
 var _spark_wait: float = 0.0
 
 
+func _ready() -> void:
+	add_to_group("fires")
+
+
+## See FireHum.
+func fire_heat() -> float:
+	return smoothstep(0.0, 0.5, left)
+
+
 func hull_lost() -> void:
 	if player.has_upgrade(&"fuel_leak") == 0:
 		return
 	left = TIME
 	player.count("leaks")
-	Sound.play(&"thrust", null, -2.0, 0.6)
+	Sound.play(&"ignite")
 	Fx.burst(player, player.global_position, StateLook.tint(&"burning"), 16, 9.0, 0.2)
 
 

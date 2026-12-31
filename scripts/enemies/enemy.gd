@@ -287,6 +287,13 @@ func is_wreck() -> bool:
 	return throwing.is_wreck()
 
 
+## How loud this ship burns, see FireHum. A wreck in flight burns too.
+func fire_heat() -> float:
+	if not is_wreck() and (is_dead or not marks.is_burning()):
+		return 0.0
+	return (2.5 if is_huge() else 1.0) * Sound.nearness(global_position)
+
+
 func is_anchored() -> bool:
 	return veteran == &"anchored" and not is_dead
 

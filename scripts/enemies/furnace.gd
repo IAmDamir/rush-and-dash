@@ -357,6 +357,14 @@ func _enters(player: Player, to: Vector3) -> bool:
 	return false
 
 
+## Its fire swells while it stokes and roars out of the gaps.
+func fire_heat() -> float:
+	var own := 0.0
+	if mode == Mode.FIGHT:
+		own = 6.0 if state == State.FLARE else lerpf(4.5, 1.0, clampf(_state_left / stoke_time[phase], 0.0, 1.0)) if state == State.STOKE else 0.8
+	return maxf(own * Sound.nearness(global_position), super())
+
+
 func clash_ready(_player: Player) -> bool:
 	return mode == Mode.FIGHT and state == State.STOKE and _state_left <= MIN_BLUE
 

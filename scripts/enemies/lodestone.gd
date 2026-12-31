@@ -420,7 +420,7 @@ func _get_back(player: Player, rock: FloatingRock, at: Vector3, dir: Vector3) ->
 	guard -= 1
 	_show_guard()
 	player.energy.refund(DashEnergy.DASH)
-	Sound.play(&"clash", null, -2.0, 1.0 + 0.12 * _throws)
+	Sound.climb(&"clash", _throws, null, -2.0)
 	Fx.ring(self, at, Color.WHITE, 7.0, 0.3)
 	Fx.flash(self, at, color, 4.0, 14.0, 0.3)
 	Game.hitstop(0.08)

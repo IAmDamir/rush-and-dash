@@ -111,7 +111,7 @@ func by_sector(values: Array) -> Variant:
 func gain(by: int = 1) -> void:
 	count += by
 	_say("%d / %d" % [mini(count, need), need], UiKit.GOOD)
-	Sound.play(&"chain", null, 0.0, 1.0 + 0.08 * mini(count, 12))
+	Sound.climb(&"chain", count - 1)
 	if count >= need:
 		end(true)
 

@@ -26,7 +26,7 @@ func keep(enemy: Enemy, damage: float, push: Vector3, full: bool, bonus: float, 
 	_blows[id] = {"enemy": enemy, "damage": sum, "push": push, "full": full, "bonus": bonus, "aimed": aimed}
 	enemy.marks.is_held = true
 	Fx.slash(player, enemy.global_position, player.dash.direction, COLOR, enemy.hit_radius() * 3.0 + 2.0, 0.5, 0.35)
-	Sound.play(&"mark", enemy.global_position, 0.0, 1.0 + 0.1 * _blows.size())
+	Sound.climb(&"mark", _blows.size() - 1, enemy.global_position)
 
 
 func tick(_delta: float) -> void:

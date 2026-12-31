@@ -44,7 +44,7 @@ func ignite(duration: float = 0.0) -> void:
 		return
 	_fire_wait = 0.0
 	Game.count("fires_lit")
-	Sound.play(&"thrust", ship.global_position, -2.0, 0.6)
+	Sound.play(&"ignite", ship.global_position)
 	Fx.burst(ship, ship.global_position, StateLook.tint(&"burning"), 16, 9.0, 0.2)
 	Fx.flash(ship, ship.global_position, StateLook.tint(&"burning"), 4.0, 8.0, 0.35)
 

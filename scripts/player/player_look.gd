@@ -234,7 +234,7 @@ func cut_hull() -> void:
 ## A weak hit looks duller and smaller, so the difference is felt.
 func dash_hit(at: Vector3, damage: float, full: bool, bonus: float, killed: bool) -> void:
 	if full:
-		Sound.play(&"perfect", at)
+		Sound.perfect_hit(at)
 		Fx.number(player, at, damage, Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.75, 1.0, 1.0), true)
 		var dir := player.dash.direction
 		# The cut goes right through, and what it cut loose flies on ahead.

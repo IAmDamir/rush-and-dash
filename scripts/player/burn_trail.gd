@@ -11,7 +11,16 @@ var _tick: float = 0.0
 static var _mesh: CylinderMesh
 
 
+## See FireHum. A whole trail is a big fire, however many patches it has.
+func fire_heat() -> float:
+	var sum := 0.0
+	for p in _patches:
+		sum += (1.0 - float(p.age) / LIFETIME) * Sound.nearness(p.pos)
+	return minf(sum * 0.3, 2.5)
+
+
 func _ready() -> void:
+	add_to_group("fires")
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if _mesh == null:
 		_mesh = CylinderMesh.new()

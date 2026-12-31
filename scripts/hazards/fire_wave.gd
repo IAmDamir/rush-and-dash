@@ -32,6 +32,7 @@ static func roll(from: Node, at: Vector3, dir: Vector3, power: float = DAMAGE, f
 
 func _ready() -> void:
 	add_to_group("glows")
+	add_to_group("fires")
 	rotation.y = Geo.yaw(_dir)
 	for k in 5:
 		var f := MeshInstance3D.new()
@@ -49,6 +50,11 @@ func _ready() -> void:
 		f.rotation.x = -0.75
 		add_child(f)
 		_flames.append(f)
+
+
+## See FireHum.
+func fire_heat() -> float:
+	return 2.5 * smoothstep(_reach, _reach - 4.0, _gone) * Sound.nearness(global_position)
 
 
 ## Light thrown on the floor and the clouds, see EnvLighting.
