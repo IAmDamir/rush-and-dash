@@ -2,13 +2,19 @@ class_name FloatingRock
 extends RigidBody3D
 ## Heavy floating rock. Launched ships crash into it and wrecks explode on it. A dash sends
 ## it flying like a cue ball: it hits ships, knocks other rocks on, and breaks up.
+## At the arena edge it bounces once, off to the nearest ship. Swarmers never stop it: it goes through them.
 ## It glows blue, because a dash always throws it: bright while a dash started now would hit it.
 
 const PUNT_SPEED := 34.0
 const PUNT_TIME := 1.0
 const RETURN_SPEED := 42.0  ## a boss's own rock, knocked back at it
-const SHIP_DAMAGE := 48.0
-const HITS := 2            ## ships it can hit before it breaks
+const SHIP_DAMAGE := 52.0   ## a gunboat (72) is crippled at 21
+const HITS := 2            ## ships bigger than a swarmer it can hit before it breaks
+const EDGE := 0.8          ## meters inside the rim where it bounces
+const EDGE_TURN := 24.0    ## degrees it turns to a ship when it bounces
+const RIM := 6.0           ## at rest this close to the edge, it drifts back in
+const RIM_SPEED := 1.6
+const COMING_SPEED := 5.0  ## of a new rock that drifts in from outside
 const PLAYER_DAMAGE := 14.0
 const HALF_REACH := 16.0   ## how far the halves of a Break look for a ship
 
@@ -44,6 +50,9 @@ var falls_in: bool = false
 var parked: bool = false
 var _bruise_wait: float = 0.0
 var _look: StringName = &""
+var _coming_to: Vector3 = Vector3.INF   ## where a new rock drifts to
+var _has_bounced: bool = false  ## off the edge, since it was last sent off
+var _lets_by: bool = false      ## the player passes through it
 var _is_half: bool = false      ## of a Break: it does not break again
 
 
@@ -82,6 +91,27 @@ func _build() -> void:
 
 func is_thrown() -> bool:
 	return _thrown_left > 0.0
+
+
+## Drifts in from outside the arena to `goal`.
+func come_from_edge(goal: Vector3) -> void:
+	var out := Geo.flat(goal).normalized() if Geo.flat(goal).length() > 0.5 else Vector3.RIGHT
+	global_position = out.rotated(Vector3.UP, randf_range(-0.7, 0.7)) * (Game.ARENA_RADIUS + 2.5)
+	_coming_to = goal
+
+
+## At rest it stays where it is, unless it is new or too close to the edge.
+func _drift() -> void:
+	if held or hostile or freeze:
+		return
+	if _coming_to != Vector3.INF:
+		var to := Geo.to(global_position, _coming_to)
+		if to.length() < 0.8:
+			_coming_to = Vector3.INF
+		else:
+			linear_velocity = to.normalized() * COMING_SPEED
+	elif Geo.flat(global_position).length() > Game.ARENA_RADIUS - RIM:
+		linear_velocity = -Geo.flat(global_position).normalized() * maxf(RIM_SPEED, linear_velocity.length())
 
 
 func glow() -> Dictionary:
@@ -229,6 +259,8 @@ func punt(dir: Vector3) -> void:
 	_solid(not returned)
 	_hits_left = most_hits
 	_hit.clear()
+	_has_bounced = false
+	_coming_to = Vector3.INF
 	linear_damp = 0.6
 	linear_velocity = dir.normalized() * PUNT_SPEED
 	angular_velocity = Vector3.UP * randf_range(-9.0, 9.0)
@@ -243,9 +275,17 @@ func _physics_process(delta: float) -> void:
 	_update_look()
 	if (held or hostile) and not parked:
 		_bruise(delta)
-	if _gone or _thrown_left <= 0.0:
+	if _gone:
 		return
-	if Vector2(global_position.x, global_position.z).length() > Game.ARENA_RADIUS + 1.0:
+	if _lets_by:
+		_let_player_by()
+	if _thrown_left <= 0.0:
+		_drift()
+		return
+	var off_middle := Geo.flat(global_position)
+	if off_middle.length() > Game.ARENA_RADIUS - EDGE and _bounces_off_edge() and linear_velocity.dot(off_middle) > 0.0:
+		_bounce_off_edge(-off_middle.normalized())
+	if off_middle.length() > Game.ARENA_RADIUS + 1.0:
 		var boss := get_tree().get_first_node_in_group("boss") as Lodestone
 		if hostile and boss != null:
 			boss.rock_missed(global_position)
@@ -294,6 +334,50 @@ func _physics_process(delta: float) -> void:
 			return
 
 
+func _bounces_off_edge() -> bool:
+	return not hostile and not returned and not _has_bounced
+
+
+## Back in at full speed, a little toward the nearest ship. From here on it may come at the player, who
+## is never hurt by it: they pass through each other, unless the player dashes it again.
+func _bounce_off_edge(inward: Vector3) -> void:
+	_has_bounced = true
+	_hit.clear()
+	_thrown_left = PUNT_TIME
+	var way := Geo.flat(linear_velocity).normalized().bounce(inward)
+	var goal: Enemy = null
+	for e in Enemy.alive(self):
+		if goal == null or e.global_position.distance_squared_to(global_position) < goal.global_position.distance_squared_to(global_position):
+			goal = e
+	if goal != null:
+		var turn := way.signed_angle_to(Geo.to(global_position, goal.global_position).normalized(), Vector3.UP)
+		way = way.rotated(Vector3.UP, clampf(turn, -deg_to_rad(EDGE_TURN), deg_to_rad(EDGE_TURN)))
+		if way.dot(inward) < 0.2:   # never along the rim
+			way = (way + inward * 0.4).normalized()
+	linear_velocity = way * PUNT_SPEED
+	_lets_by = true
+	_let_player_by()
+	Game.count("rock_bounces")
+	Sound.play(&"rock", global_position, -3.0, 1.2)
+	Fx.ring(self, global_position, Color(0.8, 0.9, 1.0), radius + 2.4, 0.25)
+	Fx.burst(self, global_position, Color(0.85, 0.8, 0.9), 10, 9.0, 0.16)
+
+
+func _let_player_by() -> void:
+	var player := Game.player as Player
+	if not is_instance_valid(player):
+		return
+	var is_clear := Geo.to(global_position, player.global_position).length() > radius + player.hull_length * 0.5 + 0.5
+	if not is_thrown() and is_clear:
+		_lets_by = false
+	if _lets_by and not player.is_dashing:
+		player.add_collision_exception_with(self)
+		add_collision_exception_with(player)
+	else:
+		player.remove_collision_exception_with(self)
+		remove_collision_exception_with(player)
+
+
 ## This very rock threw `e`: bumping into it is not another crash.
 func has_struck(e: Enemy) -> bool:
 	return _hit.has(e.get_instance_id())
@@ -323,6 +407,9 @@ func _solid(on: bool) -> void:
 
 func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	_hit[e.get_instance_id()] = true
+	if e is Drone:
+		_run_over(e, to, dir)
+		return
 	_hits_left = 0 if e.is_huge() else _hits_left - 1
 	Sound.play(&"rock", e.global_position)
 	var at := e.global_position - to * e.hit_radius()
@@ -342,6 +429,18 @@ func _smash(e: Enemy, to: Vector3, dir: Vector3) -> void:
 	Game.hitstop(0.05)
 	e.take_ram(damage, (dir * 0.7 + to * 0.5) * 24.0, &"rock")
 	linear_velocity *= 0.7
+
+
+## A swarmer: hurt like any other ship, but nothing that stops a rock.
+func _run_over(e: Enemy, to: Vector3, dir: Vector3) -> void:
+	add_collision_exception_with(e)
+	e.add_collision_exception_with(self)
+	Game.count("rock_hits")
+	Sound.play(&"rock", e.global_position, -6.0, 1.3)
+	Fx.number(self, e.global_position, e.shown_damage(ship_damage), Color(1.0, 0.85, 0.4))
+	Fx.burst(self, e.global_position, Color(0.9, 0.85, 0.8), 8, 11.0, 0.14)
+	Game.shake(0.12)
+	e.take_ram(ship_damage, (dir * 0.7 + to * 0.5) * 24.0, &"rock")
 
 
 ## What the player's upgrades make of the first thing it hits: Powder Keg, Break.

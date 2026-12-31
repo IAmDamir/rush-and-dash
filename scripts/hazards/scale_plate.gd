@@ -43,5 +43,9 @@ func punt(dir: Vector3) -> void:
 	super(dir)
 
 
+func _bounces_off_edge() -> bool:
+	return false
+
+
 func _come_to_rest() -> void:
 	_shatter()

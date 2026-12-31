@@ -1,7 +1,7 @@
 class_name HazardField
 extends Node
-## Puts the traps of a fight in place and takes them away: rocks and storms change with every
-## wave, the hazard of the sector stays for the whole fight.
+## Puts the traps of a fight in place and takes them away. Rocks and the hazard of the sector stay for
+## the whole fight, storms change with every wave.
 
 const ROCK_SCENE: PackedScene = preload("res://scenes/hazards/floating_rock.tscn")
 const STORM_SCENE: PackedScene = preload("res://scenes/hazards/storm_cell.tscn")
@@ -10,24 +10,33 @@ const VENTS := 5
 const WEBS := 3
 
 
-## The rocks and storms of one wave replace those of the last.
+var _is_fresh: bool = true     ## no wave has begun yet
+
+
+## The first wave finds its rocks in place. Later ones only bring what is missing, from the edge.
 func set_up_wave(wave: WaveData) -> void:
-	_remove_group("hazards")
+	_remove_group("storms")
 	var placed: Array[Vector3] = []
+	for r in get_tree().get_nodes_in_group("rocks"):
+		placed.append((r as Node3D).global_position)
+	var there := placed.size()
 	for v in get_tree().get_nodes_in_group("vents"):
 		placed.append((v as Node3D).global_position)
-	for i in wave.rocks:
+	for i in maxi(wave.rocks - there, 0):
 		var at := _free_point(placed, 6.0, Game.ARENA_RADIUS * 0.8)
 		var rock: FloatingRock = ROCK_SCENE.instantiate()
 		rock.radius = randf_range(1.2, 2.2)
 		get_parent().add_child(rock)
 		rock.global_position = at
+		if not _is_fresh:
+			rock.come_from_edge(at)
 		rock.reset_physics_interpolation()
 	for i in wave.storms:
 		var at := _free_point(placed, 9.0, Game.ARENA_RADIUS * 0.55)
 		var storm: StormCell = STORM_SCENE.instantiate()
 		get_parent().add_child(storm)
 		storm.global_position = at
+	_is_fresh = false
 
 
 func set_up_sector(hazard: Sectors.Hazard) -> void:
@@ -48,6 +57,7 @@ func set_up_sector(hazard: Sectors.Hazard) -> void:
 
 
 func clear() -> void:
+	_is_fresh = true
 	_remove_group("hazards")
 	_remove_group("sector_hazards")
 
