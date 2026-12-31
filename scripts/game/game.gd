@@ -28,6 +28,7 @@ var threat_hull: float = 1.0
 var threat_damage: float = 1.0
 var threat_rate: float = 1.0
 
+var _last_frame_us: int = 0
 var _hitstop_until_ms: int = 0
 var _slowmo_until_ms: int = 0
 var _focus_until_ms: int = 0
@@ -55,6 +56,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	time += delta
+	_count_play_time()
 	var now := Time.get_ticks_msec()
 	if now < _hitstop_until_ms:
 		Engine.time_scale = 0.05 * base_time_scale
@@ -64,6 +66,16 @@ func _process(delta: float) -> void:
 		Engine.time_scale = _focus_scale * base_time_scale
 	else:
 		Engine.time_scale = base_time_scale
+
+
+## The clock of the run. Every menu and every choice pauses the game, so they do not count. Slow motion
+## counts in full. A frame that hangs, as in a hidden browser tab, counts as a short one.
+func _count_play_time() -> void:
+	var now := Time.get_ticks_usec()
+	var passed := minf((now - _last_frame_us) / 1000000.0, 0.25)
+	_last_frame_us = now
+	if run != null and not get_tree().paused and is_instance_valid(player) and not (player as Player).is_dead:
+		run.play_time += passed
 
 
 ## `level` is 0-based.

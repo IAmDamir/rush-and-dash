@@ -29,7 +29,7 @@ var scrap: int = 0:
 var scrap_earned: int = 0
 var stops_cleared: int = 0
 var new_ships: Array[StringName] = []     ## unlocked during this run, see Hangar
-var start_msec: int = 0
+var play_time: float = 0.0                ## real seconds of play, see Game: no menus, no choices
 var won: bool = false
 var _scrap_part: float = 0.0               ## earned but not yet a whole piece
 
@@ -39,7 +39,6 @@ func _init(seed_value: int = 0) -> void:
 		rng.seed = seed_value
 	else:
 		rng.randomize()
-	start_msec = Time.get_ticks_msec()
 
 
 ## The sector being played (or about to be, between a boss and the next sector's first stop).
@@ -100,7 +99,7 @@ func pay_for_kill(threat: int) -> void:
 
 
 func elapsed_text() -> String:
-	var s := (Time.get_ticks_msec() - start_msec) / 1000
+	var s := int(play_time)
 	return "%d:%02d" % [s / 60, s % 60]
 
 
