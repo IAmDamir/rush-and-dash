@@ -138,6 +138,7 @@ func reset_run() -> void:
 	run = null
 	is_lull = false
 	set_threat(0)
+	DebugPicks.new_run()
 	Fx.flashes.clear()
 	Fx.warps.clear()
 	_hitstop_until_ms = 0

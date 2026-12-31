@@ -11,6 +11,12 @@ const SAVE_PATH := "user://progress.cfg"
 static var is_saving: bool = OS.get_cmdline_user_args().is_empty()
 static var save_path: String = SAVE_PATH
 
+
+## A run changed from the debug menu does not count either.
+static func may_save() -> bool:
+	return is_saving and not DebugPicks.is_run_unsaved
+
+
 var rng := RandomNumberGenerator.new()
 var stop: int = -1                       ## current stop through all sectors, 0-based (-1 = not launched yet)
 var met: Dictionary = {}                 ## kinds of veteran ships already introduced
@@ -61,13 +67,17 @@ func next_offers(owned: Dictionary) -> Array[Dictionary]:
 			var id := StringName(arg.get_slice("=", 1))
 			if out.size() == 1:
 				out.append({})   # the first stop has a single orb
-			out[-1].merge({"kind": Encounters.Kind.TRIAL, "elite": false, "reward": -1, "trial": id, "prize": Trials.ALL[id].prizes[0]}, true)
+			out[-1].merge(trial_offer(id), true)
 		if arg.begins_with("--force="):
 			var kind := Encounters.Kind.keys().find(arg.get_slice("=", 1))
 			for o: Dictionary in out:
 				if Encounters.is_fight(o.kind) and int(Encounters.INFO[kind].min_stop) <= stop + 1:
 					o.kind = kind
 	return out
+
+
+static func trial_offer(id: StringName) -> Dictionary:
+	return {"kind": Encounters.Kind.TRIAL, "elite": false, "reward": -1, "trial": id, "prize": Trials.ALL[id].prizes[0]}
 
 
 func enter(encounter: Dictionary) -> void:
@@ -119,6 +129,6 @@ func record_result(kills: int) -> Dictionary:
 	cfg.set_value(SECTION, "kills", best_kills)
 	cfg.set_value(SECTION, "wins", wins)
 	cfg.set_value(SECTION, "runs", runs)
-	if is_saving:
+	if may_save():
 		cfg.save(save_path)
 	return {"best_stops": best_stops, "best_kills": best_kills, "wins": wins, "runs": runs}

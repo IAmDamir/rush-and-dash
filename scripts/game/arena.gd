@@ -60,6 +60,11 @@ func _ready() -> void:
 		var pilot := Autopilot.new()
 		pilot.player = _player
 		add_child(pilot)
+	if DebugPicks.is_allowed():
+		var debug := DebugMenu.new()
+		debug.player = _player
+		debug.can_open = func() -> bool: return not _is_loading
+		add_child(debug)
 	if WarmUp.is_needed(options.args):
 		var warm_up := WarmUp.new()
 		add_child(warm_up)
@@ -92,6 +97,10 @@ func _start_run(options: RunOptions) -> void:
 		Hangar.outfit(_player, options.ship)
 	else:
 		await _pick_ship()
+	_begin_run(options)
+
+
+func _begin_run(options: RunOptions) -> void:
 	Game.run = RunState.new(options.run_seed)
 	options.skip_ahead(Game.run)
 	world.set_look(Sectors.info(options.start_sector - 1).look)
@@ -100,8 +109,13 @@ func _start_run(options: RunOptions) -> void:
 			Upgrades.apply(_player, StringName(id))
 	for sector in options.start_sector - 1:
 		_grow_ship(Encounters.BOSSES[sector][0])
+	DebugPicks.give(_player)
 	_hud.set_run_info(Game.run)
-	_choose_next.call_deferred()
+	var first := DebugPicks.first_encounter()
+	if first.is_empty():
+		_choose_next.call_deferred()
+	else:
+		_enter_stop.call_deferred(first)
 
 
 ## Asks for the ship, if this player has more than the first one.
@@ -146,9 +160,7 @@ func _open(mode: StringName) -> void:
 			_player.energy.pips = float(_player.energy.max_pips)
 			Game.kills = 0
 			spawner.reset()
-			Game.run = RunState.new()
-			_hud.set_run_info(Game.run)
-			_choose_next()
+			_begin_run(RunOptions.new())
 
 
 ## Gives the player the controls. Waits a moment, so the click on a button is not a dash.
@@ -193,7 +205,7 @@ func _enter_stop(encounter: Dictionary) -> void:
 		var kind when Encounters.is_boss(kind):
 			_start_boss()
 		Encounters.Kind.SHOP:
-			_screens.show_shop(run, _player, Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _stop_done)
+			_screens.show_shop(run, _player, DebugPicks.offer(Upgrades.roll_each_type(_player.upgrades, 0.45, run.rng), _player.upgrades), _stop_done)
 		Encounters.Kind.REPAIR:
 			_screens.show_repair(_player, run.rng, _stop_done)
 		Encounters.Kind.TRIAL:
@@ -213,6 +225,7 @@ func _stop_done(_result: Variant = null) -> void:
 func _start_fight(wave_count: int) -> void:
 	var run := Game.run
 	var waves := Encounters.build_waves(_encounter.kind, run.stop, _encounter.elite, wave_count, run.rng)
+	DebugPicks.add_to_waves(waves)
 	Sound.music(&"fight", run.sector())
 	_fight_scrap_start = run.scrap_earned
 	_set_up_sector_hazard()
@@ -240,7 +253,7 @@ func _on_wave_started(wave: WaveData, number: int, total: int) -> void:
 	_hud.set_fight_progress(number, total)
 	hazards.set_up_wave(wave)
 	if Game.run != null and _trial == null:
-		hazards.bring_loose(Game.run.stop, number)
+		hazards.bring_loose(Game.run.stop, number, DebugPicks.loose())
 
 
 func _on_enemy_killed(enemy: Enemy, _cause: StringName) -> void:
@@ -294,6 +307,7 @@ func _offer_reward(earned: int) -> void:
 	var type: int = _encounter.reward
 	var choices := Upgrades.roll_starters(3, _player.upgrades, run.rng) if type < 0 \
 		else Upgrades.roll(3, _player.upgrades, 0.5 if elite else 0.2, run.rng, type)
+	choices = DebugPicks.offer(choices, _player.upgrades)
 	var kind_name := "%s card" % Upgrades.TYPE_NAMES[type] if type >= 0 else "first card"
 	_screens.show_reward("ELITE DOWN" if elite else "FIGHT WON", "+%d scrap  ·  Pick your %s" % [earned, kind_name],
 		choices, _player, 10, func(id: StringName) -> void:
@@ -382,7 +396,7 @@ func _pick_rare(left: int, total: int, loot: String) -> void:
 	var run := Game.run
 	var ask := "Pick a rare card" + (" (%d of %d)" % [total - left + 1, total] if total > 1 else "")
 	_screens.show_reward("%s CLEARED" % Sectors.info(run.sector()).name, ask if loot == "" else loot + "  ·  " + ask,
-		Upgrades.roll_boss_reward(_player.upgrades, run.rng), _player, 25, func(id: StringName) -> void:
+		DebugPicks.offer(Upgrades.roll_boss_reward(_player.upgrades, run.rng), _player.upgrades), _player, 25, func(id: StringName) -> void:
 			if id == &"":
 				run.add_scrap(25)
 			else:
@@ -436,5 +450,7 @@ func _end_run(won: bool) -> void:
 	if not run.new_ships.is_empty():
 		var names := run.new_ships.map(func(id: StringName) -> String: return Hangar.info(id).name)
 		best_line = "You can now fly: %s\n%s" % [", ".join(names), best_line]
+	if DebugPicks.is_run_unsaved:
+		best_line = "Debug run. Nothing was saved."
 	Sound.play(&"win" if won else &"lose")
 	_screens.show_end(won, subtitle, tiles, _player, best_line, Game.restart)

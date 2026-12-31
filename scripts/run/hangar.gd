@@ -55,6 +55,8 @@ static func masters_beaten() -> Array[String]:
 
 ## Remembers a beaten master right away. Returns the ship that this unlocks, or nothing.
 static func beat(kind: int) -> StringName:
+	if DebugPicks.is_run_unsaved and RunState.is_saving:
+		return &""   # a debug run unlocks nothing
 	var master := _master(kind)
 	if masters_beaten().has(master):
 		return &""
@@ -79,7 +81,7 @@ static func last() -> StringName:
 
 
 static func remember(id: StringName) -> void:
-	if RunState.is_saving:
+	if RunState.may_save():
 		_save(LAST, String(id))
 	else:
 		_test_last = id

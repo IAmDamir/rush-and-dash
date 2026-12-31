@@ -52,8 +52,9 @@ func set_up_wave(wave: WaveData) -> void:
 	_is_fresh = false
 
 
-## The loose things of one wave. `number` counts the waves of a fight from 1.
-func bring_loose(stop: int, number: int) -> void:
+## The loose things of one wave. `number` counts the waves of a fight from 1. Those in `certain` always
+## come (see DebugPicks), and chance only fills up the rest.
+func bring_loose(stop: int, number: int, certain: Array[Loose] = []) -> void:
 	var kinds: Array[Loose] = []
 	for s in Encounters.sector_of(stop) + 1:
 		kinds.append_array(LOOSE_FROM[s])
@@ -65,8 +66,25 @@ func bring_loose(stop: int, number: int) -> void:
 	if stop >= ORB_FROM and number % ORB_EVERY == 2 and not get_tree().get_nodes_in_group("loose").any(func(n: Node) -> bool: return n is WildOrb):
 		kinds.push_front(Loose.WILD_ORB)
 	var there := get_tree().get_nodes_in_group("loose").size()
-	for i in mini(LOOSE_A_WAVE, LOOSE_MOST - there):
+	var left := LOOSE_A_WAVE
+	for kind in certain:
+		kinds.erase(kind)
+		if not _has(kind) or (there < LOOSE_MOST and kind != Loose.WILD_ORB):
+			_bring(kind, placed, number == 1)
+			there += 1
+			left -= 1
+	if kinds.is_empty():
+		return
+	for i in mini(left, LOOSE_MOST - there):
 		_bring(kinds[i % kinds.size()], placed, number == 1)
+
+
+func _has(kind: Loose) -> bool:
+	for n in get_tree().get_nodes_in_group("loose"):
+		if (kind == Loose.HOT_ROCK and n is HotRock) or (kind == Loose.STORM_BUOY and n is StormBuoy) \
+				or (kind == Loose.WILD_ORB and n is WildOrb) or (kind == Loose.ELASTIC_KNOT and n is ElasticKnot):
+			return true
+	return false
 
 
 func _bring(kind: Loose, placed: Array[Vector3], in_place: bool) -> void:

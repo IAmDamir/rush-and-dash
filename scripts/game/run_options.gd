@@ -8,6 +8,9 @@ extends RefCounted
 ##  --start-wave=N              every wave of the test set in order, endlessly
 ##  --warm                      draw everything once at the start, as in a normal launch
 ##  --autopilot                 a bot plays, see Autopilot for its own flags
+##  In debug builds, the picks of the debug menu (F1), see DebugPicks:
+##  --offer=siphon,run_up   --wave-ships=gunboat,frigate:volatile   --wave-hazards=wild_orb,rock
+##  --enter=ARMOR | FURNACE | storm_run    begin with this, at the start stop    --whats-new
 
 var args: PackedStringArray = OS.get_cmdline_user_args()
 var run_seed: int = 0
@@ -38,6 +41,10 @@ func _init() -> void:
 				Hangar.unlock_for_test(value.split(",", false))
 			"--upgrades":
 				upgrades = value.split(",", false)
+	DebugPicks.read_flags(self)
+	if not DebugPicks.stage.is_empty():
+		start_sector = DebugPicks.stage.sector
+		start_stop = DebugPicks.stage.stop
 
 
 func first_screen() -> StringName:

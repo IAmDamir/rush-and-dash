@@ -289,12 +289,19 @@ static func is_unlocked(id: StringName) -> bool:
 	return Game.run == null or Game.run.stops_cleared >= Encounters.STOPS * int(CATALOGUE[id].get("after_boss", 0))
 
 
+## The card on the ship that this one cannot be together with, or "".
+static func excluded_by(id: StringName, owned: Dictionary) -> StringName:
+	if id in THROWING and int(owned.get(&"phantom_dash", 0)) > 0:
+		return &"phantom_dash"
+	if id == &"phantom_dash" and int(owned.get(&"rubber_hull", 0)) > 0:
+		return &"rubber_hull"
+	return &""
+
+
 ## A card that builds on others is only offered to a ship that has one of them, and no card that
 ## would do nothing on it.
 static func fits(id: StringName, owned: Dictionary) -> bool:
-	if id in THROWING and int(owned.get(&"phantom_dash", 0)) > 0:
-		return false
-	if id == &"phantom_dash" and int(owned.get(&"rubber_hull", 0)) > 0:
+	if excluded_by(id, owned) != &"":
 		return false
 	var needs: Array = CATALOGUE[id].get("needs", [])
 	return needs.is_empty() or needs.any(func(n: StringName) -> bool: return int(owned.get(n, 0)) > 0)

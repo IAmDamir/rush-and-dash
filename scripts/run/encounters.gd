@@ -344,6 +344,9 @@ static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: Rand
 	for r: Array in RECIPES[kind]:
 		if can_appear(r, stop):
 			pool.append(r)
+	if pool.is_empty():   # only in a debug run: this fight comes earlier than it ever does, so the first ones it has
+		var from: int = RECIPES[kind].map(func(r: Array) -> int: return r[1]).min()
+		pool = RECIPES[kind].filter(func(r: Array) -> bool: return int(r[1]) == from)
 	var out: Array[WaveData] = []
 	var bag: Array = []
 	for i in count:

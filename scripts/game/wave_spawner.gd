@@ -101,18 +101,18 @@ func _bring_in_group(group: SpawnGroup, count_mult: float) -> void:
 		return
 	for p in _formation(group.formation, ceili(group.count * count_mult)):
 		_size += 1
-		_bring_in(group.enemy, p, WARNING)
+		_bring_in(group.enemy, p, WARNING, group.veteran)
 		await get_tree().create_timer(SHIP_GAP, false).timeout
 	_pending_groups -= 1
 	_check_cleared()
 
 
-func _bring_in(data: EnemyData, at: Vector3, warning: float) -> Enemy:
+func _bring_in(data: EnemyData, at: Vector3, warning: float, veteran: StringName = &"") -> Enemy:
 	_alive += 1
 	var now := _round
 	Fx.spawn_marker(get_parent(), at, warning)
 	await get_tree().create_timer(warning, false).timeout
-	return null if _player_is_dead() or now != _round else _build(data, at)
+	return null if _player_is_dead() or now != _round else _build(data, at, veteran)
 
 
 ## One more ship for the fight, somewhere away from the player, after a marker.
@@ -126,14 +126,14 @@ func spawn(data: EnemyData, at: Vector3) -> Enemy:
 	return _build(data, at)
 
 
-func _build(data: EnemyData, at: Vector3) -> Enemy:
+func _build(data: EnemyData, at: Vector3, veteran: StringName = &"") -> Enemy:
 	var enemy: Enemy = data.scene.instantiate()
 	enemy.data = data
 	if Game.run != null:
 		if enemy is Boss:
 			enemy.health_multiplier = Encounters.BOSS_HULL[Game.run.sector()]
 		else:
-			_make_veteran(enemy)
+			_make_veteran(enemy, veteran)
 	get_parent().add_child(enemy)
 	enemy.global_position = at
 	# Face the player so ships don't spawn showing their backs.
@@ -142,9 +142,9 @@ func _build(data: EnemyData, at: Vector3) -> Enemy:
 	return enemy
 
 
-func _make_veteran(enemy: Enemy) -> void:
+func _make_veteran(enemy: Enemy, kind: StringName) -> void:
 	var run := Game.run
-	enemy.veteran = Encounters.roll_veteran(enemy.data.id, run.stop)
+	enemy.veteran = kind if kind != &"" else Encounters.roll_veteran(enemy.data.id, run.stop)
 	if enemy.veteran != &"" and not run.met.has(enemy.veteran):
 		run.met[enemy.veteran] = true
 		announced.emit(Encounters.VETERAN_DESC[enemy.veteran])
