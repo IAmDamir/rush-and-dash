@@ -13,6 +13,12 @@ static var _mesh: BoxMesh = null
 var _lost: float = 0.0
 
 
+## The hull at which the next plate comes off, or -1 for none.
+func next_at() -> float:
+	var at := player.hull.health - (EVERY - _lost)
+	return at if player.has_upgrade(&"torn_plating") > 0 and at > 0.0 else -1.0
+
+
 func hull_lost(amount: float, at: Vector3) -> void:
 	if player.has_upgrade(&"torn_plating") == 0:
 		return
