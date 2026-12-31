@@ -100,14 +100,6 @@ func lock_control(duration: float) -> void:
 	_no_control_left = maxf(_no_control_left, duration)
 
 
-## Stunned: no control for a while, whatever kind of ship it is.
-func stagger(duration: float) -> void:
-	if ship.is_dead:
-		return
-	lock_control(duration)
-	Fx.ring(ship, ship.global_position, Color(1.0, 0.9, 0.5), ship.hit_radius() + 1.6, 0.3)
-
-
 ## Hit hard: `knockback` is a velocity change.
 func launch(knockback: Vector3) -> void:
 	ship.apply_central_impulse(knockback * ship.mass / ship.knockback_resistance)

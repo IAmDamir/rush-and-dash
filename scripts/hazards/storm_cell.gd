@@ -146,8 +146,8 @@ func _strike(at: Vector3) -> void:
 			player.take_damage(player_damage, player.global_position)
 
 
-## Lightning from above: a tall bright column that fades quickly, and damage to ships under it.
-static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
+## Lightning from above: a tall bright column that fades quickly.
+static func lightning(from: Node, at: Vector3, reach: float) -> void:
 	var column := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.35, 30.0, 0.35)
@@ -166,6 +166,11 @@ static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
 	Fx.flash(from, at, Color(0.75, 0.8, 1.0), 12.0, 16.0, 0.35)
 	Fx.warp(at, reach * 2.0, 1.4, 0.35)
 	Game.shake(0.3)
+
+
+## Lightning, and damage to the ships under it.
+static func bolt(from: Node, at: Vector3, reach: float, damage: float) -> void:
+	lightning(from, at, reach)
 	for e in Enemy.alive(from):
 		var off := Geo.to(at, e.global_position)
 		if off.length() < reach + maxf(e.hit_radius() - 0.8, 0.0):

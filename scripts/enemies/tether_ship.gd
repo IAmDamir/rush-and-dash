@@ -169,6 +169,10 @@ func on_tether_attached(player: Player) -> void:
 		Teamwork.call_drones(self, player.global_position, 22.0, 4, 0.1, 0.12, Color(0.5, 1.0, 0.4))
 
 
+func _stunned(_duration: float) -> void:
+	_knocked()
+
+
 ## After a hit it always aims for the full time again, and never much later.
 func _knocked() -> void:
 	_aiming = false

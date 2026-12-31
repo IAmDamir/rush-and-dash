@@ -24,6 +24,7 @@ const BULLET_SCENE: PackedScene = preload("res://scenes/enemies/enemy_bullet.tsc
 var _volley_timer: float = 0.0
 var _telegraphing: bool = false
 var _ring_mat: StandardMaterial3D
+var _wind_up: Tween
 var _volley_offset: float = 0.0
 
 
@@ -82,8 +83,8 @@ func _ai(delta: float) -> void:
 	if not _telegraphing and _volley_timer <= telegraph_time:
 		_telegraphing = true
 		_rally()
-		var tw := create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
-		tw.tween_property(_ring_mat, "albedo_color", Color(1.0, 0.35, 0.15) * 5.0, telegraph_time)
+		_wind_up = create_tween().set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
+		_wind_up.tween_property(_ring_mat, "albedo_color", Color(1.0, 0.35, 0.15) * 5.0, telegraph_time)
 	if _volley_timer <= 0.0:
 		_fire_volley()
 
@@ -123,6 +124,14 @@ func _fire_volley() -> void:
 		bullet.reset_physics_interpolation()
 	Game.shake(0.15)
 	Fx.flash(self, global_position, Color(1.0, 0.4, 0.2), 5.0, 12.0, 0.3)
+
+
+func _stunned(_duration: float) -> void:
+	_telegraphing = false
+	_volley_timer = maxf(_volley_timer, telegraph_time + 0.4)
+	if _wind_up != null:
+		_wind_up.kill()
+	_ring_mat.albedo_color = Color(1.0, 0.35, 0.15) * 0.6
 
 
 func is_about_to_fire() -> bool:

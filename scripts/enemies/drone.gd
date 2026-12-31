@@ -101,6 +101,10 @@ func _ai(delta: float) -> void:
 				_enter(State.ORBIT)
 
 
+func _stunned(_duration: float) -> void:
+	_enter(State.RECOVER)
+
+
 ## A Heavy Cruiser's order: stop circling and dive after `wait` seconds.
 func rally(wait: float) -> void:
 	if _state == State.RECOVER:

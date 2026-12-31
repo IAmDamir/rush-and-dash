@@ -167,5 +167,9 @@ func take_ram(damage: float, knockback: Vector3, cause: StringName = &"ram") -> 
 	return super.take_ram(damage, knockback, cause)
 
 
+func _stunned(_duration: float) -> void:
+	_interrupt()
+
+
 func is_about_to_fire() -> bool:
 	return _telegraphing

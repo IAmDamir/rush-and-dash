@@ -87,6 +87,10 @@ func _physics_process(delta: float) -> void:
 	if is_past_edge() and can_fall():
 		_fall_off_edge()
 		return
+	if marks.is_stunned():
+		if not is_launched():
+			_steer(Vector3.ZERO, 3.0)
+		return
 	traits.tick(delta)
 	if throwing.has_control():
 		if ai_off:
@@ -115,6 +119,21 @@ func _ai(_delta: float) -> void:
 
 ## Override: every frame while a hit has thrown this ship out of control.
 func _knocked() -> void:
+	pass
+
+
+## No shots, no dodges and no shield for a while. Not for bosses.
+func stun(duration: float) -> void:
+	if is_dead or is_huge():
+		return
+	marks.stun(duration)
+	Game.count("stuns")
+	Fx.ring(self, global_position, StateLook.tint(&"stunned"), hit_radius() + 1.6, 0.3)
+	_stunned(duration)
+
+
+## Override: drop whatever it was about to do.
+func _stunned(_duration: float) -> void:
 	pass
 
 
@@ -227,6 +246,8 @@ func current_look() -> StringName:
 		return &"dash_now"
 	if _is_begrudged():
 		return &"dash_ready"
+	if marks.is_stunned():
+		return &"stunned"
 	if marks.is_doomed():
 		return &"doomed"
 	if is_crippled():

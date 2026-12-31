@@ -15,10 +15,10 @@ const WEBS := 3
 const LOOSE_A_WAVE := 2
 const LOOSE_MOST := 6          ## at once
 
-enum Loose { HOT_ROCK }
+enum Loose { HOT_ROCK, STORM_BUOY }
 
 ## What each sector adds.
-const LOOSE_FROM := [[], [Loose.HOT_ROCK], []]
+const LOOSE_FROM := [[Loose.STORM_BUOY], [Loose.HOT_ROCK], []]
 
 var _is_fresh: bool = true     ## no wave has begun yet
 
@@ -54,8 +54,6 @@ func bring_loose(stop: int, number: int) -> void:
 	var kinds: Array[Loose] = []
 	for s in Encounters.sector_of(stop) + 1:
 		kinds.append_array(LOOSE_FROM[s])
-	if kinds.is_empty():
-		return
 	kinds.shuffle()
 	var placed: Array[Vector3] = []
 	for group: String in ["rocks", "vents", "loose"]:
@@ -82,6 +80,16 @@ func _bring(kind: Loose, placed: Array[Vector3], in_place: bool) -> void:
 				if vent.global_position.length() > Game.ARENA_RADIUS * 0.5:
 					way = (way - vent.global_position.normalized() * 1.2).normalized()
 				vent.spit(rock, vent.global_position + way * randf_range(5.0, 7.5))
+		Loose.STORM_BUOY:
+			_float(StormBuoy.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.75), in_place)
+
+
+func _float(thing: LooseHazard, at: Vector3, in_place: bool) -> void:
+	get_parent().add_child(thing)
+	thing.global_position = at
+	if not in_place:
+		thing.come_from_edge(at)
+	thing.reset_physics_interpolation()
 
 
 func set_up_sector(hazard: Sectors.Hazard) -> void:

@@ -20,6 +20,7 @@ const LOOKS := {
 	# --- Enemy ships
 	&"crippled": {"tint": Color(1.0, 0.3, 0.08), "base": 0.22, "rim": 0.5, "pulse": 17.0, "bands": 0.0, "floor": 0.16},
 	&"armed": {"tint": Color(1.0, 0.45, 0.9), "base": 0.6, "rim": 0.8, "pulse": 24.0, "bands": 0.0, "floor": 0.3},
+	&"stunned": {"tint": Color(1.0, 0.95, 0.45), "base": 0.4, "rim": 1.0, "pulse": 32.0, "bands": 1.0, "floor": 0.3},
 	&"pulled": {"tint": Color(0.7, 0.4, 1.0), "base": 0.25, "rim": 0.9, "pulse": 6.0, "bands": 0.4, "floor": 0.0},
 	&"burning": {"tint": Color(1.0, 0.5, 0.12), "base": 0.35, "rim": 0.6, "pulse": 21.0, "bands": 0.5, "floor": 0.2},
 	&"doomed": {"tint": Color(1.0, 0.82, 0.5), "base": 0.55, "rim": 1.0, "pulse": 30.0, "bands": 0.5, "floor": 0.4},

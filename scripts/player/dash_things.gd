@@ -21,7 +21,7 @@ func touches(at: Vector3, reach: float) -> bool:
 
 
 ## Where something sent off along `dir` really goes: to a ship within `degrees` and `reach`.
-func _aimed(at: Vector3, dir: Vector3, degrees: float, reach: float) -> Vector3:
+func aimed(at: Vector3, dir: Vector3, degrees: float, reach: float) -> Vector3:
 	var out := dir.normalized()
 	var best := cos(deg_to_rad(degrees))
 	for e in Enemy.alive(self):
@@ -47,7 +47,7 @@ func _kick_mines() -> void:
 		var rel := m.global_position - player.global_position
 		var ahead := rel.dot(dir)
 		if ahead > 0.0 and ahead < player.hull_length * 0.62 + 0.9 and absf(rel.dot(Geo.right_of(dir))) < player.hull_width * 0.5 + 0.9:
-			m.kick(_aimed(m.global_position, dir, 16.0, 22.0))
+			m.kick(aimed(m.global_position, dir, 16.0, 22.0))
 			player.count("kicks")
 
 
@@ -57,7 +57,7 @@ func _kick_plates() -> void:
 		var plate := n as ScalePlate
 		if plate.is_thrown() or not touches(plate.global_position, plate.radius * 0.6):
 			continue
-		plate.punt(_aimed(plate.global_position, player.dash.direction, 16.0, 22.0))
+		plate.punt(aimed(plate.global_position, player.dash.direction, 16.0, 22.0))
 		player.count("plates_kicked")
 		Sound.play(&"rock")
 
@@ -66,7 +66,7 @@ func _kick_plates() -> void:
 
 func _send_rock(rock: FloatingRock, dir: Vector3, at: Vector3) -> void:
 	# A rock the boss threw or carries goes back to it more readily.
-	rock.punt(_aimed(rock.global_position, dir, 38.0 if rock.hostile or rock.held else 16.0, 24.0))
+	rock.punt(aimed(rock.global_position, dir, 38.0 if rock.hostile or rock.held else 16.0, 24.0))
 	player.count("rocks_punted")
 	Sound.play(&"rock")
 	Fx.ring(player, at, Color(0.95, 0.9, 1.0), 3.2, 0.25)

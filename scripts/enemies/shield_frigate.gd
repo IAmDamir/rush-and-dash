@@ -99,8 +99,17 @@ func take_damage(amount: float, cause: StringName = &"damage") -> bool:
 func _knock_shield_down() -> void:
 	if _shield_down_left <= 0.0:
 		Fx.burst(self, global_position - global_basis.z * hull_length * 0.6, Color(0.75, 0.5, 1.0), 12, 8.0, 0.12)
-	_shield_down_left = shield_down_time
+	_shield_down_left = maxf(_shield_down_left, shield_down_time)
 	_shield.visible = false
+
+
+func _stunned(duration: float) -> void:
+	_knock_shield_down()
+	_shield_down_left = maxf(_shield_down_left, duration)
+	if _bracing:
+		_bracing = false
+		_shield_mat.albedo_color = Color(0.7, 0.45, 1.0, 0.45)
+	_fire_timer = maxf(_fire_timer, brace_time + 0.3)
 
 
 func on_shield_hit(contact: Vector3, was_dash: bool) -> void:

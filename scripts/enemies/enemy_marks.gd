@@ -1,7 +1,7 @@
 class_name EnemyMarks
 extends EnemyPart
 ## What other ships and upgrades have put on this ship for a while: fire, the cover of a Shield
-## Frigate, the pull of a gravity well.
+## Frigate, the pull of a gravity well, a stun.
 ## All times are Game.time.
 
 const COVER := 0.5             ## damage share that gets through while a Shield Frigate covers the ship
@@ -17,6 +17,8 @@ var _haunted_until: float = -1.0
 var _covered_until: float = -1.0
 var _pulled_until: float = -1.0
 var _burning_until: float = -1.0
+var _stunned_until: float = -1.0
+var _spark_wait: float = 0.0
 var _fire_left: float = 0.0    ## seconds of Firebrand fire left
 var _fire_wait: float = 0.0
 
@@ -68,6 +70,12 @@ func is_doomed() -> bool:
 
 
 func tick(delta: float) -> void:
+	if is_stunned():
+		_spark_wait -= delta
+		if _spark_wait <= 0.0:
+			_spark_wait = 0.12
+			var out := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * ship.hit_radius()
+			Fx.beam(ship, ship.global_position - out, ship.global_position + out * 1.4, StateLook.tint(&"stunned"), 0.1, true)
 	if _fire_left <= 0.0:
 		return
 	_fire_left -= delta
@@ -92,6 +100,14 @@ func uncover() -> void:
 
 func is_covered() -> bool:
 	return Game.time < _covered_until
+
+
+func stun(duration: float) -> void:
+	_stunned_until = maxf(_stunned_until, Game.time + duration)
+
+
+func is_stunned() -> bool:
+	return Game.time < _stunned_until and not ship.is_dead
 
 
 func pull() -> void:
