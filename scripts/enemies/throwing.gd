@@ -14,6 +14,8 @@ const RICOCHET_SPEED := 22.0
 const RICOCHET_TIME := 0.8
 const RICOCHET_AIM := 0.34     ## only ships within 70 degrees of the throw
 const SLING_SPEED := 26.0
+const ELASTIC_SPEED := 22.0    ## of a ship an Elastic Knot has flung, at least
+const EDGE_SPEED := 26.0       ## off the arena edge, after an Elastic Knot
 const WRECK_TIME := 0.7
 const WRECK_SPEED := 8.0       ## destroyed at this speed or faster, a ship flies on as a wreck
 const CRASH_SPEED := 5.0       ## slower bumps do no damage
@@ -34,6 +36,8 @@ var _layer_was: int = 0
 var _mask_was: int = 0
 var _by_dash: bool = false          ## the dash threw it: what it destroys counts as a direct kill
 var _bounces: int = 0               ## Rubber Hull: crashes after which it flies on
+var _elastic: int = 0               ## Elastic Knot: bounces of its own, off ships and off the edge
+var _elastic_until: float = -1.0    ## Game.time
 var _crashed_with: int = 0          ## the last ship we crashed into, so one crash counts once
 var _crashed_until: float = -1.0    ## Game.time
 
@@ -43,6 +47,10 @@ func tick(delta: float) -> void:
 	_no_control_left = maxf(_no_control_left - delta, 0.0)
 	if not is_launched() and not _carried:
 		_by_dash = false
+	if is_elastic() and is_launched() and not _carried:   # nothing slows it down
+		var way := Geo.flat(ship.linear_velocity)
+		if way.length() < ELASTIC_SPEED / _heaviness() and way.length() > 0.5:
+			ship.linear_velocity = way.normalized() * ELASTIC_SPEED / _heaviness()
 	if is_launched() and not _carried and not ship.is_huge():
 		_meet_boss()
 
@@ -132,9 +140,56 @@ func make_bouncy(times: int) -> void:
 	_bounces = times
 
 
+## Flung by an Elastic Knot: for `time` seconds it bounces off the next ships and off the edge. This
+## adds to what Rubber Hull gives.
+func fling(velocity: Vector3, times: int, time: float) -> void:
+	if ship.is_anchored():
+		hold_ground(velocity)
+		return
+	_elastic = times
+	_elastic_until = Game.time + time
+	launch(velocity)
+	_launched_left = 1.5
+
+
+func is_elastic() -> bool:
+	return _elastic > 0 and Game.time < _elastic_until
+
+
+func _bounces_on() -> bool:
+	return _bounces > 0 or is_elastic()
+
+
+## At the edge: back in, toward the nearest other ship. False if it falls.
+func bounce_off_edge() -> bool:
+	if not is_elastic():
+		return false
+	_elastic -= 1
+	_drop_target()
+	var inward := -Geo.flat(ship.global_position).normalized()
+	var goal := inward
+	var best := INF
+	for e in Enemy.alive(self):
+		var to := Geo.to(ship.global_position, e.global_position)
+		if e != ship and to.length() < best and to.normalized().dot(inward) > 0.25:
+			best = to.length()
+			goal = to.normalized()
+	ship.global_position = -inward * (Game.ARENA_RADIUS - 0.2)
+	ship.linear_velocity = (inward * 0.5 + goal).normalized() * EDGE_SPEED / _heaviness()
+	_launched_left = 1.0
+	lock_control(control_lock)
+	Game.count("edge_bounces")
+	Sound.play(&"deflect", ship.global_position, -4.0, 0.8)
+	Fx.ring(ship, ship.global_position, BOUNCE_COLOR, 3.6, 0.25)
+	return true
+
+
 ## Off the other ship, and that one is knocked away too.
 func _bounce_on(other: Enemy, speed: float) -> void:
-	_bounces -= 1
+	if is_elastic():
+		_elastic -= 1
+	else:
+		_bounces -= 1
 	var away := Geo.to(other.global_position, ship.global_position).normalized()
 	var way := Geo.flat(ship.linear_velocity).normalized()
 	if way.dot(away) < 0.0:
@@ -305,7 +360,7 @@ func _ship_into(other: Enemy) -> void:
 		return
 	_count_crash(other)
 	var damage := speed * crash_damage_per_speed
-	var own := damage * (1.0 if _bounces > 0 else 0.5)
+	var own := damage * (1.0 if _bounces_on() else 0.5)
 	var contact := _contact(other)
 	if thrown:
 		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))
@@ -327,7 +382,7 @@ func _ship_into(other: Enemy) -> void:
 	other.take_damage(damage, crash_cause())
 	if thrown:
 		_pass_on(other, impact)
-	if _bounces > 0:
+	if _bounces_on():
 		_bounce_on(other, speed)
 	ship.take_damage(own, crash_cause())
 
@@ -428,7 +483,7 @@ func _wreck_into(other: Enemy) -> void:
 	Game.hitstop(0.05)
 	other.take_ram(damage, Geo.flat(impact * 0.7), crash_cause())
 	_pass_on(other, impact)
-	if _bounces > 0:
+	if _bounces_on():
 		_bounce_on(other, speed)
 		return
 	ship.explode()

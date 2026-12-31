@@ -87,6 +87,9 @@ func _ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed_factor: float
 
 ## Side or rear contact: we take the hit, unless Momentum Plating turns a fast one around.
 func _get_hurt(enemy: Enemy, to_enemy: Vector3, contact: Vector3, rel_speed: float) -> void:
+	var is_thrown := enemy.is_launched() or enemy.throwing.is_elastic()
+	if is_thrown and player.has_upgrade(&"momentum_plating") == 0:
+		return   # what the player has thrown never hurts the player
 	var max_speed := player.flight.max_speed
 	var damage := (enemy.contact_damage if enemy.contact_damage > 0.0 else side_damage) * clampf(rel_speed / max_speed, 0.5, 1.5)
 	player.count("side_hits")
@@ -98,7 +101,7 @@ func _get_hurt(enemy: Enemy, to_enemy: Vector3, contact: Vector3, rel_speed: flo
 		Fx.number(player, contact, enemy.shown_damage(plating), Color(0.7, 0.95, 1.0))
 		enemy.take_ram(plating, to_enemy * 10.0)
 		Fx.burst(player, contact, Color(0.7, 0.95, 1.0), 10, 10.0, 0.12)
-	else:
+	elif not is_thrown:
 		player.hull.take_damage(damage, contact, "side", enemy)
 	enemy.take_ram(4.0, to_enemy * 6.0)
 	player.velocity = -to_enemy * 8.0

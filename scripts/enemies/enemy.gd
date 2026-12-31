@@ -84,7 +84,7 @@ func _physics_process(delta: float) -> void:
 		throwing.fly_wreck(delta)
 		return
 	throwing.tick(delta)
-	if is_past_edge() and can_fall():
+	if is_past_edge() and can_fall() and not throwing.bounce_off_edge():
 		_fall_off_edge()
 		return
 	if marks.is_stunned():

@@ -15,10 +15,10 @@ const WEBS := 3
 const LOOSE_A_WAVE := 2
 const LOOSE_MOST := 6          ## at once
 
-enum Loose { HOT_ROCK, STORM_BUOY, WILD_ORB }
+enum Loose { HOT_ROCK, STORM_BUOY, WILD_ORB, ELASTIC_KNOT }
 
 ## What each sector adds.
-const LOOSE_FROM := [[Loose.STORM_BUOY], [Loose.HOT_ROCK], []]
+const LOOSE_FROM := [[Loose.STORM_BUOY], [Loose.HOT_ROCK], [Loose.ELASTIC_KNOT]]
 
 const ORB_FROM := 3            ## the fourth stop of a run
 const ORB_EVERY := 3           ## waves, beginning with the second
@@ -89,6 +89,8 @@ func _bring(kind: Loose, placed: Array[Vector3], in_place: bool) -> void:
 			_float(StormBuoy.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.75), in_place)
 		Loose.WILD_ORB:
 			_float(WildOrb.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.6), in_place)
+		Loose.ELASTIC_KNOT:
+			_float(ElasticKnot.new(), _free_point(placed, 5.0, Game.ARENA_RADIUS * 0.6), in_place)
 
 
 func _float(thing: LooseHazard, at: Vector3, in_place: bool) -> void:
