@@ -9,7 +9,7 @@ const COLOR := Color(0.88, 0.84, 1.0)
 const GHOSTS := 5
 
 var _from: Transform3D
-var _hits: Array[Dictionary] = []       ## {enemy, damage} of the dash that is flying
+var _hits: Array[Dictionary] = []       ## {enemy, damage, perfect} of the dash that is flying
 var _waiting: Array[Dictionary] = []    ## {from, to, at, hits}: phantoms that have not flown yet
 
 
@@ -32,9 +32,9 @@ func dash_started() -> void:
 
 
 ## A ship took `damage` from the dash and stays where it is.
-func keep(enemy: Enemy, damage: float) -> void:
+func keep(enemy: Enemy, damage: float, perfect: bool) -> void:
 	enemy.linear_velocity *= PULL_UP
-	var hit := {"enemy": enemy, "damage": damage * Upgrades.PHANTOM_SHARE}
+	var hit := {"enemy": enemy, "damage": damage * Upgrades.PHANTOM_SHARE, "perfect": perfect}
 	enemy.marks.haunt(DELAY + 0.2)
 	if player.is_dashing:
 		_hits.append(hit)
@@ -71,10 +71,11 @@ func _fly(p: Dictionary) -> void:
 	Sound.play(&"dash", to.origin, -5.0, 1.35)
 	for hit: Dictionary in p.hits:
 		if is_instance_valid(hit.enemy) and not (hit.enemy as Enemy).is_dead:
-			_strike(hit.enemy, hit.damage, way.normalized())
+			_strike(hit.enemy, hit.damage, way.normalized(), hit.perfect)
 
 
-func _strike(enemy: Enemy, damage: float, way: Vector3) -> void:
+## `perfect`: the dash it repeats was.
+func _strike(enemy: Enemy, damage: float, way: Vector3, perfect: bool) -> void:
 	var at := enemy.global_position
 	player.count("phantom_hits")
 	Fx.number(player, at, enemy.shown_damage(damage), COLOR)
@@ -83,6 +84,8 @@ func _strike(enemy: Enemy, damage: float, way: Vector3) -> void:
 	Fx.warp(at, enemy.hit_radius() + 3.0, 1.0, 0.3)
 	Game.hitstop(0.03)
 	if enemy.take_ram(damage, Vector3.ZERO, &"phantom"):
-		player.reflexes.dash_killed(enemy, false, false)
+		player.reflexes.dash_killed(enemy, false, perfect)
+		if not player.is_dashing:
+			player.reflexes.start_bullet_time()
 	else:
 		enemy.linear_velocity *= PULL_UP

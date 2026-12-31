@@ -209,7 +209,7 @@ func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, a
 		enemy.throwing.make_bouncy(Upgrades.RUBBER_BOUNCES)
 	var killed := enemy.take_ram(dealt, Vector3.ZERO if stays else push)
 	if stays and not killed:
-		player.phantom.keep(enemy, dealt)
+		player.phantom.keep(enemy, dealt, full)
 	var thrown := not stays and (player.is_dashing and player.ball.grab(enemy) or enemy.throwing.ricochet(crashes(), null, aimed))
 	if killed:
 		player.reflexes.dash_killed(enemy, thrown, full)

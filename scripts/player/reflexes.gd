@@ -114,7 +114,14 @@ func dash_started() -> void:
 
 
 func dash_ended() -> void:
-	if _bullet_time and player.has_upgrade(&"bullet_time") > 0:
+	start_bullet_time()
+
+
+## Bullet Time, if the last dash has earned it: at its end, or when its phantom strikes.
+func start_bullet_time() -> void:
+	var is_earned := _bullet_time
+	_bullet_time = false
+	if is_earned and player.has_upgrade(&"bullet_time") > 0:
 		slow_time(Upgrades.BULLET_TIME, &"bullet_time", Upgrades.BULLET_TIME_SCALE)
 		player.count("bullet_times")
 
