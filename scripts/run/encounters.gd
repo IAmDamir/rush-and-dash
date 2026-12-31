@@ -179,7 +179,7 @@ static func has_sector_hazard(kind: int, stop: int) -> bool:
 
 
 ## Veterans by sector: how many of the bigger ships are one, and which kinds (see Enemy).
-const VETERANS := [[0.0, []], [0.16, [&"anchored", &"jinking"]], [0.42, [&"anchored", &"jinking", &"volatile"]]]
+const VETERANS := [[0.0, []], [0.16, [&"anchored", &"jinking"]], [0.6, [&"anchored", &"jinking", &"volatile"]]]
 const VETERAN_DESC := {&"anchored": "ANCHORED SHIPS: they cannot be thrown", &"jinking": "JINKING SHIPS: get close, they dodge long dashes",
 	&"volatile": "VOLATILE SHIPS: their wrecks explode"}
 
@@ -322,7 +322,20 @@ static func _shuffle(a: Array, rng: RandomNumberGenerator) -> void:
 
 
 static func wave_count(stop: int) -> int:
+	if stop == 0:
+		return 3
 	return 5 if sector_of(stop) == SECTORS - 1 else 4
+
+
+## The very first wave of a run, whatever the kind of fight: swarmers only.
+const OPENING := ["First contact", 0, 0, [["drone", 5, CL, 0.0]], 0, 0]
+## How crowded a stop is: swarmers and gunboats of its recipes, times this. The first fights are small,
+## later sectors full. Heavier ships are not multiplied.
+const CROWD := [
+	0.8, 0.72, 0.72, 1.0, 1.0, 1.0,
+	1.34, 1.27, 1.24, 1.21, 1.18, 1.0,
+	1.18, 1.18, 1.19, 1.2, 1.18, 1.0,
+]
 
 
 ## Builds the waves of one fight from its recipes.
@@ -337,18 +350,18 @@ static func build_waves(kind: int, stop: int, elite: bool, count: int, rng: Rand
 		if bag.is_empty():
 			bag = pool.duplicate()
 			_shuffle(bag, rng)
-		var r: Array = bag.pop_back()
+		var r: Array = OPENING if stop == 0 and i == 0 else bag.pop_back()
 		var wave := WaveData.new()
 		wave.title = r[0]
 		wave.rocks = maxi(int(r[4]), TEACH_ROCKS) if stop < TEACH_STOPS else int(r[4])
 		wave.storms = r[5]
 		var first := sector_of(stop) == 0   # elites go easier on a young build
-		var light := (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * ((1.15 if first else 1.3) if elite else 1.0)
+		var light: float = CROWD[clampi(stop, 0, CROWD.size() - 1)] * (1.0 + 0.07 * growth_step(stop) + 0.05 * i) * ((1.15 if first else 1.3) if elite else 1.0)
 		var heavy := (1.0 + 0.035 * growth_step(stop)) * ((1.2 if first else 1.4) if elite else 1.0)
 		for g: Array in r[3]:
 			var group := SpawnGroup.new()
 			group.enemy = load(SHIPS[g[0]])
-			group.count = roundi(int(g[1]) * (heavy if g[0] in HEAVY else light))
+			group.count = maxi(roundi(int(g[1]) * (heavy if g[0] in HEAVY else light)), 1)
 			group.formation = g[2]
 			group.delay = g[3]
 			wave.groups.append(group)
