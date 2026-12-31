@@ -199,6 +199,11 @@ func chain_worth() -> float:
 	return 1.0
 
 
+## Override: share of the damage of a crash this ship takes. Big ships shrug half of it off.
+func crash_share() -> float:
+	return 1.0
+
+
 ## Override: a rock the player sent flying hits this ship. True if the ship deals with it itself.
 func on_rock(_rock: FloatingRock, _dir: Vector3) -> bool:
 	return false

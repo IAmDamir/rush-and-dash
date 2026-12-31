@@ -215,3 +215,7 @@ func _fire_burst() -> void:
 ## A big ship: two kills for the chain.
 func chain_worth() -> float:
 	return 2.0
+
+
+func crash_share() -> float:
+	return 0.5

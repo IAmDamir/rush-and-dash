@@ -68,7 +68,7 @@ func _meet_boss() -> void:
 		_drop_target()
 		var away := Geo.to(boss.view_point(), at)
 		ship.linear_velocity = (away.normalized() if away.length() > 0.2 else Vector3.BACK) * minf(speed * 0.6, 14.0)
-		ship.take_damage(damage * 0.5, &"collision")
+		ship.take_damage(damage * 0.5 * ship.crash_share(), &"collision")
 		return
 
 
@@ -320,6 +320,8 @@ func _ship_into(other: Enemy) -> void:
 		own = damage
 		other.throwing._knock_speed = RICOCHET_SPEED   # if this kills it, its wreck flies on
 		Fx.ring(ship, contact, CRASH_COLOR, 3.0, 0.25)
+	damage *= other.crash_share()
+	own *= ship.crash_share()
 	Fx.burst(ship, contact, Color(1.0, 0.8, 0.4), 12, 10.0, 0.14)
 	Fx.number(ship, contact, other.shown_damage(damage), Color(1.0, 0.85, 0.4))
 	Game.shake(0.2)
@@ -352,7 +354,7 @@ func _bounce_off_anchor(anchor: Enemy) -> void:
 		ship.explode()
 	elif speed > CRASH_SPEED:
 		_launched_left = 0.0
-		ship.take_damage(speed * crash_damage_per_speed, &"collision")
+		ship.take_damage(speed * crash_damage_per_speed * ship.crash_share(), &"collision")
 
 
 func hit_rock(rock: FloatingRock) -> void:
@@ -365,7 +367,7 @@ func hit_rock(rock: FloatingRock) -> void:
 	var speed := _impact().length()
 	if not is_launched() or speed < CRASH_SPEED or rock.has_struck(ship):
 		return
-	var damage := speed * crash_damage_per_speed * 1.3
+	var damage := speed * crash_damage_per_speed * 1.3 * ship.crash_share()
 	var contact := ship.global_position.lerp(rock.global_position, 0.5)
 	Fx.burst(ship, contact, Color(0.85, 0.8, 0.9), 12, 9.0, 0.16)
 	Fx.number(ship, contact, ship.shown_damage(damage), Color(1.0, 0.85, 0.4))
@@ -426,6 +428,7 @@ func _wreck_into(other: Enemy) -> void:
 	var damage := maxf(speed * crash_damage_per_speed * 1.2, 18.0)
 	if _crashes > 0:
 		damage = maxf(damage, float(Upgrades.DAMAGE[&"ricochet"]))
+	damage *= other.crash_share()
 	var contact := _contact(other)
 	Fx.number(ship, contact, other.shown_damage(damage), Color(1.0, 0.85, 0.4), true)
 	Fx.ring(ship, contact, Color(1.0, 0.7, 0.3), 3.0, 0.25)

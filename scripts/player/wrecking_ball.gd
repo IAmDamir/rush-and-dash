@@ -46,7 +46,7 @@ func sweep() -> void:
 
 
 func _ram(e: Enemy, to: Vector3, dir: Vector3) -> void:
-	var damage := player.power(&"wrecking_ball")
+	var damage := player.power(&"wrecking_ball") * e.crash_share()
 	var side := to - dir * to.dot(dir)
 	var at := (carried.global_position + e.global_position) * 0.5
 	Fx.number(player, at, e.shown_damage(damage), COLOR, true)

@@ -149,10 +149,8 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 			out *= 1.0 + Upgrades.WOUND_BONUS * struck.marks.wounds
 		if struck.marks.is_melting():
 			out *= Upgrades.MELT_BONUS
-	if player.blood.is_on:
-		out *= BloodPrice.BONUS
-	if player.run_up.is_on:
-		out *= RunUp.BONUS
+	# These two do not add up.
+	out *= maxf(BloodPrice.BONUS if player.blood.is_on else 1.0, RunUp.BONUS if player.run_up.is_on else 1.0)
 	if player.dash.is_drawn:
 		out *= Upgrades.DRAW_DAMAGE
 	if player.has_upgrade(&"rubber_hull") > 0:
