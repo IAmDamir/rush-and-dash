@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" path="res://scripts/enemies/throwing.gd" id="1_throwing"]
 [ext_resource type="Script" path="res://scripts/enemies/enemy_marks.gd" id="2_marks"]
-[ext_resource type="Script" path="res://scripts/enemies/limpet_charge.gd" id="3_limpet"]
 [ext_resource type="Script" path="res://scripts/enemies/armor_plates.gd" id="4_armor"]
 [ext_resource type="Script" path="res://scripts/enemies/veteran_trait.gd" id="5_traits"]
 [ext_resource type="Script" path="res://scripts/enemies/enemy_look.gd" id="6_look"]
@@ -36,8 +35,6 @@ script = ExtResource("1_throwing")
 [node name="Marks" type="Node" parent="."]
 script = ExtResource("2_marks")
 
-[node name="Limpet" type="Node" parent="."]
-script = ExtResource("3_limpet")
 
 [node name="Armor" type="Node" parent="."]
 script = ExtResource("4_armor")

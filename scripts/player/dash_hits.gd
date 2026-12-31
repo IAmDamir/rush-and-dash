@@ -4,7 +4,6 @@ extends PlayerPart
 ## on its weak points. How hard is up to DashStrength.
 
 const BASE_DAMAGE := 60.0
-const LIMPETS_II := 3
 const HELD_BONUS := 1.5            ## Held Breath
 
 @export var damage: float = BASE_DAMAGE       ## one dash kills a basic ship; armored ships lose a plate
@@ -12,8 +11,6 @@ const HELD_BONUS := 1.5            ## Held Breath
 
 var _done: Dictionary = {}        ## instance ids and boss points hit by this dash
 var _sure: Dictionary = {}        ## ids of ships that glowed blue when the dash began
-var _limpets: int = 0             ## Limpet Charges planted by this dash
-var _pierced: int = 0             ## ships this dash has gone through
 var _query := PhysicsShapeQueryParameters3D.new()
 
 
@@ -25,8 +22,6 @@ func set_shape(shape: Shape3D) -> void:
 func begin() -> void:
 	_done.clear()
 	_sure.clear()
-	_limpets = 0
-	_pierced = 0
 	for n in get_tree().get_nodes_in_group("enemies"):
 		if _shines(n as Enemy):
 			_sure[n.get_instance_id()] = true
@@ -128,7 +123,6 @@ func _hit_points(boss: Boss) -> void:
 		boss.on_dash_hit(i, _is_full(strength), player)
 		_wound(boss, _is_full(strength))
 		_flash_over(boss)
-		_plant_limpet(boss)
 		_landed(pos, dealt, _is_full(strength), bonus, broke)
 		_fire_magazine(boss, _is_full(strength))
 		if broke:
@@ -136,7 +130,7 @@ func _hit_points(boss: Boss) -> void:
 		if _is_full(strength):
 			_perfect(boss)
 			if was_open:
-				player.reflexes.boss_hit(pos, broke)
+				player.reflexes.boss_hit(pos, broke, boss.marks.is_burning())
 
 
 static func _is_full(strength: float) -> bool:
@@ -149,6 +143,8 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 		out *= 1.0 + Upgrades.OVERCHARGE_BONUS * player.has_upgrade(&"overcharge")
 		if player.reflexes.is_racing() and player.has_upgrade(&"adrenaline") >= 2:
 			out *= Upgrades.ADRENALINE_BONUS
+		if player.has_upgrade(&"first_strike") > 0 and struck.is_unhurt() and not struck.marks.is_held:
+			out *= Upgrades.FIRST_STRIKE
 		if player.has_upgrade(&"open_wound") > 0:
 			out *= 1.0 + Upgrades.WOUND_BONUS * struck.marks.wounds
 		if struck.marks.is_melting():
@@ -161,8 +157,6 @@ func _damage(strength: float, bonus: float, struck: Enemy) -> float:
 		out *= Upgrades.DRAW_DAMAGE
 	if player.has_upgrade(&"rubber_hull") > 0:
 		out *= Upgrades.RUBBER_DAMAGE
-	if player.has_upgrade(&"skewer") > 0:
-		out *= 1.0 + Upgrades.SKEWER_BONUS * _pierced
 	return out
 
 
@@ -186,13 +180,9 @@ func ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3) -> void:
 	if not is_aimed:
 		side = Geo.right_of(dir) * (1.0 if randf() < 0.5 else -1.0)
 	var push_dir := (side.normalized() * 0.75 + dir * 0.5).normalized()
-	_plant_limpet(enemy)
 	var force := knockback * lerpf(0.6, 1.0, strength)
 	if player.has_upgrade(&"rubber_hull") > 0:
 		force *= Upgrades.RUBBER_THROW
-	_pierced += 1
-	if player.has_upgrade(&"skewer") > 0:
-		player.dash.extend(Upgrades.SKEWER_REACH)
 	var aimed := push_dir if is_aimed else dir   # a ship hit dead center goes on ahead
 	if player.breath.is_on():
 		player.breath.keep(enemy, dealt * HELD_BONUS, push_dir * force, full, bonus, aimed)
@@ -218,8 +208,6 @@ func land(enemy: Enemy, dealt: float, push: Vector3, full: bool, bonus: float, a
 	_landed(contact if contact != Vector3.INF else at, shown, full, bonus, killed, at)
 	_fire_magazine(enemy, full)
 	if full:
-		if player.has_upgrade(&"heavy_prow") >= 2 and not enemy is Drone:
-			enemy.throwing.stagger(1.5)
 		_perfect(enemy)
 
 
@@ -270,17 +258,6 @@ func _fire_magazine(struck: Enemy, full: bool) -> void:
 func crashes() -> int:
 	var n := player.has_upgrade(&"ricochet")
 	return n + 1 if n > 0 else 0
-
-
-func _plant_limpet(enemy: Enemy) -> void:
-	var level := player.has_upgrade(&"drop_charges")
-	if level == 0 or _limpets >= (LIMPETS_II if level >= 2 else 1):
-		return
-	_limpets += 1
-	enemy.limpet.plant(player.power(&"drop_charges"))
-	if player.has_combo(&"event_horizon"):
-		GravityWell.open(player, enemy.global_position)
-	player.count("limpets")
 
 
 ## A hit landed: everything it pays, and how it looks.

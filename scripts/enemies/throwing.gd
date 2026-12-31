@@ -51,7 +51,7 @@ func _meet_boss() -> void:
 		if boss.is_dead or not boss.covers(ship.global_position, ship.hit_radius()) or (_crashed_with == boss.get_instance_id() and Game.time < _crashed_until):
 			continue
 		var speed := maxf(_impact().length(), CRASH_SPEED)
-		var damage := maxf(speed * crash_damage_per_speed * Game.launch_damage_multiplier, float(Upgrades.DAMAGE[&"ricochet"]) if _crashes > 0 else 0.0)
+		var damage := maxf(speed * crash_damage_per_speed, float(Upgrades.DAMAGE[&"ricochet"]) if _crashes > 0 else 0.0)
 		_count_crash(boss)
 		_crashed_until = Game.time + 1.0
 		var at := ship.global_position
@@ -97,7 +97,7 @@ func lock_control(duration: float) -> void:
 	_no_control_left = maxf(_no_control_left, duration)
 
 
-## Heavy Prow: no control for a while, whatever kind of ship it is.
+## Stunned: no control for a while, whatever kind of ship it is.
 func stagger(duration: float) -> void:
 	if ship.is_dead:
 		return
@@ -299,7 +299,7 @@ func _ship_into(other: Enemy) -> void:
 	if speed < CRASH_SPEED and not thrown:
 		return
 	_count_crash(other)
-	var damage := speed * crash_damage_per_speed * Game.launch_damage_multiplier
+	var damage := speed * crash_damage_per_speed
 	var own := damage * (1.0 if _bounces > 0 else 0.5)
 	var contact := _contact(other)
 	if thrown:

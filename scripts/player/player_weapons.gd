@@ -73,44 +73,25 @@ func nova(at: Vector3) -> void:
 		blast(at, NOVA_REACH, player.power(&"nova"), NOVA_COLOR, null, &"nova"))
 
 
-## A ship set to explode by Chain Reaction went off.
-func chain_blast(at: Vector3, radius: float, damage: float) -> void:
-	blast(at, radius, damage, Color(1.0, 0.65, 0.95))
+## A ship set to explode by Chain Reaction went off. One that burned (`ignites`) lights the others.
+func chain_blast(at: Vector3, radius: float, damage: float, ignites: bool = false) -> void:
+	blast(at, radius, damage, StateLook.tint(&"burning") if ignites else Color(1.0, 0.65, 0.95))
+	if not ignites:
+		return
+	player.count("fire_blasts")
+	for e in Enemy.alive(self):
+		if Geo.to(at, e.global_position).length() < radius + e.hit_radius():
+			e.marks.ignite()
 
 
 ## Chain Reaction on a ship destroyed by a crash, or about to crash as a wreck. Fireworks makes
 ## it hit harder.
 func arm_wreck(ship: Enemy) -> void:
+	ship.blast_ignites = ship.marks.is_burning()
 	var is_keg := player.has_combo(&"fireworks")
 	var damage := player.power(&"chain_reaction")
 	ship.blast_on_explode = maxf(damage, float(Upgrades.COMBO_DAMAGE[&"fireworks"])) if is_keg else damage
 	ship.blast_radius = 5.0 if is_keg else 4.0
-
-
-## A Limpet Charge went off on `carrier`: it hits every other ship around it, and a boss that carries it.
-func limpet_blast(carrier: Enemy, damage: float) -> void:
-	var at := carrier.global_position
-	Fx.burst(player, at, Color(1.0, 0.75, 0.35), 24, 15.0, 0.22)
-	Fx.warp(at, 6.5, 1.6, 0.4)
-	Game.hitstop(0.03)
-	blast(at, 5.5, damage, Color(1.0, 0.7, 0.3), null if carrier.is_huge() else carrier)
-	if player.has_combo(&"scorched_edge"):
-		for i in 7:
-			set_fire(at + Vector3(cos(TAU * i / 7.0), 0.0, sin(TAU * i / 7.0)) * 2.2)
-
-
-## Wildfire: a ship that dies burning lights the ones around it.
-func spread_fire(at: Vector3) -> void:
-	if player.has_upgrade(&"wildfire") == 0:
-		return
-	var lit := 0
-	for e in Enemy.alive(self):
-		if Geo.to(at, e.global_position).length() < Upgrades.WILDFIRE_REACH + e.hit_radius():
-			e.marks.ignite()
-			lit += 1
-	if lit > 0:
-		player.count("wildfires")
-		Fx.ring(player, at, StateLook.tint(&"burning"), Upgrades.WILDFIRE_REACH, 0.35)
 
 
 # --- Burning Wake ---------------------------------------------------------------------------

@@ -6,8 +6,6 @@ extends PlayerPart
 
 signal chain_changed(chain: int)
 
-const NEAR_MISS_REACH := 2.0      ## from the middle of the ship to the edge of the shot
-const NEAR_MISS_TIME := 0.5
 const ADRENALINE_TIME := 4.0
 const ADRENALINE_MAX := 5.0
 const NOVA_CHAIN := 5.0
@@ -80,36 +78,11 @@ func slow_time(duration: float, by: StringName, time_scale: float = Game.FOCUS_S
 	Fx.ring(player, player.global_position, Color(0.8, 0.6, 1.0), 6.0, 0.25)
 
 
-## The enemy shots close enough for a Near Miss. Each one counts once.
-func close_shots() -> Array[EnemyBullet]:
-	var out: Array[EnemyBullet] = []
-	for n in get_tree().get_nodes_in_group("enemy_bullets"):
-		var b := n as EnemyBullet
-		if b != null and not b.was_dodged and not b.is_queued_for_deletion() \
-				and Geo.to(player.global_position, b.global_position).length() < NEAR_MISS_REACH + EnemyBullet.RADIUS:
-			out.append(b)
-	return out
-
-
-## A dash or thrust right next to an enemy shot.
-func check_near_miss() -> void:
-	if player.has_upgrade(&"near_miss") == 0:
-		return
-	var close := close_shots()
-	if close.is_empty():
-		return
-	for b in close:
-		b.was_dodged = true
-	player.energy.earn(Upgrades.PIP, &"near_miss")
-	slow_time(NEAR_MISS_TIME, &"near_miss")
-	player.count("near_misses")
-
 
 # --- The dash -------------------------------------------------------------------------------
 
 func dash_started() -> void:
 	_swarm_left = SWARM_MOST
-	check_near_miss()
 	_bullet_time = false
 
 
@@ -136,7 +109,7 @@ func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 		if thrown:
 			player.weapons.arm_wreck(enemy)   # it goes off where it crashes
 		elif enemy.blast_on_explode <= 0.0:   # one that burned is set to explode already
-			player.weapons.chain_blast(enemy.global_position, 4.0, player.power(&"chain_reaction"))
+			player.weapons.chain_blast(enemy.global_position, 4.0, player.power(&"chain_reaction"), enemy.marks.is_burning())
 	if player.has_upgrade(&"singularity") > 0:
 		GravityWell.open(player, enemy.global_position)
 
@@ -146,8 +119,6 @@ func dash_killed(enemy: Enemy, thrown: bool, perfect: bool) -> void:
 func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 	if player.is_dead:
 		return
-	if ship.marks.is_burning():
-		player.weapons.spread_fire(ship.global_position)
 	var reaction := player.has_upgrade(&"chain_reaction")
 	# On level I a blast never sets off the next one, also not in a ship that burns.
 	var goes_off := cause == &"collision" or (ship.marks.is_burning() and not cause in [&"blast", &"fall"])
@@ -167,14 +138,14 @@ func _on_enemy_killed(ship: Enemy, cause: StringName) -> void:
 
 ## A boss has few ships to destroy, so every perfect hit on an open one counts as a kill. A part torn
 ## off counts as a ship bigger than a swarmer.
-func boss_hit(at: Vector3, tore: bool) -> void:
+func boss_hit(at: Vector3, tore: bool, burns: bool) -> void:
 	_siphon()
 	_go_on(1.0, at, true)
 	if not tore:
 		return
 	_bullet_time = true
 	if player.has_upgrade(&"chain_reaction") > 0:
-		player.weapons.chain_blast(at, 4.0, player.power(&"chain_reaction"))
+		player.weapons.chain_blast(at, 4.0, player.power(&"chain_reaction"), burns)
 
 
 ## The chain grows, and everything that feeds on it.

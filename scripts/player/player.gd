@@ -13,11 +13,11 @@ extends CharacterBody3D
 ##  Hull         health, Iron Prow, Last Stand; ScrapArmor holds the plates, Reclaim what can be
 ##               won back, BloodPrice pays for dashes; Grudge, FuelLeak and TornPlating answer a hit
 ##  WreckingBall the ship carried on the prow
-##  Reflexes     what a kill or a close call sets off
+##  Reflexes     what a direct kill sets off
 ##  Weapons      blasts, fire and the stolen bolt
 ##  Magazine     caught shots; DroneBay the drones that thrusts leave
 ##  FullDraw     the dash charged by holding the button; Crosscut where dashes cross; HeldBreath
-##               blows that wait for slow motion to end; Turncoat shots sent back; PhantomDash
+##               blows that wait for slow motion to end; PhantomDash
 ##               the dash that comes twice; Tripwires the wire between two thrusts
 ##  DashRow      what bosses leave behind: cheaper dashes in a row, Backdraft the fire after perfect
 ##               hits, LongBody the wall of plates
@@ -73,7 +73,6 @@ var _normal_mask: int = 0
 @onready var full_draw: FullDraw = $FullDraw
 @onready var crosscut: Crosscut = $Crosscut
 @onready var breath: HeldBreath = $HeldBreath
-@onready var turncoat: Turncoat = $Turncoat
 @onready var phantom: PhantomDash = $PhantomDash
 @onready var dash_row: DashRow = $DashRow
 @onready var backdraft: Backdraft = $Backdraft
@@ -142,7 +141,6 @@ func _physics_process(delta: float) -> void:
 		crosscut.sweep()
 	if is_dashing or is_boosting:
 		magazine.catch_shots()
-		turncoat.turn_shots()
 		leak.sweep()
 	contacts.handle(pre_velocity)
 	look.update()

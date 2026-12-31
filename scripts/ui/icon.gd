@@ -330,12 +330,12 @@ func _draw() -> void:
 			_line([0.06, 0.94, 0.94, 0.06], tint, 0.12)
 			_line([0.06, 0.06, 0.94, 0.94], tint, 0.12)
 			_burst(0.5, 0.5, 0.36)
-		&"skewer":            # through one ship after the other
-			_streak(0.0, 1.0, 0.66, 0.34, 0.16)
-			_foe(0.24, 0.76, 0.2)
-			_foe(0.53, 0.47, 0.2)
-			_line([0.1, 0.9, 0.66, 0.34], HOT, 0.05)
-			_ship(0.79, 0.21, 0.23, -45.0)
+		&"first_strike":      # one clean hit cracks a whole ship
+			_foe(0.66, 0.34, 0.36)
+			_put(_points([0.66, 0.02, 0.6, 0.2, 0.7, 0.32, 0.58, 0.44, 0.68, 0.62, 0.74, 0.46, 0.66, 0.42, 0.8, 0.28, 0.7, 0.18]), HOT)
+			_streak(0.0, 1.0, 0.44, 0.56, 0.2)
+			_burst(0.46, 0.54, 0.2, 7)
+			_ship(0.27, 0.73, 0.3, -45.0)
 		&"grudge":            # a mark on one ship
 			_foe(0.5, 0.5, 0.27)
 			for a: float in [20.0, 110.0, 200.0, 290.0]:
@@ -384,15 +384,6 @@ func _draw() -> void:
 			_burst(0.8, 0.82, 0.18, 7, soft)
 			_burst(0.7, 0.52, 0.28, 8)
 			_burst(0.34, 0.36, 0.36, 9)
-		&"near_miss":         # a shot goes by
-			_ship(0.32, 0.62, 0.37)
-			_streak(0.42, 0.0, 0.82, 0.56, 0.2, SHOT.darkened(0.25))
-			_shot(0.84, 0.6, 0.15)
-		&"turncoat":          # a shot turns round
-			_streak(0.02, 0.2, 0.5, 0.2, 0.12, SHOT.darkened(0.25))
-			_arrow([0.5, 0.2, 0.68, 0.23, 0.82, 0.35, 0.86, 0.5, 0.82, 0.65, 0.68, 0.76, 0.42, 0.78], tint, 0.13, 0.2)
-			_shot(0.5, 0.2, 0.13)
-			_foe(0.17, 0.78, 0.17)
 		&"held_breath":       # hits wait
 			_put(_around(0.5, 0.5, 0.54, 10, UP, 0.34), soft)
 			_shape([0.26, 0.2, 0.44, 0.2, 0.44, 0.8, 0.26, 0.8], HOT)
@@ -471,19 +462,9 @@ func _draw() -> void:
 			_flame(0.38, 0.62, 0.48)
 			_flame(0.57, 0.45, 0.42)
 			_ship(0.76, 0.24, 0.25, -45.0)
-		&"drop_charges":      # a bomb
-			_line([0.6, 0.38, 0.72, 0.22, 0.82, 0.22], SHIP, 0.08)
-			_dot(0.42, 0.62, 0.37)
-			_over(_around(0.42, 0.62, 0.3, 24), gray(HOLE) if is_dim else Color(0.2, 0.13, 0.15))
-			_flame(0.42, 0.61, 0.4)
-			_burst(0.84, 0.18, 0.18, 6, SHOT)
 		&"flashover":         # a flame bursts
 			_put(_around(0.5, 0.5, 0.53, 11, UP, 0.36), BLOOD)
 			_flame(0.5, 0.48, 0.74)
-		&"wildfire":          # one flame lights others
-			_flame(0.17, 0.74, 0.44, soft.lerp(tint, 0.45))
-			_flame(0.83, 0.74, 0.44, soft.lerp(tint, 0.45))
-			_flame(0.5, 0.46, 0.84)
 		&"boiler":            # a pressure gauge over a flame
 			_flame(0.5, 0.72, 0.6)
 			_dot(0.5, 0.36, 0.36)
@@ -526,12 +507,6 @@ func _draw() -> void:
 			_shape([0.7, 0.88, 0.56, 0.78, 0.66, 0.6, 0.56, 0.46, 0.68, 0.28, 0.62, 0.12, 0.86, 0.2, 1.0, 0.5, 0.92, 0.78])
 			_over(_points([0.3, 0.12, 0.44, 0.22, 0.34, 0.4, 0.2, 0.42, 0.08, 0.22]), gray(HOT) if is_dim else tint.lightened(0.5))
 			_over(_points([0.62, 0.12, 0.86, 0.2, 0.84, 0.4, 0.68, 0.28]), gray(HOT) if is_dim else tint.lightened(0.5))
-		&"heavy_prow":        # a prow breaks a wall
-			_shape([0.74, 0.0, 0.94, 0.0, 0.94, 0.36, 0.78, 0.4, 0.7, 0.28], soft)
-			_shape([0.74, 1.0, 0.94, 1.0, 0.94, 0.64, 0.78, 0.6, 0.7, 0.72], soft)
-			_burst(0.82, 0.5, 0.18, 7, SHOT)
-			_shape([0.02, 0.1, 0.82, 0.5, 0.02, 0.9, 0.2, 0.5])
-			_over(_points([0.02, 0.9, 0.82, 0.5, 0.2, 0.5]), soft)
 		&"ricochet":          # from ship to ship
 			_arrow([0.04, 0.94, 0.3, 0.3, 0.62, 0.7, 0.92, 0.12], tint, 0.12, 0.2)
 			_foe(0.28, 0.24, 0.19)

@@ -8,8 +8,7 @@ const RADIUS := 0.3
 var velocity: Vector3 = Vector3.ZERO
 var damage: float = 10.0
 var lifetime: float = 3.5
-var was_dodged: bool = false   ## it has paid for a Near Miss
-var shooter: Enemy = null      ## who fired it (Turncoat, Grudge)
+var shooter: Enemy = null      ## who fired it (Grudge)
 var mine: Mine = null   ## a gunboat aimed this shot at a mine: it sets it off
 
 static var _mesh: ArrayMesh = null

@@ -22,8 +22,6 @@ var time: float = 0.0
 var run: RunState = null
 ## What the arena opens with: &"title", &"tutorial" or &"run". Empty until the first start.
 var mode: StringName = &""
-## Crash damage of launched ships (raised by the Heavy Prow upgrade).
-var launch_damage_multiplier: float = 1.0
 
 ## How dangerous enemy ships are at the current stop (see Encounters.THREAT).
 var threat_hull: float = 1.0
@@ -139,7 +137,6 @@ func reset_run() -> void:
 	wave = 0
 	run = null
 	is_lull = false
-	launch_damage_multiplier = 1.0
 	set_threat(0)
 	Fx.flashes.clear()
 	Fx.warps.clear()

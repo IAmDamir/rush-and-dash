@@ -166,13 +166,6 @@ func stop(new_velocity: Vector3) -> void:
 	player.velocity = new_velocity
 
 
-## Skewer: a pierced ship drives it further.
-func extend(meters: float) -> void:
-	if is_active and not is_blink:
-		_left += meters / maxf(_speed_now, 1.0)
-		_length += meters
-
-
 ## A sling web throws the dash on: further, and at full strength from here.
 func sling(share: float) -> void:
 	if not is_active or is_slung or is_blink:   # a blink ends where the boss needs it to

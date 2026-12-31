@@ -4,7 +4,6 @@ extends RigidBody3D
 ## (see enemy.tscn).
 ##  Throwing   being launched, crashing, Ricochet, wrecks
 ##  Marks      lock, cover, pull, fire
-##  Limpet     the bomb of the Limpet Charge upgrade
 ##  Armor      plates that break off
 ##  Traits     what makes a veteran special
 ##  Look       the state shown on the hull, flashes, smoke
@@ -39,10 +38,10 @@ var veteran: StringName = &""       ## "", anchored, jinking or volatile
 ## Chain Reaction: damage of the blast this ship sets off when it explodes (0 = none).
 var blast_on_explode: float = 0.0
 var blast_radius: float = 4.0
+var blast_ignites: bool = false     ## it burned: the blast sets others on fire
 
 @onready var throwing: Throwing = $Throwing
 @onready var marks: EnemyMarks = $Marks
-@onready var limpet: LimpetCharge = $Limpet
 @onready var armor: ArmorPlates = $Armor
 @onready var traits: VeteranTrait = $Traits
 @onready var look: EnemyLook = $Look
@@ -80,7 +79,6 @@ func _physics_process(delta: float) -> void:
 	throwing.remember_speed()
 	throwing.hold_course(delta)
 	look.update()
-	limpet.tick(delta)
 	marks.tick(delta)
 	if is_dead:
 		throwing.fly_wreck(delta)
@@ -211,7 +209,7 @@ func current_look() -> StringName:
 	if is_dead:
 		if veteran == &"volatile":
 			return &"volatile"
-		if blast_on_explode > 0.0 or limpet.is_planted():
+		if blast_on_explode > 0.0:
 			return &"armed"
 		return &"burning" if marks.is_burning() else &"thrown"
 	if marks.is_held:
@@ -224,8 +222,6 @@ func current_look() -> StringName:
 		return &"dash_now"
 	if _is_begrudged():
 		return &"dash_ready"
-	if limpet.is_planted():
-		return &"armed"
 	if marks.is_doomed():
 		return &"doomed"
 	if is_crippled():
@@ -267,6 +263,11 @@ func is_wreck() -> bool:
 
 func is_anchored() -> bool:
 	return veteran == &"anchored" and not is_dead
+
+
+## Nothing has damaged it yet.
+func is_unhurt() -> bool:
+	return health >= max_health
 
 
 func is_crippled() -> bool:
@@ -326,10 +327,8 @@ func touch(body: Node) -> void:
 			(body as Player).contacts.receive(self)   # the player sorts out prow against side
 		return
 	if body is FloatingRock:
-		limpet.crashed()
 		throwing.hit_rock(body as FloatingRock)
 	elif body is Enemy:
-		limpet.crashed()
 		throwing.crash_into(body as Enemy)
 
 
@@ -358,10 +357,9 @@ func explode() -> void:
 	traits.exploded()
 	if max_health > TINY_HULL and not is_huge():
 		Wreck.leave([visual], global_position, global_position, hit_radius(), Wreck.SHIP_LIFE)
-	limpet.go_off()
 	var player := Game.player as Player
 	if blast_on_explode > 0.0 and is_instance_valid(player):
-		player.weapons.chain_blast.call_deferred(global_position, blast_radius, blast_on_explode)
+		player.weapons.chain_blast.call_deferred(global_position, blast_radius, blast_on_explode, blast_ignites or marks.is_burning())
 	queue_free()
 
 

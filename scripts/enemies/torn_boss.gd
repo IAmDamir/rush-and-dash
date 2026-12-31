@@ -497,10 +497,6 @@ func _ring_off(player: Player) -> void:
 func _tear(i: int) -> void:
 	var pos := point_position(i)
 	parts.list[i].ring.visible = false
-	var player := Game.player as Player
-	if marks.is_burning() and is_instance_valid(player) and player.has_upgrade(&"wildfire") > 0:
-		player.weapons.spread_fire(pos)
-		marks.ignite()
 	var way := Geo.to(view_point(), pos)
 	way = way.normalized() if way.length() > 0.5 else Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
 	var lies := pos + way * 4.0

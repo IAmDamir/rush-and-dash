@@ -28,7 +28,6 @@ func _draw() -> void:
 	if cam == null or not is_instance_valid(player) or player.is_dead:
 		return
 	var font := get_theme_default_font()
-	var perfect := Upgrades.perfect_dash(player.upgrades)
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Enemy
 		if e == null or e.is_dead or not e.can_fall():   # bosses have their own bar
@@ -44,7 +43,7 @@ func _draw() -> void:
 		var crippled := e.is_crippled()
 		draw_rect(rect.grow(1.5), Color(0.02, 0.03, 0.06, 0.8))
 		var share := clampf(e.health / e.max_health, 0.0, 1.0)
-		var after := clampf((e.health - perfect * e.cover_factor()) / e.max_health, 0.0, share)
+		var after := clampf((e.health - Upgrades.perfect_dash(player.upgrades, e.is_unhurt()) * e.cover_factor()) / e.max_health, 0.0, share)
 		draw_rect(Rect2(rect.position, Vector2(width * after, HEIGHT)), HULL)
 		draw_rect(Rect2(rect.position + Vector2(width * after, 0.0), Vector2(width * (share - after), HEIGHT)), CRIPPLED if crippled else PERFECT)
 		if e.marks.is_covered():

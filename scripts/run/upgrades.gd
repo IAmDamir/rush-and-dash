@@ -2,14 +2,14 @@ class_name Upgrades
 extends RefCounted
 ## The upgrade catalogue. Every upgrade belongs to one of five paths:
 ##  DASH    - precision: one perfect strike, for frigates, cruisers and bosses
-##  REFLEX  - momentum: kill chains and close calls, slow motion
+##  REFLEX  - momentum: one direct kill after the other, slow motion
 ##  HULL    - the juggernaut: damage taken becomes power
 ##  FIRE    - spread: hit many ships once, the flames finish them
 ##  WRECK   - everything is ammunition, alive or dead: for packs of small and medium ships
 ## The plain numbers (more damage, range, charge, hull) are not in this pool: they are the prizes of
 ## trials, see Trials. Every boss of the first two sectors leaves a card of its own.
-## Each path has its own answer to an empty bar: a perfect hit (Clean Cut), a kill or a close call
-## (Siphon, Near Miss), hull (Red Line, Blood Price), ships on fire (Boiler), a wreck (Spare Parts).
+## Each path has its own answer to an empty bar: a perfect hit (Clean Cut), a direct kill
+## (Siphon), hull (Red Line, Blood Price), ships on fire (Boiler), a wreck (Spare Parts).
 ## A type is only a label: it says what a card is about and what an orb pays out. Collecting
 ## one type gives nothing extra. Builds come from cards that work together, and every way to
 ## earn energy is a card of its own. The second level of an upgrade adds something new.
@@ -27,7 +27,7 @@ const TYPE_PILLARS := {Type.DASH: "land one perfect strike", Type.REFLEX: "keep 
 	Type.FIRE: "set ships on fire, move on", Type.WRECK: "throw ships and wrecks"}
 const TYPE_COLORS := {Type.DASH: Color(0.45, 0.88, 1.0), Type.REFLEX: Color(0.82, 0.6, 1.0),
 	Type.HULL: Color(0.5, 1.0, 0.62), Type.FIRE: Color(1.0, 0.56, 0.3), Type.WRECK: Color(0.93, 0.84, 0.66)}
-const PIP := 1.0           ## energy that Clean Cut, Near Miss, Spare Parts and Siphon give back
+const PIP := 1.0           ## energy that Clean Cut and Spare Parts give back
 const MISS_REFUND := 1.0   ## Fast Recharge II: for a dash that hits nothing
 const RED_LINE := 0.01      ## faster refill for each point of hull missing
 const RED_LINE_MAX := 0.6
@@ -38,11 +38,11 @@ const PASS_SAFE := 0.4     ## Slipstream: seconds nothing can hurt the player af
 ## They are chosen by what they do to a gunboat (72 hull, crippled at 21) and a tether ship (48):
 ## a hit, or a full set of hits, has to kill or cripple one of them.
 const DAMAGE := {&"ricochet": 40.0, &"shockwave": 18.0, &"burn_trail": 18.0, &"chain_reaction": 20.0, &"nova": 75.0,
-	&"drop_charges": 35.0, &"magazine": 12.0, &"crossfire": 36.0, &"firebrand": 6.0, &"wildfire": 6.0,
+	&"magazine": 12.0, &"crossfire": 36.0, &"firebrand": 6.0,
 	&"wreckage": 36.0, &"torn_plating": 36.0, &"powder_keg": 36.0, &"split": 24.0, &"fuel_leak": 6.0,
 	&"momentum_plating": 12.0, &"wrecking_ball": 40.0,
 	&"backdraft": 52.0, &"long_body": 30.0, &"tripwire": 24.0,
-	&"crosscut": 40.0, &"turncoat": 51.0, &"flashover": 50.0}
+	&"crosscut": 40.0, &"flashover": 50.0}
 const STACKING_DAMAGE := [&"shockwave", &"chain_reaction"]   ## the second level hits this much harder:
 const SECOND_LEVEL := 1.4
 const ADRENALINE_BONUS := 1.25
@@ -57,9 +57,8 @@ const DRAW_REACH := 1.5
 ## Open Wound: for each perfect hit in a row on the same ship.
 const WOUND_BONUS := 0.35
 const WOUNDS_MOST := 3
-## Skewer: for each ship the dash has gone through.
-const SKEWER_BONUS := 0.2
-const SKEWER_REACH := 2.0
+## First Strike: a perfect hit on a ship nothing has hurt yet. 99 destroys a gunboat (72).
+const FIRST_STRIKE := 1.65
 const FLASHOVER_REACH := 4.0
 ## Phantom Dash: share of the damage of the dash. A gunboat (72) goes down to a plain 60 + 30.
 const PHANTOM_SHARE := 0.5
@@ -69,13 +68,11 @@ const RUBBER_DAMAGE := 0.65
 const RUBBER_THROW := 1.6
 const RUBBER_BOUNCES := 3
 ## Cards about ships that are thrown. Not offered with a Phantom Dash, which throws none.
-const THROWING := [&"heavy_prow", &"ricochet", &"wrecking_ball", &"scrap_armor", &"rubber_hull"]
+const THROWING := [&"ricochet", &"wrecking_ball", &"scrap_armor", &"rubber_hull"]
 const GLASS_COST := 30.0
 const CHEAP_THRUST := 0.5      ## Crossfire
 ## Follow-Up: how long after a dash hit a thrust is free.
 const FOLLOW_TIME := 0.3
-## Wildfire: how far flames jump from a ship that dies burning.
-const WILDFIRE_REACH := 5.0
 ## Boiler: faster refill for each burning ship. A burning boss counts as several.
 const BOILER_STEP := 0.15
 const BOILER_MOST := 0.6
@@ -112,21 +109,18 @@ const CATALOGUE := {
 	&"full_draw": {"name": "Full Draw", "type": Type.DASH, "rarity": "rare", "max": 1, "starter": true,
 		"stat": "2.25x damage, +50% dash length",
 		"desc": "Hold dash to stop and draw. Let go when the closing triangle meets your ship."},
-	&"open_wound": {"name": "Open Wound", "type": Type.DASH, "rarity": "common", "max": 1, "starter": true, "stacks": "3 wounds",
+	&"first_strike": {"name": "First Strike", "type": Type.DASH, "rarity": "common", "max": 1, "starter": true,
+		"stat": "+65% perfect damage", "desc": "Your perfect hits deal far more damage to ships that are still undamaged."},
+	&"open_wound": {"name": "Open Wound", "type": Type.DASH, "rarity": "common", "max": 1, "after_boss": 1, "stacks": "3 wounds",
 		"stat": "+35% damage a wound",
 		"desc": "Each perfect hit wounds a ship, and the next one hurts it more. A weak hit heals it."},
 	&"crosscut": {"name": "Crosscut", "type": Type.DASH, "rarity": "common", "max": 1, "range": "4 m", "time": "2 s",
 		"stat": "{d} damage", "desc": "Your dash leaves a line. Dash across it, and the crossing blows up."},
-	&"skewer": {"name": "Skewer", "type": Type.DASH, "rarity": "common", "max": 1,
-		"stat": "+2 m, +20% damage a ship", "desc": "Every ship your dash goes through makes that dash longer and stronger."},
 	&"grudge": {"name": "Grudge", "type": Type.DASH, "rarity": "common", "max": 1, "time": "6 s",
 		"stat": "Always a perfect hit", "desc": "The ship that last hurt you glows blue. Any dash hit on it is perfect."},
 	&"phantom_dash": {"name": "Phantom Dash", "type": Type.DASH, "rarity": "rare", "max": 1, "starter": true,
 		"stat": "+50% of the dash's damage",
 		"desc": "Ships you dash stay put. A phantom repeats your dash and hits them again."},
-	&"shockwave": {"name": "Shockwave", "type": Type.DASH, "rarity": "rare", "max": 2, "range": "4.5 m",
-		"stat": "{d} damage", "desc": "Every dash ends in a blast that pushes ships away.",
-		"ii": {"range": "5.5 m", "desc": "The blast is bigger, and destroys enemy shots."}},
 	&"crossfire": {"name": "Crossfire", "type": Type.DASH, "rarity": "rare", "max": 1, "from": "boss", "stacks": "2 drones",
 		"stat": "{d} damage a drone, thrusts cost half",
 		"desc": "Each thrust leaves a drone behind. When you dash, the drones dash to you."},
@@ -144,22 +138,15 @@ const CATALOGUE := {
 	&"adrenaline": {"name": "Adrenaline", "type": Type.REFLEX, "rarity": "common", "max": 2, "time": "4 s", "stacks": "5 kills",
 		"stat": "+6% speed and refill a kill", "desc": "Each kill makes you and your energy refill faster. Big ships count double.",
 		"ii": {"stat": "+25% perfect damage", "desc": "With all kills counted, your perfect hits deal more damage."}},
-	&"chain_reaction": {"name": "Chain Reaction", "type": Type.REFLEX, "rarity": "common", "max": 2, "range": "4 m",
-		"stat": "{d} damage", "desc": "Ships destroyed by your dash or by a crash explode.",
-		"ii": {"desc": "Ships destroyed by these explosions explode as well."}},
-	&"near_miss": {"name": "Near Miss", "type": Type.REFLEX, "rarity": "rare", "max": 1, "starter": true, "range": "2 m", "time": "0.5 s",
-		"stat": "+1 pip", "desc": "Dash or thrust close to an enemy shot to get energy back and slow time."},
 	&"singularity": {"name": "Singularity", "type": Type.REFLEX, "rarity": "common", "max": 1, "range": "9 m", "time": "1.5 s",
 		"stat": "", "desc": "Every ship your dash destroys leaves a gravity well that pulls ships together."},
 	&"nova": {"name": "Chain Nova", "type": Type.REFLEX, "rarity": "rare", "max": 2, "range": "9 m", "time": "2 s",
 		"stat": "{d} damage",
 		"desc": "Every 5th kill in a chain pulls ships together and blasts them. Your ship shows the count.",
 		"ii": {"desc": "Every 3rd kill in a chain now sets it off."}},
-	&"turncoat": {"name": "Turncoat", "type": Type.REFLEX, "rarity": "common", "max": 1, "range": "2 m",
-		"stat": "{d} damage a shot", "desc": "Dash or thrust close to enemy shots to send them back at their shooter."},
-	&"held_breath": {"name": "Held Breath", "type": Type.REFLEX, "rarity": "rare", "max": 1, "needs": [&"near_miss", &"follow_up", &"bullet_time"],
+	&"held_breath": {"name": "Held Breath", "type": Type.REFLEX, "rarity": "rare", "max": 1, "needs": [&"follow_up", &"bullet_time"],
 		"stat": "+50% damage", "desc": "Dash hits in slow time all land at its end, and harder. Dashing no longer ends it."},
-	&"magazine": {"name": "Magazine", "type": Type.REFLEX, "rarity": "common", "max": 2, "starter": true, "stacks": "8 shots",
+	&"magazine": {"name": "Magazine", "type": Type.REFLEX, "rarity": "common", "max": 2, "after_boss": 1, "stacks": "8 shots",
 		"stat": "{d} damage a shot",
 		"desc": "Dash or thrust through enemy shots to catch them. Your next perfect hit fires them.",
 		"ii": {"desc": "Any dash hit fires your shots, not only a perfect one."}},
@@ -179,6 +166,9 @@ const CATALOGUE := {
 		"desc": "Out of energy, your dash costs hull and hits harder. Destroy a ship bigger than a swarmer to win the hull back."},
 	&"run_up": {"name": "Run-Up", "type": Type.HULL, "rarity": "rare", "max": 1, "starter": true, "time": "1 s",
 		"stat": "+35% damage, 1 pip less", "desc": "Thrust, then dash: it hits harder, costs less, and shields cannot stop it."},
+	&"shockwave": {"name": "Shockwave", "type": Type.HULL, "rarity": "rare", "max": 2, "starter": true, "range": "4.5 m",
+		"stat": "{d} damage", "desc": "Every dash ends in a blast that pushes ships away.",
+		"ii": {"range": "5.5 m", "desc": "The blast is bigger, and destroys enemy shots."}},
 	&"reinforced_hull": {"name": "Reinforced Hull", "type": Type.HULL, "rarity": "common", "max": 2, "from": "trial",
 		"stat": "+20 max hull", "desc": "Your hull gets bigger, and is repaired by as much.",
 		"ii": {"stat": "+20 max hull, +8 hull a fight", "desc": "Your hull gets bigger again. Every fight you win repairs more of it."}},
@@ -192,15 +182,13 @@ const CATALOGUE := {
 		"stat": "{d} damage a second", "desc": "Perfect hits set ships on fire. Crashes spread the fire."},
 	&"burn_trail": {"name": "Burning Wake", "type": Type.FIRE, "rarity": "rare", "max": 1, "starter": true, "time": "2 s",
 		"stat": "{d} damage a second", "desc": "Your dash leaves a trail of fire. Ships inside it burn."},
-	&"drop_charges": {"name": "Limpet Charge", "type": Type.FIRE, "rarity": "common", "max": 2, "starter": true, "range": "5.5 m", "time": "0.9 s",
-		"stat": "{d} damage", "desc": "Your dash sticks a bomb on the first ship it hits.",
-		"ii": {"stacks": "3 bombs", "desc": "Your dash sticks a bomb on every ship it hits."}},
+	&"chain_reaction": {"name": "Chain Reaction", "type": Type.FIRE, "rarity": "common", "max": 2, "range": "4 m",
+		"stat": "{d} damage", "desc": "Ships destroyed by your dash or a crash explode. Burning ones always do, and set the ships around them on fire.",
+		"ii": {"desc": "Ships destroyed by these explosions explode as well."}},
 	&"fuel_leak": {"name": "Fuel Leak", "type": Type.FIRE, "rarity": "common", "max": 1, "range": "2 m", "time": "5 s",
 		"stat": "{d} damage a second", "desc": "Losing hull wraps you in fire that only burns others. Dash or thrust past ships to set them on fire."},
 	&"flashover": {"name": "Flashover", "type": Type.FIRE, "rarity": "common", "max": 1, "needs": [&"firebrand", &"burn_trail", &"fuel_leak"], "range": "4 m",
 		"stat": "{d} damage", "desc": "Dash a burning ship, and its fire blows up around it. That puts the fire out."},
-	&"wildfire": {"name": "Wildfire", "type": Type.FIRE, "rarity": "common", "max": 1, "needs": [&"firebrand", &"burn_trail", &"fuel_leak"], "range": "5 m", "time": "3 s",
-		"stat": "{d} damage a second", "desc": "A ship destroyed while it burns sets the ships around it on fire."},
 	&"boiler": {"name": "Boiler", "type": Type.FIRE, "rarity": "common", "max": 1, "needs": [&"firebrand", &"burn_trail", &"fuel_leak"],
 		"stat": "+15% refill a ship, up to +60%", "desc": "The more ships burn, the faster your energy refills."},
 	&"meltdown": {"name": "Meltdown", "type": Type.FIRE, "rarity": "rare", "max": 1, "needs": [&"firebrand", &"burn_trail"],
@@ -214,9 +202,6 @@ const CATALOGUE := {
 		"stat": "{d} damage, a plate per 15 hull", "desc": "Losing hull tears plates off your ship. Dash through a plate to send it flying."},
 	&"wrecking_ball": {"name": "Wrecking Ball", "type": Type.WRECK, "rarity": "rare", "max": 1, "starter": true,
 		"stat": "{d} damage a ram", "desc": "The first ship you dash sticks to your prow and rams every ship in the way. Cruisers are too heavy."},
-	&"heavy_prow": {"name": "Heavy Prow", "type": Type.WRECK, "rarity": "common", "max": 2,
-		"stat": "+30% throw, +30% crash damage", "desc": "Ships you dash are thrown harder and crash harder.",
-		"ii": {"stat": "", "time": "1.5 s", "desc": "Perfect hits stun ships bigger than a swarmer."}},
 	&"ricochet": {"name": "Ricochet", "type": Type.WRECK, "rarity": "rare", "max": 2, "starter": true, "range": "12 m",
 		"stat": "{d} damage a crash", "desc": "A ship you dash flies into another one ahead of it. That one flies into a third.",
 		"ii": {"desc": "The third ship flies on too, into a fourth."}},
@@ -274,12 +259,9 @@ const COMBO_DAMAGE := {&"fireworks": 51.0}
 const COMBOS := {
 	&"fireworks": [&"ricochet", &"chain_reaction"],       # ships destroyed in a crash explode harder
 	&"double_boom": [&"shockwave", &"afterburners"],       # the shockwave also goes off where the dash starts
-	&"scorched_edge": [&"burn_trail", &"drop_charges"],   # a limpet charge leaves a ring of fire
 	&"tracer_rounds": [&"magazine", &"firebrand"],        # shots sent back set ships on fire
-	&"event_horizon": [&"singularity", &"drop_charges"],   # a ship with a charge drags others along
 	&"borrowed_time": [&"bullet_time", &"fast_recharge"],  # charges refill twice as fast in slow motion
 	&"reactive_armor": [&"scrap_armor", &"nova"],          # a breaking plate sets off a Chain Nova
-	&"battering_ram": [&"heavy_prow", &"momentum_plating"], # prow bumps deal double damage and launch ships
 }
 
 
@@ -404,9 +386,12 @@ static func _in_full(id: StringName, owned: Dictionary) -> String:
 	return " ".join(out)
 
 
-## Damage of a perfect dash with the given upgrades, before weak points and cover.
-static func perfect_dash(owned: Dictionary) -> float:
+## Damage of a perfect dash with the given upgrades, before weak points and cover. `is_first`: on a
+## ship nothing has hurt yet.
+static func perfect_dash(owned: Dictionary, is_first: bool = false) -> float:
 	var damage := DashHits.BASE_DAMAGE * (1.0 + OVERCHARGE_BONUS * int(owned.get(&"overcharge", 0)))
+	if is_first and int(owned.get(&"first_strike", 0)) > 0:
+		damage *= FIRST_STRIKE
 	return damage * (RUBBER_DAMAGE if int(owned.get(&"rubber_hull", 0)) > 0 else 1.0)
 
 
@@ -446,6 +431,8 @@ static func roll_each_type(owned: Dictionary, rare_chance: float, rng: RandomNum
 
 ## Applies the immediate part of an upgrade. Ongoing effects check player.upgrades.
 static func apply(player: Player, id: StringName) -> void:
+	if not CATALOGUE.has(id):
+		return   # a card that no longer exists
 	var level := int(player.upgrades.get(id, 0)) + 1
 	player.upgrades[id] = level
 	match id:
@@ -469,10 +456,6 @@ static func apply(player: Player, id: StringName) -> void:
 				player.energy.pause -= 0.3
 		&"long_nozzles":
 			player.thrusters.duration *= 1.4
-		&"heavy_prow":
-			if level == 1:
-				player.hits.knockback *= 1.3
-				Game.launch_damage_multiplier += 0.3
 		&"glass_reactor":
 			player.energy.max_pips += int(DashEnergy.DASH)
 			player.energy.pips += DashEnergy.DASH

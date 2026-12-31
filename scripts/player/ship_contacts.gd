@@ -77,9 +77,6 @@ func _ram(enemy: Enemy, to_enemy: Vector3, contact: Vector3, speed_factor: float
 	var bonus := enemy.ram_damage_multiplier(to_enemy)
 	var damage := ram_damage * speed_factor * bonus
 	var knock := ram_knockback * maxf(speed_factor, 0.3)
-	if player.has_combo(&"battering_ram"):
-		damage *= 2.0
-		knock *= 2.4
 	if damage >= 1.0:
 		var col := Color(1.0, 0.85, 0.3) if bonus > 1.0 else Color(0.7, 0.95, 1.0)
 		Fx.number(player, contact, damage * enemy.cover_factor(), col, bonus > 1.0)

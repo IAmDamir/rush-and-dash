@@ -60,7 +60,6 @@ func _start(free: bool = false) -> void:
 		player.count("follow_ups")
 	else:
 		player.energy.spend(cost)
-	player.reflexes.check_near_miss()   # once it is paid for, or a full bar would waste the pip
 	player.count("boosts")
 	player.look.thrust_started()
 

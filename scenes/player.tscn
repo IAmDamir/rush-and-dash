@@ -27,7 +27,6 @@
 [ext_resource type="Script" path="res://scripts/player/full_draw.gd" id="26_full_draw"]
 [ext_resource type="Script" path="res://scripts/player/crosscut.gd" id="27_crosscut"]
 [ext_resource type="Script" path="res://scripts/player/held_breath.gd" id="28_held_breath"]
-[ext_resource type="Script" path="res://scripts/player/turncoat.gd" id="29_turncoat"]
 [ext_resource type="Script" path="res://scripts/player/phantom_dash.gd" id="30_phantom_dash"]
 [ext_resource type="Script" path="res://scripts/player/dash_row.gd" id="31_dash_row"]
 [ext_resource type="Script" path="res://scripts/player/backdraft.gd" id="32_backdraft"]
@@ -127,8 +126,6 @@ script = ExtResource("27_crosscut")
 [node name="HeldBreath" type="Node" parent="."]
 script = ExtResource("28_held_breath")
 
-[node name="Turncoat" type="Node" parent="."]
-script = ExtResource("29_turncoat")
 
 [node name="PhantomDash" type="Node" parent="."]
 script = ExtResource("30_phantom_dash")

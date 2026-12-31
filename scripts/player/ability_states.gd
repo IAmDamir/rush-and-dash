@@ -19,9 +19,6 @@ func all() -> Array[Dictionary]:
 	var reflexes := player.reflexes
 	var hull := player.hull
 	var slow := reflexes.slowed_by if Game.is_focused() else &""
-	if player.has_upgrade(&"near_miss") > 0 and slow != &"near_miss":
-		# Lit while a dash or thrust would pay.
-		out.append(_waiting(&"near_miss", 1.0 if reflexes.close_shots().is_empty() else 0.0, 1.0))
 	if player.has_upgrade(&"magazine") > 0:
 		out.append(_stored(&"magazine", player.magazine.held, Magazine.MOST))
 	if player.has_upgrade(&"crossfire") > 0:
