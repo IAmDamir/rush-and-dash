@@ -13,6 +13,8 @@ var pick_kinds: PackedStringArray = []   ## --pick=SHOP,ARMOR: takes these stops
 var _want_mirror: bool = "--mirror" in OS.get_cmdline_user_args()
 ## Thruster play is opt-in: the bot does it clumsily, which skews balance runs.
 var _plain: bool = not "--thrust-setups" in OS.get_cmdline_user_args()
+## --hazards: dash into every loose thing in reach while there is energy to spare.
+var _plays_hazards: bool = "--hazards" in OS.get_cmdline_user_args()
 var _close_in: float = 0.0   ## seconds spent looking for a thrust past the target
 var patience: float = 0.3    ## seconds it looks at an orb before it goes
 var _orb_wait: float = 0.0
@@ -32,6 +34,8 @@ func holds_dash() -> bool:
 
 ## Fights `target`. `to` leads from the player to it.
 func fight(target: Enemy, to: Vector3) -> void:
+	if _plays_hazards and _play_hazard():
+		return
 	var dist := to.length()
 	var dir := to / maxf(dist, 0.001)
 	var blocked := target.blocks_ram(dir)
@@ -77,6 +81,21 @@ func fight(target: Enemy, to: Vector3) -> void:
 	var impatient := dist < sweet_near and player.energy.pips >= float(player.energy.max_pips) - 0.15
 	if not blocked and facing > 0.97 and (in_sweet or impatient) and hands.can_dash():
 		hands.dash()
+
+
+func _play_hazard() -> bool:
+	if player.energy.pips < 4.5 or player.is_dashing:
+		return false
+	var best: Node3D = null
+	var best_d := 14.0
+	for n in get_tree().get_nodes_in_group("loose"):
+		var d := Geo.to(player.global_position, (n as Node3D).global_position).length()
+		if d < best_d and Geo.flat((n as Node3D).global_position).length() < Game.ARENA_RADIUS - 2.0:
+			best_d = d
+			best = n
+	if best != null:
+		dash_through(best.global_position)
+	return best != null
 
 
 ## Follow-Up: what a player does with the thrusters after a dash.
